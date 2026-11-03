@@ -187,7 +187,7 @@ begin
   else
     FSummary.Text := AGoal + ' failed';
   FSummary.Text := FSummary.Text + ': ' + IntToStr(Errors) + ' errors, ' + IntToStr(Warnings) + ' warnings';
-  FOutput.Text := AResult.Output;
+  FOutput.Text := AllOutput(AResult);
   if AProblems.Count > 0 then
     FProblems.SelectRow(0);
 end;

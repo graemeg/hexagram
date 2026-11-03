@@ -92,7 +92,7 @@ begin
   end;
   if R.ExitCode <> 0 then
     raise EBuildToolError.Create(FExecutable + ' resolve failed (exit code ' +
-      IntToStr(R.ExitCode) + '):' + #10 + R.Output);
+      IntToStr(R.ExitCode) + '):' + #10 + AllOutput(R));
   try
     Result := ParseResolveOutput(R.Output, AProjectFile);
   except

@@ -161,7 +161,7 @@ begin
       Exit(1);
     end;
   end;
-  D := ParseDiagnostics(R.Output, P, CollectProjectFiles(P, TLocalFileSystem.Create()));
+  D := ParseDiagnostics(AllOutput(R), P, CollectProjectFiles(P, TLocalFileSystem.Create()));
   for I := 0 to D.Count - 1 do
   begin
     if D[I].Severity = dsError then Sev := 'error' else Sev := 'warning';

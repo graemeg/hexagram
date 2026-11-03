@@ -5,17 +5,16 @@
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
-{ IProcessRunner on the stdlib's TProcess.  TProcess merges stdout and
-  stderr and has no working directory, environment or stdin; those gaps
-  are tracked in docs/upstream-gaps.adoc and fixed in the stdlib before
-  Phase 2 needs them (the DAP client writes to the debugger's stdin). }
+{ IProcessRunner and IProcessLauncher on the stdlib's IO.Process: separate
+  stdout and stderr pipes, stdin, a working directory, and a real error
+  when a program cannot be started. }
 
 unit hx.adapters.process;
 
 interface
 
 uses
-  SysUtils, hx.core.process;
+  SysUtils, IO.Process, hx.core.process;
 
 type
   TLocalProcessRunner = class(IProcessRunner)
@@ -23,37 +22,105 @@ type
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
   end;
 
+  TLocalRunningProcess = class(IRunningProcess)
+  private
+    FProcess: TSubprocess;
+  public
+    constructor Create(AProcess: TSubprocess);
+    function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
+    function Write(const AData: string): Boolean;
+    procedure CloseInput();
+    function Running(): Boolean;
+    function WaitForExit(): Int;
+    procedure Terminate();
+    procedure Kill();
+  end;
+
+  TLocalProcessLauncher = class(IProcessLauncher)
+  public
+    function Launch(const ASpec: TProcessSpec): IRunningProcess;
+  end;
+
 implementation
-
-uses
-  Process;
-
-const
-  ExecFailedCode = 127;
 
 function TLocalProcessRunner.Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
 var
-  P: TProcess;
+  P: TSubprocess;
   I: Int;
-  Chunk: string;
+  O, E: string;
 begin
-  P := TProcess.Create(nil);
-  P.Executable := AExecutable;
+  P := TSubprocess.Create(AExecutable);
   for I := 0 to Length(AArgs) - 1 do
-    P.Parameters.Add(AArgs[I]);
-  P.Execute();
-  Result.Output := '';
-  repeat
-    Chunk := P.ReadOutput();
-    Result.Output := Result.Output + Chunk;
-  until (Chunk = '') and not P.Running;
-  P.WaitOnExit();
-  Result.ExitCode := P.ExitCode;
-  { The RTL's child calls _exit(127) silently when execvp fails, so that is
-    the only sign that the program could not be started
-    (docs/upstream-gaps.adoc). }
-  if (Result.ExitCode = ExecFailedCode) and (Result.Output = '') then
-    raise EProcessError.Create('cannot start ' + AExecutable);
+    P.Args.Add(AArgs[I]);
+  try
+    P.Start();
+  except
+    on X: EProcessStartError do
+      raise EProcessError.Create(X.Message);
+  end;
+  P.CloseInput();
+  P.ReadToEnd(O, E);
+  Result.Output := O;
+  Result.Error := E;
+  Result.ExitCode := P.WaitForExit();
+end;
+
+constructor TLocalRunningProcess.Create(AProcess: TSubprocess);
+begin
+  FProcess := AProcess;
+end;
+
+function TLocalRunningProcess.Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
+begin
+  Result := FProcess.Read(ATimeoutMs, AOutput, AError);
+end;
+
+function TLocalRunningProcess.Write(const AData: string): Boolean;
+begin
+  Result := FProcess.WriteInput(AData);
+end;
+
+procedure TLocalRunningProcess.CloseInput();
+begin
+  FProcess.CloseInput();
+end;
+
+function TLocalRunningProcess.Running(): Boolean;
+begin
+  Result := FProcess.Running();
+end;
+
+function TLocalRunningProcess.WaitForExit(): Int;
+begin
+  Result := FProcess.WaitForExit();
+end;
+
+procedure TLocalRunningProcess.Terminate();
+begin
+  FProcess.Terminate();
+end;
+
+procedure TLocalRunningProcess.Kill();
+begin
+  FProcess.Kill();
+end;
+
+function TLocalProcessLauncher.Launch(const ASpec: TProcessSpec): IRunningProcess;
+var
+  P: TSubprocess;
+  I: Int;
+begin
+  P := TSubprocess.Create(ASpec.Executable);
+  for I := 0 to Length(ASpec.Args) - 1 do
+    P.Args.Add(ASpec.Args[I]);
+  P.WorkingDirectory := ASpec.WorkingDirectory;
+  try
+    P.Start();
+  except
+    on X: EProcessStartError do
+      raise EProcessError.Create(X.Message);
+  end;
+  Result := TLocalRunningProcess.Create(P);
 end;
 
 end.

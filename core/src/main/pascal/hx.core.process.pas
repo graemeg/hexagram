@@ -5,9 +5,11 @@
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
-{ The process port (docs/plan.adoc, "Hexagonal structure").  The domain
-  runs external tools (PasBuild, the compiler, git) only through
-  IProcessRunner; adapters implement it, tests fake it. }
+{ The process ports (docs/plan.adoc, "Hexagonal structure").  The domain
+  runs external tools (PasBuild, the compiler, git) to completion through
+  IProcessRunner, and talks to long-running ones (the program being run,
+  a debug adapter) through IProcessLauncher; adapters implement them,
+  tests fake them. }
 
 unit hx.core.process;
 
@@ -21,9 +23,10 @@ type
 
   TProcessResult = record
     ExitCode: Int;
-    { stdout and stderr together: the stdlib's TProcess merges them
-      (docs/upstream-gaps.adoc). }
+    { stdout. }
     Output: string;
+    { stderr. }
+    Error: string;
   end;
 
   EProcessError = class(Exception);
@@ -34,10 +37,46 @@ type
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
   end;
 
+  TProcessSpec = record
+    Executable: string;
+    Args: TArgs;
+    { '' = the IDE's own. }
+    WorkingDirectory: string;
+  end;
+
+  { A started process: its stdin, stdout and stderr. }
+  IRunningProcess = interface
+    { Wait up to ATimeoutMs (-1: no limit) for output and return what is
+      there; False once stdout and stderr are both closed. }
+    function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
+    { False once the process no longer reads its input. }
+    function Write(const AData: string): Boolean;
+    procedure CloseInput();
+    function Running(): Boolean;
+    function WaitForExit(): Int;
+    procedure Terminate();
+    procedure Kill();
+  end;
+
+  IProcessLauncher = interface
+    { Raises EProcessError when the process cannot be started. }
+    function Launch(const ASpec: TProcessSpec): IRunningProcess;
+  end;
+
 function Args(const A: array of string): TArgs;
 function JoinArgs(const AArgs: TArgs): string;
+{ stdout, then stderr: everything a tool printed, for logs and diagnostics. }
+function AllOutput(const R: TProcessResult): string;
 
 implementation
+
+function AllOutput(const R: TProcessResult): string;
+begin
+  Result := R.Output;
+  if (R.Error <> '') and (Result <> '') and (Result[Length(Result) - 1] <> 10) then
+    Result := Result + #10;
+  Result := Result + R.Error;
+end;
 
 function Args(const A: array of string): TArgs;
 var

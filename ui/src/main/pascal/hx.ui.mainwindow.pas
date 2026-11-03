@@ -343,7 +343,7 @@ begin
         Exit;
       Self.FBuildJob.WaitFor();
       Self.FBuildJob := nil;
-      Self.FBuild.ShowResult(Title, AResult, ParseDiagnostics(AResult.Output, Self.FProject, Self.FFiles));
+      Self.FBuild.ShowResult(Title, AResult, ParseDiagnostics(AllOutput(AResult), Self.FProject, Self.FFiles));
       Self.FStatus.SetField(0, Self.FBuild.Summary.Text);
     end);
 end;

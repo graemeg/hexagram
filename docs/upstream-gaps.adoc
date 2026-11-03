@@ -21,9 +21,10 @@ owner reviews them.
 | B1
 | `Process.TProcess` merges stdout and stderr, has no working directory,
   environment or stdin, and a failed `execvp` looks like exit code 127.
-| hx.adapters.process treats "127 with no output" as a start failure.
-  Phase 2 (DAP client) needs stdin and separate pipes.
-| Open
+| Fixed by the new stdlib unit `IO.Process` (Blaise `3df36db1`): separate
+  pipes, stdin, working directory, `EProcessStartError`.  hx.adapters.process
+  uses it for both ports.  Still open: setting the child's environment.
+| Fixed (environment open)
 | B2
 | No file or directory watching (kqueue `EVFILT_VNODE`, inotify).
 | External change detection.
