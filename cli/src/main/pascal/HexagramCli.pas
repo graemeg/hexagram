@@ -11,14 +11,18 @@
 
     hexagram-cli project <project.xml | directory> [-p profile[,profile]]
                          [--pasbuild <path>] [--compiler <blaise>]
+    hexagram-cli build <project.xml | directory> [goal]
+      Runs a PasBuild goal (compile by default) and prints each problem as
+      "<severity> <file>:<line>:<col>: <message>"; exit code 1 on failure.
 
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
 program HexagramCli;
 
 uses
-  SysUtils, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
-  hx.project.pasbuild, hx.project.json, hx.adapters.process, hx.adapters.toolchain;
+  SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
+  hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics,
+  hx.adapters.process, hx.adapters.toolchain, hx.adapters.files;
 
 const
   Version = '0.1.0-SNAPSHOT';
@@ -26,6 +30,7 @@ const
 procedure Usage();
 begin
   WriteLn(StdErr, 'usage: hexagram-cli project <project.xml | directory> [-p profile[,profile]] [--pasbuild <path>] [--compiler <blaise>]');
+  WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -126,6 +131,52 @@ begin
   Result := 0;
 end;
 
+function RunBuild(): Int;
+var
+  F, Goal: string;
+  Tool: IBuildTool;
+  P: TProject;
+  R: TProcessResult;
+  D: TList<TDiagnostic>;
+  I: Int;
+  Sev: string;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  F := ProjectFileOf(ParamStr(2));
+  Goal := 'compile';
+  if ParamCount() >= 3 then
+    Goal := ParamStr(3);
+  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
+  try
+    P := Tool.Resolve(F, Args([]));
+    R := Tool.RunGoal(F, Goal, '', Args([]));
+  except
+    on E: EBuildToolError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  D := ParseDiagnostics(R.Output, P, CollectProjectFiles(P, TLocalFileSystem.Create()));
+  for I := 0 to D.Count - 1 do
+  begin
+    if D[I].Severity = dsError then Sev := 'error' else Sev := 'warning';
+    if D[I].Path <> '' then
+      WriteLn(Sev, ' ', D[I].Path, ':', D[I].Line + 1, ':', D[I].Col + 1, ': ', D[I].Message)
+    else
+      WriteLn(Sev, ' ', D[I].Unit_, ':', D[I].Line + 1, ':', D[I].Col + 1, ': ', D[I].Message);
+  end;
+  if R.ExitCode = 0 then
+    WriteLn(Goal, ' succeeded')
+  else
+    WriteLn(Goal, ' failed');
+  Result := Ord(R.ExitCode <> 0);
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -139,6 +190,8 @@ begin
   end;
   if ParamStr(1) = 'project' then
     Halt(RunProject());
+  if ParamStr(1) = 'build' then
+    Halt(RunBuild());
   Usage();
   Halt(2);
 end.
