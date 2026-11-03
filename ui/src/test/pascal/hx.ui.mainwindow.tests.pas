@@ -16,7 +16,8 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
-  hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser;
+  hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
+  hx.ui.editors, hx.ui.findbar;
 
 type
   { Answers every goal with a canned compiler error. }
@@ -44,6 +45,8 @@ type
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
     procedure TestFindInFiles;
+    procedure TestFindInFile;
+    procedure TestReplaceInFile;
     procedure TestBackReturns;
     procedure TestSessionRestores;
     procedure TestBuildShowsProblems;
@@ -170,6 +173,50 @@ begin
   FWin.FindPanel.Results.Activated.Emit(0);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
   AssertEquals('implementation', FWin.Editors.Active().Editor.SelectedText());
+end;
+
+procedure TMainWindowTests.TestFindInFile;
+var
+  D: TTestDriver;
+  Doc: TEditorDoc;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
+  Doc := FWin.Editors.Active();
+  D.PressChar('f', [mdControl]);
+  AssertTrue('find bar shown', Doc.FindBar.Visible);
+  D.TypeText('nt');
+  AssertEquals('"interface", "implementation"', 2, Doc.FindBar.HitCount());
+  AssertEquals('1/2', Doc.FindBar.Status());
+  D.PressKey(kcF3, []);
+  AssertEquals('2/2', Doc.FindBar.Status());
+  D.PressKey(kcF3, [mdShift]);
+  AssertEquals('1/2', Doc.FindBar.Status());
+  D.PressKey(kcEscape, []);
+  AssertFalse('closed', Doc.FindBar.Visible);
+  AssertTrue('editor focused', FWin.Focus = Doc.Editor);
+  { The selection seeds the pattern. }
+  Doc.Editor.SetSelection(CodePos(2, 0), CodePos(2, 4));
+  D.PressChar('f', [mdControl]);
+  AssertEquals('impl', Doc.FindBar.Pattern.Text);
+  AssertEquals(1, Doc.FindBar.HitCount());
+end;
+
+procedure TMainWindowTests.TestReplaceInFile;
+var
+  D: TTestDriver;
+  Doc: TEditorDoc;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
+  Doc := FWin.Editors.Active();
+  D.PressChar('r', [mdControl]);
+  AssertTrue(Doc.FindBar.ReplaceVisible());
+  D.TypeText('unit');
+  Doc.FindBar.Replacement.Text := 'library';
+  Doc.FindBar.ReplaceAll();
+  AssertEquals('library app.util;', Doc.Editor.Line(0));
+  AssertTrue('modified', Doc.Modified);
 end;
 
 procedure TMainWindowTests.TestBackReturns;

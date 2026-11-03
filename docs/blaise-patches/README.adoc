@@ -10,7 +10,7 @@ Compiler defects found while building Hexagram, as in blaise-canvas-ui's
 branch (not yet pushed); open ones are also logged in Blaise's `BUGS.md`
 with the ids below.
 
-Minimum compiler: Blaise `hexagram` branch at `8b54e0b0` or later (the
+Minimum compiler: Blaise `hexagram` branch at `8da9cf2f` or later (the
 fixes below are needed to build Hexagram and the current canvas-ui).
 
 [cols="1,3,1,2", options="header"]
@@ -50,6 +50,14 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   method.  `BUG-20261103-unit-qualified-call-hits-method`.
 | Open
 | THexagramWindow's method is `StoreSession`, not `SaveSession`.
+
+| 7
+| An inherited property reached through another unit's property, from code
+  that does not use the declaring unit (`FBar.Replacement.Text := ...` with
+  `cui.widgets.edit` not used), was mangled with the derived class's name
+  (`cui_widgets_edit_TEdit_SetText`) and failed to link.
+| Fixed, `8da9cf2f`
+| hx.ui.findbar.tests failed to link.
 
 | 6
 | Unconfirmed: a statement `Self.FEditors.Active().Editor.SetSelection(...)`

@@ -18,13 +18,14 @@ uses
   Generics.Collections,
   cui.core.signals, cui.toolkit.widget, cui.toolkit.layouts,
   cui.widgets.basic, cui.widgets.containers, cui.widgets.codeedit,
-  hx.core.files;
+  hx.core.files, hx.ui.findbar;
 
 type
   TEditorDoc = class
   public
     Path: string;
     Editor: TCodeEditor;
+    FindBar: TFindBar;
     Page: TVBox;
     ReadOnly: Boolean;
     Modified: Boolean;
@@ -198,7 +199,10 @@ begin
       B.ColorRole := crTextSecondary;
       B.Layout.HAlign := alStart;
     end;
-    D.Editor := TCodeEditor.Create(D.Page);
+    { The find bar sits between the banner and the text. }
+    D.Editor := TCodeEditor.Create(nil);
+    D.FindBar := TFindBar.Create(D.Page, D.Editor);
+    D.Page.AddChild(D.Editor);
     D.Editor.Layout.Stretch := 1;
     D.Editor.AccessibleName := BaseName(APath);
     if IsPascal(APath) then

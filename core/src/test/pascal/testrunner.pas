@@ -18,7 +18,8 @@ uses
   hx.core.fuzzy.tests,
   hx.core.history.tests,
   hx.core.search.tests,
-  hx.core.text.tests;
+  hx.core.text.tests,
+  hx.core.findinfile.tests;
 
 begin
   Halt(RunAll());

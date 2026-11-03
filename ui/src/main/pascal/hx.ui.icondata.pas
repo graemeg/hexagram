@@ -63,6 +63,8 @@ const
   I_constant: array of Byte = {$EMBED '../resources/icons/constant.hvif'};
   I_debug_dark: array of Byte = {$EMBED '../resources/icons/debug_dark.hvif'};
   I_debug: array of Byte = {$EMBED '../resources/icons/debug.hvif'};
+  I_down_dark: array of Byte = {$EMBED '../resources/icons/down_dark.hvif'};
+  I_down: array of Byte = {$EMBED '../resources/icons/down.hvif'};
   I_enum_dark: array of Byte = {$EMBED '../resources/icons/enum_dark.hvif'};
   I_enum: array of Byte = {$EMBED '../resources/icons/enum.hvif'};
   I_evaluateExpression_dark: array of Byte = {$EMBED '../resources/icons/evaluateExpression_dark.hvif'};
@@ -168,6 +170,8 @@ const
   I_type: array of Byte = {$EMBED '../resources/icons/type.hvif'};
   I_unknown_dark: array of Byte = {$EMBED '../resources/icons/unknown_dark.hvif'};
   I_unknown: array of Byte = {$EMBED '../resources/icons/unknown.hvif'};
+  I_up_dark: array of Byte = {$EMBED '../resources/icons/up_dark.hvif'};
+  I_up: array of Byte = {$EMBED '../resources/icons/up.hvif'};
   I_variable_dark: array of Byte = {$EMBED '../resources/icons/variable_dark.hvif'};
   I_variable: array of Byte = {$EMBED '../resources/icons/variable.hvif'};
 
@@ -188,6 +192,7 @@ begin
   if AName = 'config' then begin if ADark then Exit(Bytes(I_config_dark)) else Exit(Bytes(I_config)); end;
   if AName = 'constant' then begin if ADark then Exit(Bytes(I_constant_dark)) else Exit(Bytes(I_constant)); end;
   if AName = 'debug' then begin if ADark then Exit(Bytes(I_debug_dark)) else Exit(Bytes(I_debug)); end;
+  if AName = 'down' then begin if ADark then Exit(Bytes(I_down_dark)) else Exit(Bytes(I_down)); end;
   if AName = 'enum' then begin if ADark then Exit(Bytes(I_enum_dark)) else Exit(Bytes(I_enum)); end;
   if AName = 'evaluateExpression' then begin if ADark then Exit(Bytes(I_evaluateExpression_dark)) else Exit(Bytes(I_evaluateExpression)); end;
   if AName = 'excludeRoot' then begin if ADark then Exit(Bytes(I_excludeRoot_dark)) else Exit(Bytes(I_excludeRoot)); end;
@@ -241,12 +246,13 @@ begin
   if AName = 'todo' then begin if ADark then Exit(Bytes(I_todo_dark)) else Exit(Bytes(I_todo)); end;
   if AName = 'type' then begin if ADark then Exit(Bytes(I_type_dark)) else Exit(Bytes(I_type)); end;
   if AName = 'unknown' then begin if ADark then Exit(Bytes(I_unknown_dark)) else Exit(Bytes(I_unknown)); end;
+  if AName = 'up' then begin if ADark then Exit(Bytes(I_up_dark)) else Exit(Bytes(I_up)); end;
   if AName = 'variable' then begin if ADark then Exit(Bytes(I_variable_dark)) else Exit(Bytes(I_variable)); end;
 end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant debug enum evaluateExpression excludeRoot expandAll field filter find folder function hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown variable ';
+  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant debug down enum evaluateExpression excludeRoot expandAll field filter find folder function hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable ';
 end;
 
 end.

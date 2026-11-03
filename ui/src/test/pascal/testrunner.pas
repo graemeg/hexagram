@@ -15,7 +15,8 @@ uses
   hx.ui.chooser.tests,
   hx.ui.projecttree.tests,
   hx.ui.editors.tests,
-  hx.ui.mainwindow.tests;
+  hx.ui.mainwindow.tests,
+  hx.ui.findbar.tests;
 
 begin
   Halt(RunAll());

@@ -40,7 +40,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Done | Lexical highlighting | canvas-ui's Pascal highlighter.
 | Done | Sessions | Open editors, carets, active tab, keymap.
 | Done | Find in Files | Unsaved editors override disk; results open at the match.
-| Open | Find/replace in file | Not yet.
+| Done | Find/replace in file | Ctrl+F / Ctrl+R bar per editor: incremental, every hit marked, F3 / Shift+F3, Replace All as one undo step; read-only files get find only.
 | Done | Actions, keymaps, Find Action | IntelliJ and Hexagram keymaps (Windows/Linux, macOS), switchable.
 | Done | Search Everywhere, Go to File, Recent Files, Back/Forward, Go to Line |
 | Done | Themes | canvas-ui light/dark; icons have dark variants.
@@ -48,7 +48,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Open | Diff engine | Not started.
 |===
 
-Tests: 125 across the Hexagram modules (`pasbuild test`), all headless.
+Tests: 145 across the Hexagram modules (`pasbuild test`), all headless.
 
 == Phase 2: build, run, test and debug
 

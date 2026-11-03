@@ -51,6 +51,10 @@ type
     procedure ToggleBottom(APage: Int);
     procedure RunBuild(const AGoal, ATitle: string);
     procedure RegisterActions();
+    function SelectionPattern(): string;
+    procedure FindInFile(AReplace: Boolean);
+    procedure FindAgain(AForward: Boolean);
+    procedure FocusEditor();
     procedure BuildMenus(ABar: TMenuBar);
     function MenuAction(AMenu: TMenu; const AId: string): TMenuItem;
     procedure RefreshShortcuts();
@@ -436,6 +440,58 @@ begin
   Result := FActions.Execute(AId);
 end;
 
+{ The active editor's single-line selection, to seed a search. }
+function THexagramWindow.SelectionPattern(): string;
+var
+  Doc: TEditorDoc;
+begin
+  Result := '';
+  Doc := FEditors.Active();
+  if (Doc <> nil) and (Pos(#10, Doc.Editor.SelectedText()) < 0) then
+    Result := Doc.Editor.SelectedText();
+end;
+
+procedure THexagramWindow.FindInFile(AReplace: Boolean);
+var
+  Doc: TEditorDoc;
+begin
+  Doc := FEditors.Active();
+  if Doc <> nil then
+    Doc.FindBar.Start(AReplace, SelectionPattern());
+end;
+
+{ F3 / Shift+F3: step through the hits; with the bar closed, reopen it on
+  its last pattern. }
+procedure THexagramWindow.FindAgain(AForward: Boolean);
+var
+  Doc: TEditorDoc;
+begin
+  Doc := FEditors.Active();
+  if Doc = nil then
+    Exit;
+  if Doc.FindBar.Visible then
+    Doc.FindBar.FindNext(AForward)
+  else if Doc.FindBar.Pattern.Text <> '' then
+  begin
+    Doc.FindBar.Start(False, '');
+    FocusWidget(Doc.Editor, False);
+  end;
+end;
+
+{ Escape: close the active editor's find bar, else return to the editor. }
+procedure THexagramWindow.FocusEditor();
+var
+  Doc: TEditorDoc;
+begin
+  Doc := FEditors.Active();
+  if Doc = nil then
+    Exit;
+  if Doc.FindBar.Visible then
+    Doc.FindBar.Close()
+  else
+    FocusWidget(Doc.Editor, False);
+end;
+
 procedure THexagramWindow.RegisterActions();
 begin
   FActions.Add('navigate.searchEverywhere', 'Search Everywhere', procedure [Weak Self] ()
@@ -524,17 +580,32 @@ begin
       if Self <> nil then Self.FEditors.PreviousTab();
     end);
   FActions.Add('find.inPath', 'Find in Files…', procedure [Weak Self] ()
-    var
-      Sel: string;
     begin
       if Self = nil then
         Exit;
-      Sel := '';
-      if (Self.FEditors.Active() <> nil) and (Pos(#10, Self.FEditors.Active().Editor.SelectedText()) < 0) then
-        Sel := Self.FEditors.Active().Editor.SelectedText();
       if Self.FWork.Collapsed <> scNone then
         Self.ToggleFind();
-      Self.FFind.Start(Sel);
+      Self.FFind.Start(Self.SelectionPattern());
+    end);
+  FActions.Add('find.inFile', 'Find…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FindInFile(False);
+    end);
+  FActions.Add('find.replaceInFile', 'Replace…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FindInFile(True);
+    end);
+  FActions.Add('find.next', 'Find Next', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FindAgain(True);
+    end);
+  FActions.Add('find.previous', 'Find Previous', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FindAgain(False);
+    end);
+  FActions.Add('toolwindow.focusEditor', 'Focus Editor', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FocusEditor();
     end);
   FActions.Add('toolwindow.project', 'Project Tool Window', procedure [Weak Self] ()
     begin
@@ -626,6 +697,11 @@ begin
   M.AddSeparator();
   MenuAction(M, 'hexagram.exit');
   M := ABar.AddMenu('&Edit');
+  MenuAction(M, 'find.inFile');
+  MenuAction(M, 'find.replaceInFile');
+  MenuAction(M, 'find.next');
+  MenuAction(M, 'find.previous');
+  M.AddSeparator();
   MenuAction(M, 'find.inPath');
   M := ABar.AddMenu('&View');
   Sub := M.AddSubMenu('Tool Windows');
