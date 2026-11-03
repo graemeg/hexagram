@@ -53,7 +53,7 @@ type
     procedure Finish();
     function Eat(AKind: TSyntaxKind): Boolean;
     procedure Expect(AKind: TSyntaxKind);
-    procedure Missing();
+    procedure Missing(AExpected: TSyntaxKind = skEOF);
     procedure ErrorToken();
     function AtRoutine(): Boolean;
     function AtVisibility(): Boolean;
@@ -83,6 +83,7 @@ type
     procedure StatementsUntilSection();
     function MarkHere(): Int;
     function AtStatementStop(const AStops: array of TSyntaxKind): Boolean;
+    function CanStartStatement(): Boolean;
     procedure StatementList(const AStops: array of TSyntaxKind);
     procedure Statement();
     procedure StatementOpt();
@@ -212,16 +213,20 @@ begin
 end;
 
 { An empty error node marks a missing token. }
-procedure TParser.Missing();
+{ An error node marks a missing token: empty, or holding a zero-width
+  token of the kind that was expected (for the message). }
+procedure TParser.Missing(AExpected: TSyntaxKind = skEOF);
 begin
   B.StartNode(skError);
+  if AExpected <> skEOF then
+    B.Token(AExpected, '');
   B.FinishNode();
 end;
 
 procedure TParser.Expect(AKind: TSyntaxKind);
 begin
   if not Eat(AKind) then
-    Missing();
+    Missing(AKind);
 end;
 
 { One unexpected token, joined to an error node just before it. }
@@ -797,6 +802,12 @@ begin
     (K = skKwFinalization) or (K = skKwType) or (K = skKwConst);
 end;
 
+function TParser.CanStartStatement(): Boolean;
+begin
+  Result := Cur() in [skIdent, skKwBegin, skKwIf, skKwWhile, skKwRepeat, skKwFor, skKwCase, skKwTry, skKwRaise,
+    skKwExit, skKwBreak, skKwContinue, skKwVar, skKwAsm, skKwInherited, skLParen, skAt, skAtAt];
+end;
+
 procedure TParser.StatementList(const AStops: array of TSyntaxKind);
 var
   Before: Int;
@@ -808,13 +819,19 @@ begin
       Bump();
       Continue;
     end;
+    if not CanStartStatement() then
+    begin
+      ErrorToken();
+      Continue;
+    end;
     Before := FPos;
     Statement();
     if FPos = Before then
       ErrorToken()
-    else if not AtStatementStop(AStops) and (Cur() <> skSemi) then
-      { Two statements with no ';' between them. }
-      Missing();
+    else if not AtStatementStop(AStops) and (Cur() <> skSemi) and CanStartStatement() then
+      { Two statements with no ';' between them (anything else after a
+        statement is reported as unexpected on the next turn). }
+      Missing(skSemi);
   end;
 end;
 
@@ -1245,7 +1262,7 @@ begin
         Finish();
       end;
   else
-    Missing();
+    Missing(skNameRef);
   end;
 end;
 

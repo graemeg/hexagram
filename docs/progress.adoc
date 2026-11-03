@@ -80,6 +80,9 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Corpus check | `hexagram-cli parse-check`: Hexagram, canvas-ui and Blaise's stdlib, compiler and tests (676 files, 14.6 MB) parse without error nodes and round-trip, statements included, in about 3 s.
 | Done | File Structure popup | Ctrl+F12: the active file's declarations (members under their types, with signatures), filtered as typed; choosing one goes there.
 | Done | Statements and expressions | Every statement form (if, while, repeat, for and for-in, case, try/except/finally with on-handlers, raise, exit/break/continue, inline var, asm, assignment, call) and expressions by Blaise's precedence levels, with postfix chains, set literals, anonymous methods, `->` lambdas and generic arguments told from comparisons by lookahead.  The corpus still parses without error nodes.
-| Open | Incremental re-parse, resolver, Structure tool window, folding, Extend Selection, `begin`/`end` matching, declaration ↔ implementation |
+| Done | Syntax errors as you type | A Pascal editor is re-parsed 300 ms after typing stops; the parser's errors ("Expected 'then'", "Unexpected ')'") are underlined with the compiler's.
+| Done | Extend/Shrink Selection | Ctrl+W / Ctrl+Shift+W walk the syntax tree outwards and back.
+| Done | Declaration ↔ implementation | Ctrl+Alt+B goes from a method declared in a class (or a routine in the interface section) to its implementation and back, from anywhere in it.
+| Open | Incremental re-parse, resolver, Structure tool window, folding, `begin`/`end` matching |
 | Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
 |===

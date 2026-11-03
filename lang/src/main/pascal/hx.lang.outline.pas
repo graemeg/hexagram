@@ -30,6 +30,8 @@ type
     Offset: Int;
     { 0 for a top-level declaration, 1 for a member. }
     Depth: Int;
+    { The whole declaration's range. }
+    DeclStart, DeclEnd: Int;
   end;
 
 function Outline(ARoot: TGreen): TList<TOutlineItem>;
@@ -105,7 +107,8 @@ type
   TOutliner = class
   private
     FItems: TList<TOutlineItem>;
-    procedure Add(AKind: TOutlineKind; const AName, ADetail: string; AOffset, ADepth: Int);
+    procedure Add(AKind: TOutlineKind; const AName, ADetail: string; AOffset, ADepth: Int;
+      ANode: TSyntaxNode);
     procedure Section(N: TSyntaxNode; ADepth: Int);
     procedure TypeDecl(N: TSyntaxNode; ADepth: Int);
     procedure Members(N: TSyntaxNode);
@@ -123,10 +126,13 @@ begin
   FItems := TList<TOutlineItem>.Create();
 end;
 
-procedure TOutliner.Add(AKind: TOutlineKind; const AName, ADetail: string; AOffset, ADepth: Int);
+procedure TOutliner.Add(AKind: TOutlineKind; const AName, ADetail: string; AOffset, ADepth: Int;
+  ANode: TSyntaxNode);
 var
   It: TOutlineItem;
 begin
+  It.DeclStart := ANode.Start();
+  It.DeclEnd := ANode.EndOffset();
   It.Kind := AKind;
   It.Name := AName;
   It.Detail := ADetail;
@@ -194,7 +200,7 @@ begin
   end;
   if Struct = nil then
   begin
-    Add(okType, Name.Text(), '', Name.Start(), ADepth);
+    Add(okType, Name.Text(), '', Name.Start(), ADepth, N);
     Exit;
   end;
   { The heritage list, as written. }
@@ -207,7 +213,7 @@ begin
       if T[I].Kind() = skRParen then
         Break;
     end;
-  Add(Kind, Name.Text(), Detail, Name.Start(), ADepth);
+  Add(Kind, Name.Text(), Detail, Name.Start(), ADepth, N);
   Members(Struct);
 end;
 
@@ -248,7 +254,7 @@ begin
         Seen := True;
     end;
   for I := 0 to Names.Count - 1 do
-    Add(AKind, Names[I].Text(), Detail, Names[I].Start(), ADepth);
+    Add(AKind, Names[I].Text(), Detail, Names[I].Start(), ADepth, N);
 end;
 
 procedure TOutliner.Property_(N: TSyntaxNode);
@@ -284,7 +290,7 @@ begin
       Detail := Detail + T[I].Text();
     I := I + 1;
   end;
-  Add(okProperty, T[NameAt].Text(), Detail, T[NameAt].Start(), 1);
+  Add(okProperty, T[NameAt].Text(), Detail, T[NameAt].Start(), 1, N);
 end;
 
 procedure TOutliner.Routine(N: TSyntaxNode; ADepth: Int);
@@ -343,7 +349,7 @@ begin
       Ret := C;
   if Ret <> nil then
     Detail := Detail + ': ' + Collapse(Ret.Text());
-  Add(Kind, Name, Detail, NameAt, ADepth);
+  Add(Kind, Name, Detail, NameAt, ADepth, N);
 end;
 
 function Outline(ARoot: TGreen): TList<TOutlineItem>;

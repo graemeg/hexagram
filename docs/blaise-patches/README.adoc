@@ -84,8 +84,9 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   in pointer write: expected 'TTestOutcome' but got 'TTestOutcome' at line
   0 col 0".  Generic instances are named by their arguments' bare names.
   `BUG-20261103-generic-arg-same-name-cross-unit`.
-| Open
-| `blaise.testing` gained a `TTestOutcome`; Hexagram's record is now
+| Fixed, `389bba21` (instances and derived types are keyed by
+  unit-qualified argument types, `TList<ub.TOutcome>`)
+| `blaise.testing` gained a `TTestOutcome`; Hexagram's record is
   `TRunnerOutcome`.
 
 | 6

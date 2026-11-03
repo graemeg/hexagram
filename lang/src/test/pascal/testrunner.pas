@@ -14,7 +14,8 @@ uses
   hx.lang.lexer.tests,
   hx.lang.parser.tests,
   hx.lang.outline.tests,
-  hx.lang.statements.tests;
+  hx.lang.statements.tests,
+  hx.lang.queries.tests;
 
 begin
   Halt(RunAll());

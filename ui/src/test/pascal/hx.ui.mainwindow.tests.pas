@@ -40,6 +40,9 @@ type
     procedure TestGoToFileByShortcut;
     procedure TestFileStructure;
     procedure TestOpenProject;
+    procedure TestSyntaxErrorsAsYouType;
+    procedure TestExtendAndShrinkSelection;
+    procedure TestDeclarationAndImplementation;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -165,6 +168,73 @@ begin
   AssertEquals('/w/other/project.xml', Opened);
   FWin.OpenProject('/w/other');
   AssertEquals('a directory means its project.xml', '/w/other/project.xml', Opened);
+end;
+
+const
+  ShapesUnit = 'unit shapes;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TShape = class' + #10 + '    function Area(): Float64;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'function TShape.Area(): Float64;' + #10 + 'begin' + #10 +
+    '  Result := Width * (Height + 1);' + #10 + 'end;' + #10 + 'end.';
+
+procedure TMainWindowTests.TestSyntaxErrorsAsYouType;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 0);
+  E := FWin.Editors.Active().Editor;
+  D.AdvanceTime(500);
+  AssertEquals('a clean file has none', 0, E.ProblemCount());
+  E.SetCaret(9, 2);
+  D.TypeText('if X ');
+  AssertEquals('not while typing', 0, E.ProblemCount());
+  D.AdvanceTime(500);
+  AssertTrue('after a pause', E.ProblemCount() > 0);
+  AssertEquals('Expected ''then''', E.Problem(0).Message);
+  AssertEquals(9, E.Problem(0).Line);
+  E.Undo();
+  D.AdvanceTime(500);
+  AssertEquals('gone when fixed', 0, E.ProblemCount());
+end;
+
+procedure TMainWindowTests.TestExtendAndShrinkSelection;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 23);
+  E := FWin.Editors.Active().Editor;
+  D.PressChar('w', [mdControl]);
+  AssertEquals('Height', E.SelectedText());
+  D.PressChar('w', [mdControl]);
+  AssertEquals('Height + 1', E.SelectedText());
+  D.PressChar('w', [mdControl]);
+  AssertEquals('(Height + 1)', E.SelectedText());
+  D.PressChar('w', [mdControl, mdShift]);
+  AssertEquals('shrinks back', 'Height + 1', E.SelectedText());
+  D.PressChar('w', [mdControl, mdShift]);
+  D.PressChar('w', [mdControl, mdShift]);
+  AssertEquals('to the caret', '', E.SelectedText());
+end;
+
+procedure TMainWindowTests.TestDeclarationAndImplementation;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 4);
+  E := FWin.Editors.Active().Editor;
+  D.PressChar('b', [mdControl, mdAlt]);
+  AssertEquals('to the declaration', 4, E.Caret.Line);
+  AssertEquals(13, E.Caret.Col);
+  D.PressChar('b', [mdControl, mdAlt]);
+  AssertEquals('and back', 7, E.Caret.Line);
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

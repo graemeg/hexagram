@@ -1,0 +1,185 @@
+{
+  Hexagram — the Blaise IDE
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+{ Questions the editor asks of a syntax tree: its syntax errors, the next
+  larger range for Extend Selection, and a routine's other half (its
+  declaration in a class or interface section, and its implementation). }
+
+unit hx.lang.queries;
+
+interface
+
+uses
+  Generics.Collections, hx.lang.tree;
+
+type
+  TSyntaxError = record
+    Offset, Length: Int;
+    Message: string;
+  end;
+
+function SyntaxErrors(ARoot: TGreen): TList<TSyntaxError>;
+{ The smallest node or token that contains AStart..AEnd and is larger than
+  it; False when the range is already the whole file. }
+function ExtendSelection(ARoot: TGreen; AStart, AEnd: Int; out ANewStart, ANewEnd: Int): Boolean;
+{ For an offset in a method declared in a class (or a routine declared in an
+  interface section), the offset of its implementation's name, and the
+  other way round; -1 when there is none. }
+function Counterpart(ARoot: TGreen; AOffset: Int): Int;
+
+implementation
+
+uses
+  SysUtils, hx.lang.syntax, hx.lang.outline;
+
+procedure CollectErrors(AGreen: TGreen; AOffset: Int; AList: TList<TSyntaxError>);
+var
+  I, At, Len: Int;
+  E: TSyntaxError;
+  Text: string;
+begin
+  if AGreen.IsToken() then
+    Exit;
+  if AGreen.Kind = skError then
+  begin
+    E.Offset := AOffset;
+    E.Length := AGreen.Width;
+    if AGreen.Width = 0 then
+    begin
+      if (AGreen.Children.Count = 1) and (AGreen.Children[0].Kind >= skSourceFile) then
+        E.Message := 'Expected an expression'
+      else if (AGreen.Children.Count = 1) and (AGreen.Children[0].Kind = skIdent) then
+        E.Message := 'Expected a name'
+      else if AGreen.Children.Count = 1 then
+        E.Message := 'Expected ''' + KindName(AGreen.Children[0].Kind) + ''''
+      else
+        E.Message := 'Syntax error';
+    end
+    else
+    begin
+      { The text without its trivia at either end. }
+      Text := Trim(GreenText(AGreen));
+      E.Message := 'Unexpected ''' + Text + '''';
+      { Start and length cover the significant text. }
+      Len := Length(GreenText(AGreen));
+      I := 0;
+      while (I < Len) and (GreenText(AGreen)[I] <= 32) do
+        I := I + 1;
+      E.Offset := AOffset + I;
+      E.Length := Length(Text);
+    end;
+    AList.Add(E);
+    Exit;
+  end;
+  At := AOffset;
+  for I := 0 to AGreen.Children.Count - 1 do
+  begin
+    CollectErrors(AGreen.Children[I], At, AList);
+    At := At + AGreen.Children[I].Width;
+  end;
+end;
+
+function SyntaxErrors(ARoot: TGreen): TList<TSyntaxError>;
+begin
+  Result := TList<TSyntaxError>.Create();
+  CollectErrors(ARoot, 0, Result);
+end;
+
+function ExtendSelection(ARoot: TGreen; AStart, AEnd: Int; out ANewStart, ANewEnd: Int): Boolean;
+var
+  N, C, Next: TSyntaxNode;
+  Starts, Ends: TList<Int>;
+  I: Int;
+
+  function Contains(X: TSyntaxNode): Boolean;
+  begin
+    if AStart = AEnd then
+      Result := (X.Start() <= AStart) and (AStart < X.EndOffset())
+    else
+      Result := (X.Start() <= AStart) and (AEnd <= X.EndOffset());
+  end;
+
+begin
+  Result := False;
+  ANewStart := AStart;
+  ANewEnd := AEnd;
+  Starts := TList<Int>.Create();
+  Ends := TList<Int>.Create();
+  N := TSyntaxNode.Create(ARoot, 0, nil);
+  { The chain of elements containing the range, outermost first. }
+  while N <> nil do
+  begin
+    Starts.Add(N.Start());
+    Ends.Add(N.EndOffset());
+    Next := nil;
+    if not N.IsToken() then
+      for C in N.Children() do
+        if not (C.IsToken() and IsTrivia(C.Kind())) and (C.Width() > 0) and Contains(C) then
+        begin
+          Next := C;
+          Break;
+        end;
+    N := Next;
+  end;
+  for I := Starts.Count - 1 downto 0 do
+    if (Starts[I] < AStart) or (Ends[I] > AEnd) then
+    begin
+      ANewStart := Starts[I];
+      ANewEnd := Ends[I];
+      Exit(True);
+    end;
+end;
+
+function Counterpart(ARoot: TGreen; AOffset: Int): Int;
+var
+  Items: TList<TOutlineItem>;
+  I, Here: Int;
+  Owner, Target, Name: string;
+  Owners: TList<string>;
+begin
+  Result := -1;
+  Items := Outline(ARoot);
+  { The owning type of each item, and the innermost routine at AOffset. }
+  Owners := TList<string>.Create();
+  Owner := '';
+  Here := -1;
+  for I := 0 to Items.Count - 1 do
+  begin
+    if Items[I].Depth = 0 then
+      Owner := Items[I].Name;
+    Owners.Add(Owner);
+    if (Items[I].Kind in [okConstructor, okDestructor, okProcedure, okFunction, okOperator]) and
+      (Items[I].DeclStart <= AOffset) and (AOffset < Items[I].DeclEnd) then
+      Here := I;
+  end;
+  if Here < 0 then
+    Exit;
+  Name := Items[Here].Name;
+  if Items[Here].Depth = 1 then
+    Target := Owners[Here] + '.' + Name
+  else
+    Target := Name;
+  for I := 0 to Items.Count - 1 do
+    if (I <> Here) and (Items[I].Kind = Items[Here].Kind) then
+    begin
+      if Items[Here].Depth = 1 then
+      begin
+        if (Items[I].Depth = 0) and SameText(Items[I].Name, Target) then
+          Exit(Items[I].Offset);
+      end
+      else if Pos('.', Name) >= 0 then
+      begin
+        { TShape.Area: the member Area of TShape. }
+        if (Items[I].Depth = 1) and SameText(Owners[I] + '.' + Items[I].Name, Name) then
+          Exit(Items[I].Offset);
+      end
+      else if (Items[I].Depth = 0) and SameText(Items[I].Name, Name) then
+        Exit(Items[I].Offset);
+    end;
+end;
+
+end.

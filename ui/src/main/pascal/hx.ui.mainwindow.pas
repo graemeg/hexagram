@@ -23,7 +23,7 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.outline;
+  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries;
 
 type
   { Open a project in a window of its own (the composition root's job). }
@@ -90,6 +90,21 @@ type
     FCheckJob: TThread;
     FCheckAgain: string;
     FProblems: TList<TDiagnostic>;
+    { Syntax errors from the language engine, per path, as offsets. }
+    FSyntaxErrors: TDictionary<string, TList<TSyntaxError>>;
+    FSyntaxTimer: TTimerId;
+    FSyntaxPending: Boolean;
+    FSyntaxPath: string;
+    { Extend Selection's steps, to shrink back along: start/end pairs, and
+      the selection the last step made. }
+    FSelSteps: TList<Int>;
+    FSelPath: string;
+    FSelLastStart, FSelLastEnd: Int;
+    procedure ScheduleSyntaxCheck(const APath: string);
+    procedure CheckSyntax(const APath: string);
+    procedure GrowSelection();
+    procedure NarrowSelection();
+    procedure GoToCounterpart();
     procedure CheckFile(const APath: string);
     procedure ShowProblems(const APath: string; AProblems: TList<TDiagnostic>);
     procedure ApplyProblems(ADoc: TEditorDoc);
@@ -394,6 +409,13 @@ begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
         Self.RefreshDecorations(Self.FEditors.Active().Path);
     end);
+  FSyntaxErrors := TDictionary<string, TList<TSyntaxError>>.Create();
+  FSelSteps := TList<Int>.Create();
+  FEditors.Edited.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if Self <> nil then
+        Self.ScheduleSyntaxCheck(APath);
+    end);
   FEditors.Saved.Connect(procedure [Weak Self] (APath: string)
     begin
       if Self <> nil then Self.CheckFile(APath);
@@ -538,11 +560,140 @@ begin
     CheckFile(Again);
 end;
 
+{ The line and column of byte AOffset of AText. }
+function PosOfOffset(const AText: string; AOffset: Int): TCodePos;
+var
+  I: Int;
+begin
+  Result := CodePos(0, 0);
+  for I := 0 to AOffset - 1 do
+    if I >= Length(AText) then
+      Break
+    else if AText[I] = 10 then
+      Result := CodePos(Result.Line + 1, 0)
+    else
+      Result.Col := Result.Col + 1;
+end;
+
+function OffsetOfPos(AEditor: TCodeEditor; const APos: TCodePos): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to APos.Line - 1 do
+    Result := Result + Length(AEditor.Line(I)) + 1;
+  Result := Result + APos.Col;
+end;
+
+function IsPascalPath(const APath: string): Boolean;
+var
+  L: string;
+begin
+  L := LowerCase(APath);
+  Result := EndsWith(L, '.pas') or EndsWith(L, '.pp') or EndsWith(L, '.lpr') or EndsWith(L, '.inc');
+end;
+
+procedure THexagramWindow.ScheduleSyntaxCheck(const APath: string);
+begin
+  if not IsPascalPath(APath) then
+    Exit;
+  if FSyntaxPending then
+    Backend().StopTimer(FSyntaxTimer);
+  FSyntaxPending := True;
+  FSyntaxPath := APath;
+  FSyntaxTimer := Backend().StartTimer(300, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.FSyntaxPending := False;
+        Self.CheckSyntax(Self.FSyntaxPath);
+      end;
+    end);
+end;
+
+{ Parse APath's editor text and underline its syntax errors. }
+procedure THexagramWindow.CheckSyntax(const APath: string);
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.DocOf(APath);
+  if D = nil then
+    Exit;
+  FSyntaxErrors[APath] := SyntaxErrors(Parse(D.Editor.Text));
+  ApplyProblems(D);
+  UpdateStatus();
+end;
+
+procedure THexagramWindow.GrowSelection();
+var
+  D: TEditorDoc;
+  S, E, NS, NE: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  S := OffsetOfPos(D.Editor, D.Editor.Anchor);
+  E := OffsetOfPos(D.Editor, D.Editor.Caret);
+  if S > E then
+  begin
+    NS := S;
+    S := E;
+    E := NS;
+  end;
+  { A selection made some other way starts the steps afresh. }
+  if (FSelPath <> D.Path) or (S <> FSelLastStart) or (E <> FSelLastEnd) then
+    FSelSteps.Clear();
+  if not ExtendSelection(Parse(D.Editor.Text), S, E, NS, NE) then
+    Exit;
+  FSelSteps.Add(S);
+  FSelSteps.Add(E);
+  FSelPath := D.Path;
+  FSelLastStart := NS;
+  FSelLastEnd := NE;
+  D.Editor.SetSelection(PosOfOffset(D.Editor.Text, NS), PosOfOffset(D.Editor.Text, NE));
+end;
+
+procedure THexagramWindow.NarrowSelection();
+var
+  D: TEditorDoc;
+  S, E: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or (FSelSteps.Count < 2) or (FSelPath <> D.Path) then
+    Exit;
+  S := FSelSteps[FSelSteps.Count - 2];
+  E := FSelSteps[FSelSteps.Count - 1];
+  FSelSteps.Delete(FSelSteps.Count - 1);
+  FSelSteps.Delete(FSelSteps.Count - 1);
+  FSelLastStart := S;
+  FSelLastEnd := E;
+  D.Editor.SetSelection(PosOfOffset(D.Editor.Text, S), PosOfOffset(D.Editor.Text, E));
+end;
+
+{ From a routine's declaration to its implementation, and back. }
+procedure THexagramWindow.GoToCounterpart();
+var
+  D: TEditorDoc;
+  At: Int;
+  P: TCodePos;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  At := Counterpart(Parse(D.Editor.Text), OffsetOfPos(D.Editor, D.Editor.Caret));
+  if At < 0 then
+    Exit;
+  P := PosOfOffset(D.Editor.Text, At);
+  Jump(D.Path, P.Line, P.Col);
+end;
+
 procedure THexagramWindow.ApplyProblems(ADoc: TEditorDoc);
 var
   P: TCodeProblems;
   I, N, Len: Int;
   Line: string;
+  Errs: TList<TSyntaxError>;
+  At: TCodePos;
 begin
   N := 0;
   SetLength(P, 0);
@@ -564,6 +715,17 @@ begin
       else
         P[N] := CodeProblem(FProblems[I].Line, FProblems[I].Col, Len, TColor.FromHex('#e66d17'),
           FProblems[I].Message);
+      N := N + 1;
+    end;
+  if FSyntaxErrors.TryGetValue(ADoc.Path, Errs) then
+    for I := 0 to Errs.Count - 1 do
+    begin
+      SetLength(P, N + 1);
+      At := PosOfOffset(ADoc.Editor.Text, Errs[I].Offset);
+      Len := Errs[I].Length;
+      if Len < 1 then
+        Len := 1;
+      P[N] := CodeProblem(At.Line, At.Col, Len, TColor.FromHex('#db3b4b'), Errs[I].Message);
       N := N + 1;
     end;
   ADoc.Editor.SetProblems(P);
@@ -1206,6 +1368,18 @@ begin
             Result := Self.FileItems(APattern);
           end);
     end);
+  FActions.Add('code.extendSelection', 'Extend Selection', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GrowSelection();
+    end);
+  FActions.Add('code.shrinkSelection', 'Shrink Selection', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.NarrowSelection();
+    end);
+  FActions.Add('navigate.implementation', 'Go to Declaration or Implementation', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToCounterpart();
+    end);
   FActions.Add('navigate.fileStructure', 'File Structure', procedure [Weak Self] ()
     begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
@@ -1508,6 +1682,9 @@ begin
   MenuAction(M, 'find.next');
   MenuAction(M, 'find.previous');
   M.AddSeparator();
+  MenuAction(M, 'code.extendSelection');
+  MenuAction(M, 'code.shrinkSelection');
+  M.AddSeparator();
   MenuAction(M, 'find.inPath');
   M := ABar.AddMenu('&View');
   Sub := M.AddSubMenu('Tool Windows');
@@ -1534,6 +1711,7 @@ begin
   MenuAction(M, 'navigate.searchEverywhere');
   MenuAction(M, 'navigate.gotoFile');
   MenuAction(M, 'navigate.fileStructure');
+  MenuAction(M, 'navigate.implementation');
   MenuAction(M, 'navigate.findAction');
   MenuAction(M, 'navigate.recentFiles');
   M.AddSeparator();
