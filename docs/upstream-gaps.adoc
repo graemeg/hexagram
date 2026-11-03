@@ -7,11 +7,12 @@
 [abstract]
 Defects and missing features found in Blaise, PasBuild, blaise-canvas-ui
 and PDR while building Hexagram.  Policy (link:plan.adoc[plan.adoc],
-"Upstream work"): fix them in their own repository with a test there,
-rather than working around them here.  Each entry names where Hexagram is
-affected, the phase that needs the fix, and its state.
+"Upstream work"): fix them in their own repository with a test there.
+Compiler defects are in link:blaise-patches/README.adoc[blaise-patches].
+Fixes live on a local `hexagram` branch in each repository until the
+owner reviews them.
 
-== Blaise (compiler, RTL, stdlib)
+== Blaise (RTL and stdlib)
 
 [cols="1,4,2,1", options="header"]
 |===
@@ -19,22 +20,35 @@ affected, the phase that needs the fix, and its state.
 
 | B1
 | `Process.TProcess` merges stdout and stderr, has no working directory,
-  environment or stdin, and a failed `execvp` is indistinguishable from a
-  program that exits with 127 (the child calls `_exit(127)` silently).
-| `hx.adapters.process` treats "exit 127 with no output" as a start
-  failure.  Phase 2 needs stdin and separate pipes for the DAP client, and
-  a working directory for builds.
-| Open; fix before Phase 2.
+  environment or stdin, and a failed `execvp` looks like exit code 127.
+| hx.adapters.process treats "127 with no output" as a start failure.
+  Phase 2 (DAP client) needs stdin and separate pipes.
+| Open
 | B2
 | No file or directory watching (kqueue `EVFILT_VNODE`, inotify).
-| External change detection and re-indexing.  Phase 1.
+| External change detection.
 | Open
 | B3
-| Check-only mode, JSON diagnostics, machine-readable `blaise.testing`
-  results, `--emit-xref`, front end as a library module (plan, "Upstream
-  work").
+| Check-only mode, JSON diagnostics, machine-readable test results,
+  `--emit-xref`, front end as a library module.
 | Phases 2–3.
 | Planned
+| B4
+| `TDictionary` could not list its keys or values.
+| hx.core.memfs.
+| Fixed, `e6238a57` (`Keys`, `Values`)
+| B5
+| No `StringReplace` (or `ReplaceStr`) in SysUtils/StrUtils.
+| hx.core.text.ReplaceAll.
+| Open
+| B6
+| `TList` had no `Insert` or `AddRange`.
+| Recent files list.
+| Fixed, `b95bfffe`
+| B7
+| No `FloatToStr`; no `Random` in SysUtils.
+| Minor.
+| Open
 |===
 
 == PasBuild
@@ -44,56 +58,44 @@ affected, the phase that needs the fix, and its state.
 | Id | Gap | Hexagram impact | State
 
 | P1
-| `resolve` reports artefact dependencies by name and version only (no
-  `sourceDir`, `unitDir`), and transitive artefacts only as unit paths.
-| `hx.project.resolve` derives libraries from unit paths; explicit paths
-  win once PasBuild provides them.
+| `resolve` reports artefact dependencies by name and version only, and
+  transitive artefacts only as unit paths.
+| Libraries are derived from unit paths.
 | Open
 | P2
-| `resolve` (and presumably `compile`) for a compiler with no installed
-  artefact silently omits the artefact instead of reporting it missing.
-  Seen when resolving a Blaise project without `--compiler` (PasBuild
-  defaults to FPC).
-| Hexagram always passes `--compiler`.  A warning would have saved an
-  hour of diagnosis.
+| `resolve` for a compiler with no installed artefact silently omits it
+  (resolving a Blaise project without `--compiler` uses FPC).
+| Hexagram always passes `--compiler`.
 | Open
 | P3
 | A library module with no source units fails with "Failed to generate
-  bootstrap program", which does not say why.
+  bootstrap program".
 | Minor.
 | Open
 | P4
 | Structured build events (`--output=json`).
-| Phase 2 build tool windows.
+| Phase 2.
 | Planned
 |===
 
 == blaise-canvas-ui
 
-[cols="1,4,2,1", options="header"]
-|===
-| Id | Gap | Hexagram impact | State
+All on the canvas-ui `hexagram` branch.
 
-| C1
-| The Cocoa backend does not handle `flagsChanged:`, so modifier keys
-  produce no key events on macOS.
-| Double Shift (Search Everywhere).  Phase 1.
-| Open
-| C2
-| `TTabControl` cannot change a tab's title after `AddTab`.
-| Editor tabs (modified marker, renames).  Phase 1.
-| Open
-| C3
-| `cui.platform.native` ignores `CUI_BACKEND=headless` on macOS.
-| `Hexagram.pas` checks the variable itself.  Phase 1.
-| Open
-| C4
-| No HVIF support (port from fpGUI into `cui-graphics`).
-| All icons.  Phase 0–1 track.
-| Planned
+[cols="1,4,1", options="header"]
 |===
+| Id | Change | State
 
-The full list of toolkit work for the IDE is in the plan, "canvas-ui".
+| C1 | Cocoa reports modifier key presses and releases (`flagsChanged:`). | Done, `785a509`
+| C2 | `TTabControl`: settable titles, closable tabs, `CloseRequested`. | Done, `ec93349`
+| C3 | `CUI_BACKEND=headless` on every host. | Done, `0c4abf7`
+| C4 | HVIF reader and renderer, writer, and the `svg2hvif` tool. | Done, `c1891f6`, `c7d958f`, `b12babb`
+| C5 | `TWindow.KeyPreview`. | Done
+| C6 | Tree item icons, lazy children (`MayHaveChildren`, `Expanding`), expand/collapse actions; tool button icons and `Checked`. | Done, `40f0ce6`
+| C7 | `TSplitter.Collapsed` and `KeepSecondPaneSize`. | Done, `438a492`
+| C8 | `TMenuItem.SetShortcutText`. | Done
+| C9 | `TCodeEditor.SetSelection` and `CentreCaret`. | Done
+|===
 
 == PDR (opdebugger)
 
@@ -104,6 +106,6 @@ The full list of toolkit work for the IDE is in the plan, "canvas-ui".
 | D1
 | No machine interface: the CLI's prompts (stdout) and messages (stderr)
   are for people.
-| `pdr-dap` adapter.  Phase 0–2 track.
+| `pdr-dap` adapter.  Phase 2.
 | Planned
 |===

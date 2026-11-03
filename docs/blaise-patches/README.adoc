@@ -1,29 +1,64 @@
 = Blaise Compiler Issues
 :author: Graeme Geldenhuys
 :date: 2026-11-03
+:toc: left
+:sectnums:
 
 [abstract]
 Compiler defects found while building Hexagram, as in blaise-canvas-ui's
-`docs/blaise-patches/`.  Each entry has a minimal reproducer, the Blaise
-commit it was found with, the upstream fix, and the minimum compiler that
-contains it.  Defects are fixed in Blaise, not worked around here.
+`docs/blaise-patches/`.  Fixed issues are on Blaise's local `hexagram`
+branch (not yet pushed); open ones are also logged in Blaise's `BUGS.md`
+with the ids below.
 
-Minimum compiler: Blaise `master` at `8d7e6454` (inherited from
-blaise-canvas-ui).
+Minimum compiler: Blaise `hexagram` branch at `8b54e0b0` or later (the
+fixes below are needed to build Hexagram and the current canvas-ui).
 
-None found yet.  Library gaps (stdlib, RTL) are listed in
-link:../upstream-gaps.adoc[upstream-gaps.adoc].
+[cols="1,3,1,2", options="header"]
+|===
+| Issue | Defect | State | Hexagram impact
 
-== Issue 1 (open): generic instance return type in a closure across units
+| 1
+| `public` (or another visibility keyword) followed on the next line by
+  `static function F` made every later member of the section static, so
+  instance methods lost `Self` ("Undeclared identifier 'FItems'").
+| Fixed, `c58a0535`
+| cui.graphics.hvif failed to compile.
 
-A closure literal returning `TList<TItem>`, where `TItem` comes from
-another unit, does not match a `reference to function ...: TList<TItem>`
-type declared in that unit ("Type mismatch ... got ''"): each unit gets
-its own instance descriptor and `TProceduralTypeDesc.IsCompatibleWith`
-compares return types by identity.  Reproducer:
-scratch `repro2/u1.pas` + `I.pas` pattern (see hx.ui.chooser).  Hexagram
-uses a named alias (`TChooserItems`) until it is fixed.
+| 2
+| A unit's private routine became ambiguous with a same-named routine
+  exported by a unit it does not use, when that unit was compiled first
+  ("Ambiguous overload of 'JoinPath'").
+| Fixed, `8b54e0b0`
+| hexagram-ui failed in canvas-ui's cui.widgets.dialogs.
 
-== Issue 2 (fixed in Blaise `hexagram` branch): unused unit's routine leaked into overload resolution
+| 3
+| A closure returning `TList<T>` with `T` from another unit does not match
+  a `reference to function ...: TList<T>` declared in that unit (each unit
+  has its own instance descriptor).
+  `BUG-20261103-closure-generic-return-cross-unit`.
+| Open
+| hx.ui.chooser uses the alias `TChooserItems`.
 
-Fixed with a regression test (TestRun_PrivateRoutine_IgnoresUnusedUnitsExport).
+| 4
+| A class field named like a built-in (`Pos`) is "not a variable" in the
+  class's own methods.  `BUG-20261103-field-named-like-builtin`.
+| Open
+| cui.svg.path's scanner field is named `At`.
+
+| 5
+| `Unit.Name(...)` inside a method also called `Name` resolves to the
+  method.  `BUG-20261103-unit-qualified-call-hits-method`.
+| Open
+| THexagramWindow's method is `StoreSession`, not `SaveSession`.
+
+| 6
+| Unconfirmed: a statement `Self.FEditors.Active().Editor.SetSelection(...)`
+  inside a closure failed to parse ("Expected 'end' but got '.'"); the same
+  shape outside a closure parses.
+| To investigate
+| hx.ui.mainwindow uses a local.
+|===
+
+Language limits met (documented, not defects): every closure in one frame
+must agree on `[Weak Self]`; a nested closure cannot capture the enclosing
+closure's locals; `[Weak Self]` is only allowed directly in a method.
