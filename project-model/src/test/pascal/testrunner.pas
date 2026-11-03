@@ -18,7 +18,8 @@ uses
   hx.project.files.tests,
   hx.project.diagnostics.tests,
   hx.project.runconfig.tests,
-  hx.project.checker.tests;
+  hx.project.checker.tests,
+  hx.project.testrun.tests;
 
 begin
   Halt(RunAll());

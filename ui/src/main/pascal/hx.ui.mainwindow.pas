@@ -22,7 +22,7 @@ uses
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel, hx.ui.debugpanel;
+  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun;
 
 type
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
@@ -63,7 +63,7 @@ type
     FEditors: TEditorArea;
     FFind: TFindPanel;
     FStatus: TStatusBar;
-    FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton: TToolButton;
+    FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton, FTestsButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
@@ -71,7 +71,10 @@ type
     FRun: TRunPanel;
     FLastRun: string;
     FDebug: TDebugPanel;
+    FTests: TTestPanel;
     FBreakpoints: TBreakpoints;
+    procedure RunAllTests();
+    procedure OpenTest(const AOutcome: TTestOutcome);
     FExecPath: string;
     FExecLine: Int;
     FChecker: ICodeChecker;
@@ -128,6 +131,7 @@ type
     property BuildPanel: TBuildPanel read FBuild;
     property RunPanel: TRunPanel read FRun;
     property DebugPanel: TDebugPanel read FDebug;
+    property TestPanel: TTestPanel read FTests;
     property Breakpoints: TBreakpoints read FBreakpoints;
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
@@ -245,6 +249,10 @@ begin
   FDebugButton.Icon := Icon('debug');
   FDebugButton.IconOnly := True;
   FDebugButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(3); end);
+  FTestsButton := TToolButton.Create(Stripe, 'Tests');
+  FTestsButton.Icon := Icon('testRoot');
+  FTestsButton.IconOnly := True;
+  FTestsButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(4); end);
 
   FSide := TSplitter.Create(Body, orHorizontal);
   FSide.AccessibleName := 'Project divider';
@@ -313,6 +321,16 @@ begin
   FDebug.Resumed.Connect(procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ClearExecutionPoint();
+    end);
+  FTests := TTestPanel.Create(nil, ABuildTool, ALauncher, AProject.ProjectFile);
+  FBottom.AddTab('Tests', FTests);
+  FTests.BuildFailed.Connect(procedure [Weak Self] (AResult: TProcessResult)
+    begin
+      if Self <> nil then Self.ShowBuildFailure(AResult);
+    end);
+  FTests.TestActivated.Connect(procedure [Weak Self] (AOutcome: TTestOutcome)
+    begin
+      if Self <> nil then Self.OpenTest(AOutcome);
     end);
   FBottom.CurrentChanged.Connect(procedure [Weak Self] (AIndex: Int)
     begin
@@ -524,6 +542,7 @@ begin
   FBuildButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 1);
   FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
   FDebugButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 3);
+  FTestsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 4);
 end;
 
 procedure THexagramWindow.ToggleProject();
@@ -752,6 +771,54 @@ begin
   FExecLine := -1;
   if Old <> '' then
     RefreshDecorations(Old);
+end;
+
+procedure THexagramWindow.RunAllTests();
+var
+  Modules: TList<TModule>;
+begin
+  Modules := ModulesWithTests(FProject, FFs);
+  if Modules.Count = 0 then
+  begin
+    FStatus.SetField(0, 'No module has tests');
+    Exit;
+  end;
+  FEditors.SaveAll();
+  ShowBottom(4);
+  FTests.RunTests(Modules);
+end;
+
+{ Open the test's method: 'procedure Suite.Test' in its module's test
+  sources, else the first file that names the suite. }
+procedure THexagramWindow.OpenTest(const AOutcome: TTestOutcome);
+var
+  M: TModule;
+  I, J: Int;
+  Text, Needle: string;
+  Lines: TList<string>;
+begin
+  M := FProject.FindModule(AOutcome.Module);
+  if M = nil then
+    Exit;
+  Needle := LowerCase('procedure ' + AOutcome.Suite + '.' + AOutcome.Test);
+  for I := 0 to FFiles.Count - 1 do
+  begin
+    if not StartsWith(FFiles[I].Path, M.TestRoot + '/') then
+      Continue;
+    try
+      Text := FFs.ReadText(FFiles[I].Path);
+    except
+      on E: EFileError do
+        Continue;
+    end;
+    Lines := SplitLines(Text);
+    for J := 0 to Lines.Count - 1 do
+      if StartsWith(LowerCase(Trim(Lines[J])), Needle) then
+      begin
+        Jump(FFiles[I].Path, J, 0);
+        Exit;
+      end;
+  end;
 end;
 
 procedure THexagramWindow.ShowBuildFailure(const AResult: TProcessResult);
@@ -1077,7 +1144,18 @@ begin
     end);
   FActions.Add('hexagram.runTests', 'Run All Tests', procedure [Weak Self] ()
     begin
-      if Self <> nil then Self.RunBuild('test', 'Tests');
+      if Self <> nil then Self.RunAllTests();
+    end);
+  FActions.Add('testing.rerunFailed', 'Rerun Failed Tests', procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.ShowBottom(4);
+      Self.FTests.RerunFailed();
+    end);
+  FActions.Add('toolwindow.tests', 'Tests Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleBottom(4);
     end);
   FActions.Add('hexagram.clean', 'Clean Project', procedure [Weak Self] ()
     begin
@@ -1217,6 +1295,7 @@ begin
   MenuAction(Sub, 'toolwindow.build');
   MenuAction(Sub, 'toolwindow.run');
   MenuAction(Sub, 'toolwindow.debug');
+  MenuAction(Sub, 'toolwindow.tests');
   MenuAction(Sub, 'toolwindow.hideAll');
   Sub := M.AddSubMenu('Keymap');
   Ids := BundledKeymapIds();
@@ -1243,6 +1322,7 @@ begin
   M := ABar.AddMenu('&Build');
   MenuAction(M, 'build.buildProject');
   MenuAction(M, 'hexagram.runTests');
+  MenuAction(M, 'testing.rerunFailed');
   MenuAction(M, 'hexagram.clean');
   M := ABar.AddMenu('&Run');
   MenuAction(M, 'run.run');

@@ -54,6 +54,7 @@ type
     procedure TestGutterClickTogglesBreakpoint;
     procedure TestDebugShowsExecutionPoint;
     procedure TestSaveChecksTheFile;
+    procedure TestRunAllTestsAndOpenOne;
   end;
 
 implementation
@@ -71,6 +72,7 @@ begin
   M.SourceRoot := '/w/app/src/main/pascal';
   M.Kind := mkApplication;
   M.Executable := '/w/app/target/app';
+  M.TestRoot := '/w/app/src/test/pascal';
   Result.Modules.Add(M);
 end;
 
@@ -79,6 +81,8 @@ begin
   FFs := TMemoryFileSystem.Create();
   FFs.AddFile('/w/app/project.xml', '<project/>');
   FFs.AddFile('/w/app/src/main/pascal/App.pas', 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/test/pascal/app.tests.pas', 'unit app.tests;' + #10 + '{ the tests }' + #10 +
+    'procedure TAppTests.TestOne;' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.');
   FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'end.');
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
@@ -445,6 +449,32 @@ begin
   { The caret on the problem shows its message. }
   E.SetCaret(1, 1);
   AssertTrue(FWin.StatusText(0), Pos('Undeclared variable', FWin.StatusText(0)) >= 0);
+end;
+
+procedure TMainWindowTests.TestRunAllTestsAndOpenOne;
+var
+  D: TTestDriver;
+  Tries: Int;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  FLauncher.Next := TFakeProcess.Create([
+    '{"suite":"TAppTests","test":"TestOne","outcome":"fail","message":"no"}' + #10], 1, False);
+  FWin.RunAction('hexagram.runTests');
+  AssertTrue('Tests tool window shown', ssChecked in D.Find(srButton, 'Tests').States);
+  Tries := 0;
+  while FWin.TestPanel.Running() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  FPlatform.ProcessPending();
+  AssertEquals('test-compile -m app;', FTool.Goals);
+  AssertEquals('/w/app/target/TestRunner', FLauncher.Launched[0].Executable);
+  AssertEquals(1, FWin.TestPanel.OutcomeCount());
+  FWin.TestPanel.Results.Activated.Emit(0);
+  AssertEquals('/w/app/src/test/pascal/app.tests.pas', FWin.Editors.Active().Path);
+  AssertEquals('the test method', 2, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 initialization

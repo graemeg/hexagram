@@ -18,7 +18,8 @@ uses
   hx.ui.mainwindow.tests,
   hx.ui.findbar.tests,
   hx.ui.runpanel.tests,
-  hx.ui.debugpanel.tests;
+  hx.ui.debugpanel.tests,
+  hx.ui.testpanel.tests;
 
 begin
   Halt(RunAll());

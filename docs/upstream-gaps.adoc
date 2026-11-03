@@ -33,8 +33,8 @@ owner reviews them.
 | Check-only mode, JSON diagnostics, machine-readable test results,
   `--emit-xref`, front end as a library module.
 | `--check` and `--diagnostics=json` done (Blaise `53289560`): squiggles on
-  save.  Test results, `--emit-xref` and the library front end remain
-  (Phases 2–3).
+  save.  `blaise.testing` `--format=json` done (`59c1351c`): the Test
+  Runner.  `--emit-xref` and the library front end remain (Phase 3).
 | Partly done
 | B4
 | `TDictionary` could not list its keys or values.

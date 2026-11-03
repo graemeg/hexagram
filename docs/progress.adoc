@@ -48,7 +48,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Open | Diff engine | Not started.
 |===
 
-Tests: 210 across the Hexagram modules (`pasbuild test`), all headless.
+Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 
 == Phase 2: build, run, test and debug
 
@@ -60,7 +60,7 @@ Tests: 210 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Problems from build output | Parsed until Blaise emits JSON (B3); verified end to end with `hexagram-cli build`.
 | Done | Build tool window | Summary, problems (open the source), output.
 | Done | Run configurations, Run tool window | One per application module, adjusted or added in `.ide/run.json`; Run (Shift+F10) builds the module, then streams stdout and stderr (marked) as they come; stdin from the input line; Stop, Rerun, choose (Alt+Shift+F10).  A failed build shows its problems.
-| Open | Test runner tool window | Needs machine-readable `blaise.testing` results (B3).
+| Done | Test runner tool window | Run All Tests builds each module's tests (test-compile) and runs its TestRunner with `--format=json` (new in `blaise.testing`); results stream in, marked passed, failed, error or ignored; selecting one shows its message, activating it opens the test method; Rerun Failed.
 | Done | Semantic squiggles on save | Saving a Pascal file runs `blaise --check --diagnostics=json` on what the build compiles (the program, or PasBuild's bootstrap program for a library) on a worker thread; problems are wavy underlines and the status bar shows the message at the caret.  `hexagram-cli check` does the same headless.
 | Done | Debugger over `pdr-dap` | `pdr-dap` (opdebugger) speaks DAP over the engine; Debug (Shift+F9) builds with the `debug` profile and runs under it.  Breakpoints by gutter click or Ctrl+F8, execution arrow, Resume F9, Step Over F8, Into F7, Out Shift+F8, frames (select to navigate), Locals and Globals, Evaluate, program output.  Verified end to end with `hexagram-cli debug examples/debug-demo --break DebugDemo.pas:19`.
 | Open | Debugger: conditions in the UI, watches, exception breakpoints, Run to Cursor, pause | The adapter takes conditions; pause needs a non-blocking adapter.
