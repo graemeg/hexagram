@@ -108,8 +108,8 @@ begin
   D := DumpTree(Parse(Sample));
   AssertTrue(D, Has(D, '(SourceFile (UnitHeader unit demo . shapes ;) (InterfaceSection interface (UsesClause uses SysUtils , Generics . Collections ;)'));
   AssertTrue(D, Has(D, '(ImplementationSection implementation'));
-  AssertTrue(D, Has(D, '(InitializationSection initialization Setup ( ) ;)'));
-  AssertTrue(D, Has(D, '(FinalizationSection finalization TearDown ( ) ;) end .)'));
+  AssertTrue(D, Has(D, '(InitializationSection initialization (ExpressionStatement (CallExpr (NameRef Setup) (ArgList ( )))) ;)'));
+  AssertTrue(D, Has(D, '(FinalizationSection finalization (ExpressionStatement (CallExpr (NameRef TearDown) (ArgList ( )))) ;) end .)'));
 end;
 
 procedure TParserTests.TestClassMembers;
@@ -134,7 +134,7 @@ begin
   D := DumpTree(Parse(Sample));
   AssertTrue(D, Has(D, '(RoutineDecl (RoutineHeader constructor TShape . Create'));
   AssertTrue(D, Has(D, '(Block (VarSection var (VarDecl I : (TypeRef Int) ;)) (RoutineDecl (RoutineHeader procedure Nested (ParamList ( )) ;) (Block (CompoundStatement begin end)) ;) (CompoundStatement begin'));
-  AssertTrue(D, Has(D, 'Z ( ) ; end ; end)) ;)'));
+  AssertTrue(D, Has(D, '(ExpressionStatement (CallExpr (NameRef Z) (ArgList ( )))) ; end)))) ; end)) ;)'));
   AssertTrue(D, Has(D, '(RoutineDecl (RoutineHeader class operator TShape . Equal'));
 end;
 
@@ -200,7 +200,7 @@ begin
   D := DumpTree(Parse(Src));
   AssertTrue(D, Has(D, '(SourceFile (ProgramHeader program Hello ;) (UsesClause uses SysUtils ;)'));
   AssertTrue('forward: no body', Has(D, '(RoutineDecl (RoutineHeader procedure Greet (ParamList ( )) ;) forward ;)'));
-  AssertTrue(D, Has(D, '(Block (CompoundStatement begin Greet ( ) ; end)) .)'));
+  AssertTrue(D, Has(D, '(Block (CompoundStatement begin (ExpressionStatement (CallExpr (NameRef Greet) (ArgList ( )))) ; end)) .)'));
 end;
 
 procedure TParserTests.TestConstAndVar;

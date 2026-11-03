@@ -77,9 +77,9 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Conditional compilation | `$IFDEF`, `$IFNDEF`, `$ELSE`, `$ENDIF`, `$DEFINE`, `$UNDEF` as the compiler evaluates them, with its predefined symbols; inactive branches are trivia.
 | Done | Lossless tree | Immutable green elements, red nodes with offsets and parents on demand.
 | Done | Tolerant parser, structure | Headers, uses, sections, types with their members, routines with directives; bodies as matched blocks.  Error nodes and resynchronisation; every input round-trips.
-| Done | Corpus check | `hexagram-cli parse-check`: Hexagram, canvas-ui and Blaise's stdlib, compiler and tests (672 files, 14.5 MB) parse without error nodes and round-trip, in about 1.5 s.
+| Done | Corpus check | `hexagram-cli parse-check`: Hexagram, canvas-ui and Blaise's stdlib, compiler and tests (676 files, 14.6 MB) parse without error nodes and round-trip, statements included, in about 3 s.
 | Done | File Structure popup | Ctrl+F12: the active file's declarations (members under their types, with signatures), filtered as typed; choosing one goes there.
-| Open | Statements and expressions | Bodies are token runs for now.
+| Done | Statements and expressions | Every statement form (if, while, repeat, for and for-in, case, try/except/finally with on-handlers, raise, exit/break/continue, inline var, asm, assignment, call) and expressions by Blaise's precedence levels, with postfix chains, set literals, anonymous methods, `->` lambdas and generic arguments told from comparisons by lookahead.  The corpus still parses without error nodes.
 | Open | Incremental re-parse, resolver, Structure tool window, folding, Extend Selection, `begin`/`end` matching, declaration ↔ implementation |
 | Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
 |===

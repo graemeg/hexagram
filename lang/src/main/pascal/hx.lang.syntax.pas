@@ -45,7 +45,13 @@ type
     skClassType, skRecordType, skInterfaceType, skVisibilitySection,
     skFieldDecl, skMethodDecl, skPropertyDecl,
     skRoutineDecl, skRoutineHeader, skParamList, skAttribute,
-    skBlock, skCompoundStatement, skTypeRef);
+    skBlock, skCompoundStatement, skTypeRef,
+    skAssignment, skExpressionStatement, skIfStatement, skWhileStatement, skRepeatStatement,
+    skForStatement, skCaseStatement, skCaseBranch, skTryStatement, skExceptHandler,
+    skRaiseStatement, skExitStatement, skVarStatement, skAsmStatement,
+    skNameRef, skLiteral, skParenExpr, skBinaryExpr, skUnaryExpr, skCallExpr, skArgList,
+    skIndexExpr, skMemberExpr, skDerefExpr, skGenericRef, skTypeArgs, skSetLiteral,
+    skAnonMethod, skLambda, skInheritedExpr);
 
 function IsTrivia(AKind: TSyntaxKind): Boolean;
 function IsKeyword(AKind: TSyntaxKind): Boolean;
@@ -80,7 +86,7 @@ const
     '->', ':', '(', ')', '[', ']', ',', ';',
     '.', '..', '^', '@', '&', '**', '@@');
 
-  NodeText: array[skSourceFile..skTypeRef] of string = (
+  NodeText: array[skSourceFile..skInheritedExpr] of string = (
     'SourceFile', 'Error',
     'UnitHeader', 'ProgramHeader', 'UsesClause', 'InterfaceSection',
     'ImplementationSection', 'InitializationSection', 'FinalizationSection',
@@ -89,7 +95,13 @@ const
     'ClassType', 'RecordType', 'InterfaceType', 'VisibilitySection',
     'FieldDecl', 'MethodDecl', 'PropertyDecl',
     'RoutineDecl', 'RoutineHeader', 'ParamList', 'Attribute',
-    'Block', 'CompoundStatement', 'TypeRef');
+    'Block', 'CompoundStatement', 'TypeRef',
+    'Assignment', 'ExpressionStatement', 'IfStatement', 'WhileStatement', 'RepeatStatement',
+    'ForStatement', 'CaseStatement', 'CaseBranch', 'TryStatement', 'ExceptHandler',
+    'RaiseStatement', 'ExitStatement', 'VarStatement', 'AsmStatement',
+    'NameRef', 'Literal', 'ParenExpr', 'BinaryExpr', 'UnaryExpr', 'CallExpr', 'ArgList',
+    'IndexExpr', 'MemberExpr', 'DerefExpr', 'GenericRef', 'TypeArgs', 'SetLiteral',
+    'AnonMethod', 'Lambda', 'InheritedExpr');
 
 function IsTrivia(AKind: TSyntaxKind): Boolean;
 begin

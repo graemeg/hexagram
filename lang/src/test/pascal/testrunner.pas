@@ -13,7 +13,8 @@ uses
   blaise.testing.runner.text,
   hx.lang.lexer.tests,
   hx.lang.parser.tests,
-  hx.lang.outline.tests;
+  hx.lang.outline.tests,
+  hx.lang.statements.tests;
 
 begin
   Halt(RunAll());

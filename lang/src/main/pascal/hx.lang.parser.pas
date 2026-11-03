@@ -79,7 +79,26 @@ type
     function Directives(): Boolean;
     procedure Block();
     procedure CompoundStatement();
+    procedure AsmStatement();
     procedure StatementsUntilSection();
+    function MarkHere(): Int;
+    function AtStatementStop(const AStops: array of TSyntaxKind): Boolean;
+    procedure StatementList(const AStops: array of TSyntaxKind);
+    procedure Statement();
+    procedure StatementOpt();
+    procedure Expression();
+    procedure RangeExpression();
+    procedure Binary(ALevel: Int);
+    function OperatorLevel(AKind: TSyntaxKind): Int;
+    procedure Unary();
+    procedure Postfix();
+    procedure Primary();
+    procedure ArgList();
+    procedure TypeArgs();
+    function TypeArgsAhead(N: Int): Boolean;
+    function LambdaParamsAhead(): Boolean;
+    procedure AnonMethod();
+    procedure InlineTypeRef();
   public
     constructor Create(const ASource: string; ADefines: TList<string>);
     function Run(): TGreen;
@@ -721,44 +740,644 @@ begin
   Finish();
 end;
 
-{ begin ... end, through nested blocks that also close with end. }
 procedure TParser.CompoundStatement();
-var
-  Depth: Int;
-  K: TSyntaxKind;
 begin
+  if Cur() = skKwAsm then
+  begin
+    AsmStatement();
+    Exit;
+  end;
   Start(skCompoundStatement);
-  Depth := 0;
-  repeat
-    K := Cur();
-    if (K = skKwBegin) or (K = skKwTry) or (K = skKwCase) or (K = skKwAsm) or (K = skKwRecord) then
-      Depth := Depth + 1
-    else if K = skKwEnd then
-      Depth := Depth - 1;
+  Bump();
+  StatementList([skKwEnd]);
+  Expect(skKwEnd);
+  Finish();
+end;
+
+{ asm ... end: assembly, kept as tokens. }
+procedure TParser.AsmStatement();
+begin
+  Start(skAsmStatement);
+  Bump();
+  while not AtEnd() and (Cur() <> skKwEnd) do
     Bump();
-  until (Depth = 0) or AtEnd();
+  Expect(skKwEnd);
   Finish();
 end;
 
 { Statements of an initialization or finalization part, up to the next
   part or the unit's closing end. }
 procedure TParser.StatementsUntilSection();
+begin
+  StatementList([skKwFinalization, skKwEnd]);
+end;
+
+{ The builder's child count after the pending trivia: a node wrapped from
+  here starts at the next real token. }
+function TParser.MarkHere(): Int;
+begin
+  Trivia();
+  Result := B.Mark();
+end;
+
+function TParser.AtStatementStop(const AStops: array of TSyntaxKind): Boolean;
+var
+  I: Int;
+  K: TSyntaxKind;
+begin
+  K := Cur();
+  if K = skEOF then
+    Exit(True);
+  for I := 0 to Length(AStops) - 1 do
+    if K = AStops[I] then
+      Exit(True);
+  { Declarations do not start statements: an unclosed block stops here. }
+  Result := (K = skKwProcedure) or (K = skKwFunction) or (K = skKwConstructor) or
+    (K = skKwDestructor) or (K = skKwImplementation) or (K = skKwInitialization) or
+    (K = skKwFinalization) or (K = skKwType) or (K = skKwConst);
+end;
+
+procedure TParser.StatementList(const AStops: array of TSyntaxKind);
+var
+  Before: Int;
+begin
+  while not AtStatementStop(AStops) do
+  begin
+    if Cur() = skSemi then
+    begin
+      Bump();
+      Continue;
+    end;
+    Before := FPos;
+    Statement();
+    if FPos = Before then
+      ErrorToken()
+    else if not AtStatementStop(AStops) and (Cur() <> skSemi) then
+      { Two statements with no ';' between them. }
+      Missing();
+  end;
+end;
+
+{ A statement, or none where the statement may be empty. }
+procedure TParser.StatementOpt();
+var
+  K: TSyntaxKind;
+begin
+  K := Cur();
+  if (K = skSemi) or (K = skKwElse) or (K = skKwEnd) or (K = skKwUntil) or (K = skKwFinally) or
+    (K = skKwExcept) or (K = skEOF) then
+    Exit;
+  Statement();
+end;
+
+procedure TParser.Statement();
+var
+  M: Int;
+begin
+  case Cur() of
+    skKwBegin: CompoundStatement();
+    skKwAsm: AsmStatement();
+    skKwIf:
+      begin
+        Start(skIfStatement);
+        Bump();
+        Expression();
+        Expect(skKwThen);
+        StatementOpt();
+        if Cur() = skKwElse then
+        begin
+          Bump();
+          StatementOpt();
+        end;
+        Finish();
+      end;
+    skKwWhile:
+      begin
+        Start(skWhileStatement);
+        Bump();
+        Expression();
+        Expect(skKwDo);
+        StatementOpt();
+        Finish();
+      end;
+    skKwRepeat:
+      begin
+        Start(skRepeatStatement);
+        Bump();
+        StatementList([skKwUntil, skKwEnd]);
+        Expect(skKwUntil);
+        Expression();
+        Finish();
+      end;
+    skKwFor:
+      begin
+        Start(skForStatement);
+        Bump();
+        if Cur() = skKwVar then
+          Bump();
+        Expect(skIdent);
+        if Cur() = skKwIn then
+        begin
+          Bump();
+          Expression();
+        end
+        else
+        begin
+          Expect(skAssign);
+          Expression();
+          if (Cur() = skKwTo) or (Cur() = skKwDownto) then
+            Bump()
+          else
+            Missing();
+          Expression();
+        end;
+        Expect(skKwDo);
+        StatementOpt();
+        Finish();
+      end;
+    skKwCase:
+      begin
+        Start(skCaseStatement);
+        Bump();
+        Expression();
+        Expect(skKwOf);
+        while not AtEnd() and (Cur() <> skKwElse) and (Cur() <> skKwEnd) and not AtStatementStop([]) do
+        begin
+          if Cur() = skSemi then
+          begin
+            Bump();
+            Continue;
+          end;
+          Start(skCaseBranch);
+          M := FPos;
+          RangeExpression();
+          while Cur() = skComma do
+          begin
+            Bump();
+            RangeExpression();
+          end;
+          Expect(skColon);
+          StatementOpt();
+          Finish();
+          if FPos = M then
+            ErrorToken();
+        end;
+        if Cur() = skKwElse then
+        begin
+          Bump();
+          StatementList([skKwEnd]);
+        end;
+        Expect(skKwEnd);
+        Finish();
+      end;
+    skKwTry:
+      begin
+        Start(skTryStatement);
+        Bump();
+        StatementList([skKwFinally, skKwExcept, skKwEnd]);
+        if Cur() = skKwFinally then
+        begin
+          Bump();
+          StatementList([skKwEnd]);
+        end
+        else if Cur() = skKwExcept then
+        begin
+          Bump();
+          if IsWord('on') then
+          begin
+            while IsWord('on') do
+            begin
+              Start(skExceptHandler);
+              Bump();
+              if (Cur() = skIdent) and (Peek(1) = skColon) then
+              begin
+                Bump();
+                Bump();
+              end;
+              Postfix();
+              Expect(skKwDo);
+              StatementOpt();
+              Finish();
+              while Cur() = skSemi do
+                Bump();
+            end;
+            if Cur() = skKwElse then
+            begin
+              Bump();
+              StatementList([skKwEnd]);
+            end;
+          end
+          else
+            StatementList([skKwEnd]);
+        end;
+        Expect(skKwEnd);
+        Finish();
+      end;
+    skKwRaise:
+      begin
+        Start(skRaiseStatement);
+        Bump();
+        if not (Cur() in [skSemi, skKwEnd, skKwElse, skKwUntil, skKwFinally, skKwExcept, skEOF]) then
+        begin
+          Expression();
+          if IsWord('at') then
+          begin
+            Bump();
+            Expression();
+          end;
+        end;
+        Finish();
+      end;
+    skKwExit, skKwBreak, skKwContinue:
+      begin
+        Start(skExitStatement);
+        Bump();
+        if Cur() = skLParen then
+        begin
+          Bump();
+          if Cur() <> skRParen then
+            Expression();
+          Expect(skRParen);
+        end;
+        Finish();
+      end;
+    skKwVar:
+      begin
+        Start(skVarStatement);
+        Bump();
+        Expect(skIdent);
+        Expect(skColon);
+        InlineTypeRef();
+        if Cur() = skAssign then
+        begin
+          Bump();
+          Expression();
+        end;
+        Finish();
+      end;
+  else
+    M := MarkHere();
+    Expression();
+    if Cur() = skAssign then
+    begin
+      Bump();
+      Expression();
+      B.WrapFrom(M, skAssignment);
+    end
+    else
+      B.WrapFrom(M, skExpressionStatement);
+  end;
+end;
+
+{ A type in an inline var statement: up to := or the statement's end. }
+procedure TParser.InlineTypeRef();
 var
   Depth: Int;
+begin
+  Start(skTypeRef);
+  Depth := 0;
+  while not AtEnd() and not ((Depth = 0) and (Cur() in [skAssign, skSemi, skKwEnd])) do
+  begin
+    if Cur() in [skLParen, skLBracket, skLt] then Depth := Depth + 1
+    else if (Cur() in [skRParen, skRBracket, skGt]) and (Depth > 0) then Depth := Depth - 1;
+    Bump();
+  end;
+  Finish();
+end;
+
+procedure TParser.Expression();
+begin
+  Binary(1);
+end;
+
+{ An expression or a range A..B (set elements, case labels). }
+procedure TParser.RangeExpression();
+var
+  M: Int;
+begin
+  M := MarkHere();
+  Expression();
+  if Cur() = skDotDot then
+  begin
+    Bump();
+    Expression();
+    B.WrapFrom(M, skBinaryExpr);
+  end;
+end;
+
+{ 1: is as; 2: comparisons and in; 3: + - or xor; 4: * / div mod and shl
+  shr sar; 0 when AKind is not a binary operator. }
+function TParser.OperatorLevel(AKind: TSyntaxKind): Int;
+begin
+  case AKind of
+    skKwIs, skKwAs: Result := 1;
+    skEq, skNotEq, skLt, skGt, skLe, skGe, skKwIn: Result := 2;
+    skPlus, skMinus, skKwOr, skKwXor: Result := 3;
+    skStar, skSlash, skKwDiv, skKwMod, skKwAnd, skKwShl, skKwShr, skKwSar, skStarStar: Result := 4;
+  else
+    Result := 0;
+  end;
+end;
+
+procedure TParser.Binary(ALevel: Int);
+var
+  M: Int;
+begin
+  if ALevel > 4 then
+  begin
+    Unary();
+    Exit;
+  end;
+  M := MarkHere();
+  Binary(ALevel + 1);
+  while OperatorLevel(Cur()) = ALevel do
+  begin
+    Bump();
+    Binary(ALevel + 1);
+    B.WrapFrom(M, skBinaryExpr);
+  end;
+end;
+
+procedure TParser.Unary();
+begin
+  if Cur() in [skKwNot, skMinus, skPlus, skAt, skAtAt] then
+  begin
+    Start(skUnaryExpr);
+    Bump();
+    Unary();
+    Finish();
+  end
+  else
+    Postfix();
+end;
+
+procedure TParser.Postfix();
+var
+  M: Int;
+begin
+  M := MarkHere();
+  Primary();
+  while True do
+  begin
+    case Cur() of
+      skDot:
+        begin
+          Bump();
+          if (Cur() = skIdent) or IsKeyword(Cur()) then
+          begin
+            Bump();
+            if (Cur() = skLt) and TypeArgsAhead(0) then
+              TypeArgs();
+          end
+          else
+            Missing();
+          B.WrapFrom(M, skMemberExpr);
+        end;
+      skLParen:
+        begin
+          ArgList();
+          B.WrapFrom(M, skCallExpr);
+        end;
+      skLBracket:
+        begin
+          Bump();
+          if Cur() <> skRBracket then
+          begin
+            Expression();
+            while Cur() = skComma do
+            begin
+              Bump();
+              Expression();
+            end;
+          end;
+          Expect(skRBracket);
+          B.WrapFrom(M, skIndexExpr);
+        end;
+      skCaret:
+        begin
+          Bump();
+          B.WrapFrom(M, skDerefExpr);
+        end;
+    else
+      Exit;
+    end;
+  end;
+end;
+
+procedure TParser.Primary();
+begin
+  case Cur() of
+    skIdent:
+      if Peek(1) = skArrow then
+      begin
+        Start(skLambda);
+        Start(skNameRef);
+        Bump();
+        Finish();
+        Bump();
+        if Cur() = skKwBegin then CompoundStatement() else Expression();
+        Finish();
+      end
+      else if (Peek(1) = skLt) and TypeArgsAhead(1) then
+      begin
+        Start(skGenericRef);
+        Bump();
+        TypeArgs();
+        Finish();
+      end
+      else
+      begin
+        Start(skNameRef);
+        Bump();
+        Finish();
+      end;
+    skNumber, skString, skTextBlock, skKwNil:
+      begin
+        Start(skLiteral);
+        Bump();
+        Finish();
+      end;
+    skLParen:
+      if LambdaParamsAhead() then
+      begin
+        Start(skLambda);
+        repeat
+          Bump();
+        until AtEnd() or (Cur() = skArrow);
+        Bump();
+        if Cur() = skKwBegin then CompoundStatement() else Expression();
+        Finish();
+      end
+      else
+      begin
+        Start(skParenExpr);
+        Bump();
+        Expression();
+        Expect(skRParen);
+        Finish();
+      end;
+    skLBracket:
+      begin
+        Start(skSetLiteral);
+        Bump();
+        if Cur() <> skRBracket then
+        begin
+          RangeExpression();
+          while Cur() = skComma do
+          begin
+            Bump();
+            RangeExpression();
+          end;
+        end;
+        Expect(skRBracket);
+        Finish();
+      end;
+    skKwProcedure, skKwFunction: AnonMethod();
+    skKwInherited:
+      begin
+        Start(skInheritedExpr);
+        Bump();
+        if (Cur() = skIdent) or IsKeyword(Cur()) and not (Cur() in [skSemi, skKwEnd, skKwElse]) then
+          if Cur() = skIdent then
+            Bump();
+        if Cur() = skLParen then
+          ArgList();
+        Finish();
+      end;
+  else
+    Missing();
+  end;
+end;
+
+{ ( args ), each a Write-style A:W:D allowed. }
+procedure TParser.ArgList();
+begin
+  Start(skArgList);
+  Bump();
+  if Cur() <> skRParen then
+  begin
+    Expression();
+    while Cur() = skColon do
+    begin
+      Bump();
+      Expression();
+    end;
+    while Cur() = skComma do
+    begin
+      Bump();
+      Expression();
+      while Cur() = skColon do
+      begin
+        Bump();
+        Expression();
+      end;
+    end;
+  end;
+  Expect(skRParen);
+  Finish();
+end;
+
+procedure TParser.TypeArgs();
+var
+  Depth: Int;
+begin
+  Start(skTypeArgs);
+  Depth := 0;
+  repeat
+    if Cur() = skLt then Depth := Depth + 1
+    else if Cur() = skGt then Depth := Depth - 1;
+    Bump();
+  until (Depth = 0) or AtEnd();
+  Finish();
+end;
+
+{ Whether the '<' N tokens ahead opens type arguments (TList<Int>.Create)
+  rather than a comparison: only type-name tokens up to the matching '>',
+  and then something that can follow a type in an expression. }
+function TParser.TypeArgsAhead(N: Int): Boolean;
+var
+  Depth, I: Int;
+  K: TSyntaxKind;
+begin
+  Result := False;
+  if Peek(N) <> skLt then
+    Exit;
+  Depth := 0;
+  I := N;
+  while I < N + 64 do
+  begin
+    K := Peek(I);
+    if K = skLt then
+      Depth := Depth + 1
+    else if K = skGt then
+    begin
+      Depth := Depth - 1;
+      if Depth = 0 then
+        Exit(Peek(I + 1) in [skLParen, skDot, skRParen, skSemi, skComma, skRBracket, skKwDo, skKwThen,
+          skKwOf, skKwEnd, skAssign, skEOF, skKwElse]);
+    end
+    else if not (K in [skIdent, skDot, skComma, skCaret, skKwArray, skKwOf, skKwSet]) then
+      Exit;
+    I := I + 1;
+  end;
+end;
+
+{ '(' ... ')' '->': a lambda's parameter list. }
+function TParser.LambdaParamsAhead(): Boolean;
+var
+  Depth, I: Int;
   K: TSyntaxKind;
 begin
   Depth := 0;
-  while not AtEnd() do
+  I := 0;
+  while I < 128 do
   begin
-    K := Cur();
-    if (Depth = 0) and ((K = skKwFinalization) or ((K = skKwEnd) and (Peek(1) = skDot))) then
-      Break;
-    if (K = skKwBegin) or (K = skKwTry) or (K = skKwCase) or (K = skKwAsm) then
+    K := Peek(I);
+    if K = skLParen then
       Depth := Depth + 1
-    else if (K = skKwEnd) and (Depth > 0) then
+    else if K = skRParen then
+    begin
       Depth := Depth - 1;
-    Bump();
+      if Depth = 0 then
+        Exit(Peek(I + 1) = skArrow);
+    end
+    else if K in [skEOF, skSemi, skKwBegin, skKwEnd] then
+      Exit(False);
+    I := I + 1;
   end;
+  Result := False;
+end;
+
+{ procedure [Weak Self] (params): T begin ... end, as an expression. }
+procedure TParser.AnonMethod();
+var
+  Depth: Int;
+begin
+  Start(skAnonMethod);
+  Bump();
+  if Cur() = skLBracket then
+    Attribute();
+  if Cur() = skLParen then
+  begin
+    Start(skParamList);
+    Depth := 0;
+    repeat
+      if Cur() = skLParen then Depth := Depth + 1
+      else if Cur() = skRParen then Depth := Depth - 1;
+      Bump();
+    until (Depth = 0) or AtEnd();
+    Finish();
+  end;
+  if Cur() = skColon then
+  begin
+    Bump();
+    Start(skTypeRef);
+    while not AtEnd() and not (Cur() in [skKwBegin, skKwVar, skKwConst, skKwType, skSemi]) do
+      Bump();
+    Finish();
+  end;
+  Block();
+  Finish();
 end;
 
 function TParser.Run(): TGreen;
