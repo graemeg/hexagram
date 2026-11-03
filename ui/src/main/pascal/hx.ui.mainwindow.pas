@@ -20,7 +20,9 @@ uses
   cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
-  hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel;
+  hx.project.runconfig,
+  hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
+  hx.ui.runpanel;
 
 type
   THexagramWindow = class(TWindow)
@@ -42,12 +44,19 @@ type
     FEditors: TEditorArea;
     FFind: TFindPanel;
     FStatus: TStatusBar;
-    FProjectButton, FFindButton, FBuildButton: TToolButton;
+    FProjectButton, FFindButton, FBuildButton, FRunButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
     FBuildJob: TBuildJob;
+    FRun: TRunPanel;
+    FLastRun: string;
     procedure ShowBottom(APage: Int);
+    function RunConfigs(): TRunConfigs;
+    procedure RunConfig(AConfig: TRunConfig);
+    procedure RunLast();
+    procedure ChooseRunConfig();
+    procedure ShowBuildFailure(const AResult: TProcessResult);
     procedure ToggleBottom(APage: Int);
     procedure RunBuild(const AGoal, ATitle: string);
     procedure RegisterActions();
@@ -72,12 +81,13 @@ type
     procedure GoToLine();
     procedure RestoreSession();
   public
-    { ABuildTool may be nil (no builds). }
+    { ABuildTool may be nil (no builds), ALauncher nil (nothing runs). }
     constructor Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem; ABuildTool: IBuildTool;
-      const AKeymapId: string);
+      ALauncher: IProcessLauncher; const AKeymapId: string);
     { True while a build goal runs. }
     function BuildRunning(): Boolean;
     property BuildPanel: TBuildPanel read FBuild;
+    property RunPanel: TRunPanel read FRun;
     procedure StoreSession();
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
@@ -97,7 +107,7 @@ uses
   hx.core.paths, hx.core.keys, hx.ui.icons, hx.ui.keyboard;
 
 constructor THexagramWindow.Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem;
-  ABuildTool: IBuildTool; const AKeymapId: string);
+  ABuildTool: IBuildTool; ALauncher: IProcessLauncher; const AKeymapId: string);
 var
   Root, Left: TVBox;
   Body: THBox;
@@ -139,6 +149,10 @@ begin
   FBuildButton.Icon := Icon('build');
   FBuildButton.IconOnly := True;
   FBuildButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(1); end);
+  FRunButton := TToolButton.Create(Stripe, 'Run');
+  FRunButton.Icon := Icon('run');
+  FRunButton.IconOnly := True;
+  FRunButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(2); end);
 
   FSide := TSplitter.Create(Body, orHorizontal);
   FSide.AccessibleName := 'Project divider';
@@ -188,6 +202,12 @@ begin
   FBottom.AddTab('Find', FFind);
   FBuild := TBuildPanel.Create(nil);
   FBottom.AddTab('Build', FBuild);
+  FRun := TRunPanel.Create(nil, ABuildTool, ALauncher, AProject.ProjectFile);
+  FBottom.AddTab('Run', FRun);
+  FRun.BuildFailed.Connect(procedure [Weak Self] (AResult: TProcessResult)
+    begin
+      if Self <> nil then Self.ShowBuildFailure(AResult);
+    end);
   FBottom.CurrentChanged.Connect(procedure [Weak Self] (AIndex: Int)
     begin
       if Self <> nil then Self.UpdateToolButtons();
@@ -283,6 +303,7 @@ begin
   FProjectButton.Checked := FSide.Collapsed = scNone;
   FFindButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 0);
   FBuildButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 1);
+  FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
 end;
 
 procedure THexagramWindow.ToggleProject();
@@ -323,6 +344,70 @@ end;
 function THexagramWindow.BuildRunning(): Boolean;
 begin
   Result := FBuildJob <> nil;
+end;
+
+function THexagramWindow.RunConfigs(): TRunConfigs;
+var
+  Problems: string;
+begin
+  Result := LoadRunConfigs(FFs, FProject, Problems);
+  if Problems <> '' then
+    FStatus.SetField(0, Problems);
+end;
+
+procedure THexagramWindow.RunConfig(AConfig: TRunConfig);
+begin
+  if AConfig = nil then
+    Exit;
+  FEditors.SaveAll();
+  FLastRun := AConfig.Name;
+  ShowBottom(2);
+  FRun.Run(AConfig);
+end;
+
+{ Shift+F10: the configuration run last, the only one, or a choice. }
+procedure THexagramWindow.RunLast();
+var
+  C: TRunConfigs;
+begin
+  C := RunConfigs();
+  if (FLastRun <> '') and (FindRunConfig(C, FLastRun) <> nil) then
+    RunConfig(FindRunConfig(C, FLastRun))
+  else if C.Count = 1 then
+    RunConfig(C[0])
+  else
+    ChooseRunConfig();
+end;
+
+procedure THexagramWindow.ChooseRunConfig();
+begin
+  if RunConfigs().Count = 0 then
+  begin
+    FStatus.SetField(0, 'No application module to run');
+    Exit;
+  end;
+  ShowChooser('Run', 'Run configuration',
+    function [Weak Self] (const APattern: string): TChooserItems
+    var
+      C: TRunConfigs;
+      It: TChooserItem;
+      I, S: Int;
+    begin
+      Result := TChooserItems.Create();
+      if Self = nil then
+        Exit;
+      C := Self.RunConfigs();
+      for I := 0 to C.Count - 1 do
+        if MatchItem(APattern, C[I].Name, JoinArgs(C[I].Args), 'run:' + C[I].Name, Icon('run'), It, S) then
+          Result.Add(It);
+    end);
+end;
+
+procedure THexagramWindow.ShowBuildFailure(const AResult: TProcessResult);
+begin
+  FBuild.ShowResult('Build', AResult, ParseDiagnostics(AllOutput(AResult), FProject, FFiles));
+  ShowBottom(1);
+  FStatus.SetField(0, FBuild.Summary.Text);
 end;
 
 procedure THexagramWindow.RunBuild(const AGoal, ATitle: string);
@@ -409,6 +494,8 @@ begin
         Exit;
       if Pos('action:', AItem.Key) = 0 then
         Self.RunAction(Copy(AItem.Key, 7, Length(AItem.Key) - 7))
+      else if Pos('run:', AItem.Key) = 0 then
+        Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
       else
         Self.Jump(AItem.Key, -1, 0);
     end);
@@ -643,9 +730,29 @@ begin
     begin
       if Self <> nil then Self.RunBuild('clean', 'Clean');
     end);
-  FActions.Add('toolwindow.run', 'Build Tool Window', procedure [Weak Self] ()
+  FActions.Add('toolwindow.build', 'Build Tool Window', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ToggleBottom(1);
+    end);
+  FActions.Add('toolwindow.run', 'Run Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleBottom(2);
+    end);
+  FActions.Add('run.run', 'Run', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RunLast();
+    end);
+  FActions.Add('run.chooseConfig', 'Run…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ChooseRunConfig();
+    end);
+  FActions.Add('run.rerun', 'Rerun', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FRun.Rerun();
+    end);
+  FActions.Add('run.stop', 'Stop', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FRun.Stop();
     end);
   FActions.Add('navigate.selectIn', 'Select in Project View', procedure [Weak Self] ()
     begin
@@ -707,6 +814,7 @@ begin
   Sub := M.AddSubMenu('Tool Windows');
   MenuAction(Sub, 'toolwindow.project');
   MenuAction(Sub, 'toolwindow.find');
+  MenuAction(Sub, 'toolwindow.build');
   MenuAction(Sub, 'toolwindow.run');
   MenuAction(Sub, 'toolwindow.hideAll');
   Sub := M.AddSubMenu('Keymap');
@@ -735,6 +843,11 @@ begin
   MenuAction(M, 'build.buildProject');
   MenuAction(M, 'hexagram.runTests');
   MenuAction(M, 'hexagram.clean');
+  M := ABar.AddMenu('&Run');
+  MenuAction(M, 'run.run');
+  MenuAction(M, 'run.chooseConfig');
+  MenuAction(M, 'run.rerun');
+  MenuAction(M, 'run.stop');
   M := ABar.AddMenu('&Help');
   MenuAction(M, 'hexagram.about');
 end;

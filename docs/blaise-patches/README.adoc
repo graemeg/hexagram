@@ -59,6 +59,13 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | Fixed, `8da9cf2f`
 | hx.ui.findbar.tests failed to link.
 
+| 8
+| An inherited method called on a receiver whose ancestors come from units
+  the caller does not use was not found ("Class 'TChooserList' has no
+  method 'Count'"): the ancestor walk looked each class up by name.
+| Fixed (Blaise `hexagram` branch)
+| hx.ui.mainwindow.tests failed to compile.
+
 | 6
 | Unconfirmed: a statement `Self.FEditors.Active().Editor.SetSelection(...)`
   inside a closure failed to parse ("Expected 'end' but got '.'"); the same

@@ -48,7 +48,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Open | Diff engine | Not started.
 |===
 
-Tests: 145 across the Hexagram modules (`pasbuild test`), all headless.
+Tests: 173 across the Hexagram modules (`pasbuild test`), all headless.
 
 == Phase 2: build, run, test and debug
 
@@ -59,7 +59,7 @@ Tests: 145 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Build, test and clean goals | Build Project (Ctrl+F9), Run All Tests, Clean; worker thread.
 | Done | Problems from build output | Parsed until Blaise emits JSON (B3); verified end to end with `hexagram-cli build`.
 | Done | Build tool window | Summary, problems (open the source), output.
-| Open | Run configurations, Run tool window | Needs stdin, separate pipes and streaming in `TProcess` (B1).
+| Done | Run configurations, Run tool window | One per application module, adjusted or added in `.ide/run.json`; Run (Shift+F10) builds the module, then streams stdout and stderr (marked) as they come; stdin from the input line; Stop, Rerun, choose (Alt+Shift+F10).  A failed build shows its problems.
 | Open | Test runner tool window | Needs machine-readable `blaise.testing` results (B3).
 | Open | Semantic squiggles on save | Needs `blaise --check` (B3).
 | Open | Debugger over `pdr-dap` | `pdr-dap` not started.

@@ -17,17 +17,9 @@ uses
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
-  hx.ui.editors, hx.ui.findbar;
+  hx.ui.editors, hx.ui.findbar, hx.ui.fakes;
 
 type
-  { Answers every goal with a canned compiler error. }
-  TFakeBuildTool = class(IBuildTool)
-  public
-    Goals: string;
-    function Resolve(const AProjectFile: string; const AProfiles: TArgs): TProject;
-    function RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
-  end;
-
   TMainWindowTests = class(TTestCase)
   private
     FPlatform: THeadlessPlatform;
@@ -35,7 +27,9 @@ type
     FFs: TMemoryFileSystem;
     FWin: THexagramWindow;
     FTool: TFakeBuildTool;
+    FLauncher: TFakeLauncher;
     function Project(): TProject;
+    procedure WaitForRun();
     function Driver(): TTestDriver;
     function TopChooser(): TChooserPopup;
   published
@@ -50,21 +44,12 @@ type
     procedure TestBackReturns;
     procedure TestSessionRestores;
     procedure TestBuildShowsProblems;
+    procedure TestRunBuildsAndRuns;
+    procedure TestRunAfterFailedBuildShowsProblems;
+    procedure TestChooseRunConfiguration;
   end;
 
 implementation
-
-function TFakeBuildTool.Resolve(const AProjectFile: string; const AProfiles: TArgs): TProject;
-begin
-  raise EBuildToolError.Create('not in this test');
-end;
-
-function TFakeBuildTool.RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
-begin
-  Goals := Goals + AGoal + ';';
-  Result.ExitCode := 1;
-  Result.Output := '[ERROR]   Semantic error: Undeclared identifier ''Foo'' at line 3 col 5 in app.util';
-end;
 
 function TMainWindowTests.Project(): TProject;
 var
@@ -77,6 +62,8 @@ begin
   M.Name := 'app';
   M.ProjectDir := '/w/app';
   M.SourceRoot := '/w/app/src/main/pascal';
+  M.Kind := mkApplication;
+  M.Executable := '/w/app/target/app';
   Result.Modules.Add(M);
 end;
 
@@ -89,7 +76,8 @@ begin
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
   FTool := TFakeBuildTool.Create();
-  FWin := THexagramWindow.Create(FApp, Project(), FFs, FTool, 'hexagram-windows');
+  FLauncher := TFakeLauncher.Create();
+  FWin := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'hexagram-windows');
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
 end;
@@ -245,7 +233,7 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
   FWin.StoreSession();
   AssertTrue(FFs.Exists('/w/app/.ide/session.json'));
-  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, 'hexagram-windows');
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'hexagram-windows');
   AssertEquals(2, W2.Editors.DocCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
@@ -271,6 +259,69 @@ begin
   FWin.BuildPanel.Problems.Activated.Emit(0);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
   AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+procedure TMainWindowTests.WaitForRun();
+var
+  Tries: Int;
+begin
+  Tries := 0;
+  while FWin.RunPanel.Running() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertFalse('run finished', FWin.RunPanel.Running());
+end;
+
+procedure TMainWindowTests.TestRunBuildsAndRuns;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  D.PressKey(kcF10, [mdShift]);
+  AssertTrue('Run tool window shown', ssChecked in D.Find(srButton, 'Run').States);
+  WaitForRun();
+  AssertEquals('compile -m app;', FTool.Goals);
+  AssertEquals(1, FLauncher.Launched.Count);
+  AssertEquals('/w/app/target/app', FLauncher.Launched[0].Executable);
+  AssertEquals('hello' + #10, FWin.RunPanel.ConsoleText());
+end;
+
+procedure TMainWindowTests.TestRunAfterFailedBuildShowsProblems;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  D.PressKey(kcF10, [mdShift]);
+  WaitForRun();
+  FPlatform.ProcessPending();
+  AssertEquals(0, FLauncher.Launched.Count);
+  AssertTrue('Build tool window shown', ssChecked in D.Find(srButton, 'Build').States);
+  AssertEquals(1, FWin.BuildPanel.ProblemCount());
+end;
+
+procedure TMainWindowTests.TestChooseRunConfiguration;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/.ide/run.json',
+    '{"configurations": [{"name": "app on data", "module": "app", "args": ["data.txt"]}]}');
+  FTool.ExitCode := 0;
+  D.PressKey(kcF10, [mdShift, mdAlt]);
+  AssertTrue('chooser', TopChooser() <> nil);
+  AssertEquals(2, TopChooser().List.Count());
+  D.TypeText('data');
+  D.PressKey(kcEnter, []);
+  WaitForRun();
+  AssertEquals('data.txt', FLauncher.Launched[0].Args[0]);
+  { Shift+F10 now reruns the chosen configuration. }
+  D.PressKey(kcF10, [mdShift]);
+  WaitForRun();
+  AssertEquals(2, FLauncher.Launched.Count);
+  AssertEquals('data.txt', FLauncher.Launched[1].Args[0]);
 end;
 
 initialization
