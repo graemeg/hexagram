@@ -22,6 +22,7 @@ type
     procedure TestResolveFailureRaisesWithOutput;
     procedure TestCustomExecutable;
     procedure TestPassesTheBlaiseCompiler;
+    procedure TestRunGoal;
   end;
 
 implementation
@@ -102,6 +103,22 @@ begin
   Tool.Resolve('/work/probe/project.xml', Args(['debug']));
   AssertEquals('resolve -f /work/probe/project.xml -p debug --compiler /opt/blaise/bin/blaise',
     Runner.LastArgs);
+end;
+
+procedure TPasBuildToolTests.TestRunGoal;
+var
+  Runner: TFakeProcessRunner;
+  Tool: IBuildTool;
+  R: TProcessResult;
+begin
+  Runner := TFakeProcessRunner.Create(1, '[ERROR] failed');
+  Tool := TPasBuildTool.Create(Runner, 'pasbuild', '/b/blaise');
+  R := Tool.RunGoal('/w/project.xml', 'compile', 'hexagram-ui', Args(['debug']));
+  AssertEquals('compile -f /w/project.xml -m hexagram-ui -p debug --compiler /b/blaise', Runner.LastArgs);
+  AssertEquals(1, R.ExitCode);
+  AssertEquals('[ERROR] failed', R.Output);
+  Tool.RunGoal('/w/project.xml', 'test', '', Args([]));
+  AssertEquals('test -f /w/project.xml --compiler /b/blaise', Runner.LastArgs);
 end;
 
 initialization

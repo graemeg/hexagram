@@ -33,6 +33,7 @@ type
     constructor Create(ARunner: IProcessRunner; const AExecutable: string = 'pasbuild';
       const ACompiler: string = '');
     function Resolve(const AProjectFile: string; const AProfiles: TArgs): TProject;
+    function RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
     property Executable: string read FExecutable;
     property Compiler: string read FCompiler;
   end;
@@ -97,6 +98,52 @@ begin
   except
     on E: EResolveError do
       raise EBuildToolError.Create(E.Message);
+  end;
+end;
+
+procedure Append(var A: TArgs; const S: string);
+begin
+  SetLength(A, Length(A) + 1);
+  A[Length(A) - 1] := S;
+end;
+
+function TPasBuildTool.RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
+var
+  A: TArgs;
+  I: Int;
+  Profiles: string;
+begin
+  SetLength(A, 0);
+  Append(A, AGoal);
+  Append(A, '-f');
+  Append(A, AProjectFile);
+  if AModule <> '' then
+  begin
+    Append(A, '-m');
+    Append(A, AModule);
+  end;
+  if Length(AProfiles) > 0 then
+  begin
+    Profiles := '';
+    for I := 0 to Length(AProfiles) - 1 do
+    begin
+      if I > 0 then
+        Profiles := Profiles + ',';
+      Profiles := Profiles + AProfiles[I];
+    end;
+    Append(A, '-p');
+    Append(A, Profiles);
+  end;
+  if FCompiler <> '' then
+  begin
+    Append(A, '--compiler');
+    Append(A, FCompiler);
+  end;
+  try
+    Result := FRunner.Run(FExecutable, A);
+  except
+    on E: EProcessError do
+      raise EBuildToolError.Create('cannot run ' + FExecutable + ': ' + E.Message);
   end;
 end;
 

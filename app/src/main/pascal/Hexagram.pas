@@ -40,15 +40,17 @@ begin
     Result := JoinPath(Result, 'project.xml');
 end;
 
+function NewBuildTool(): IBuildTool;
+begin
+  Result := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
+end;
+
 function Resolve(const AFile: string; out AProblem: string): TProject;
-var
-  Tool: IBuildTool;
 begin
   Result := nil;
   AProblem := '';
-  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
   try
-    Result := Tool.Resolve(AFile, Args([]));
+    Result := NewBuildTool().Resolve(AFile, Args([]));
   except
     on E: EBuildToolError do
       AProblem := E.Message;
@@ -78,7 +80,7 @@ begin
         OpenProject(AProjectFile);
       end)
   else
-    W := THexagramWindow.Create(App, P, Fs, DefaultKeymap());
+    W := THexagramWindow.Create(App, P, Fs, NewBuildTool(), DefaultKeymap());
   W.Show();
 end;
 
@@ -97,7 +99,7 @@ begin
   begin
     P := Resolve(F, Problem);
     if P <> nil then
-      Exit(THexagramWindow.Create(App, P, Fs, DefaultKeymap()));
+      Exit(THexagramWindow.Create(App, P, Fs, NewBuildTool(), DefaultKeymap()));
   end;
   Result := TStartWindow.Create(App, Problem, GetCurrentDir(),
     procedure (const AProjectFile: string)

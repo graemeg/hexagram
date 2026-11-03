@@ -15,7 +15,8 @@ uses
   hx.project.resolve.tests,
   hx.project.pasbuild.tests,
   hx.project.json.tests,
-  hx.project.files.tests;
+  hx.project.files.tests,
+  hx.project.diagnostics.tests;
 
 begin
   Halt(RunAll());

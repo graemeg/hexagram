@@ -16,15 +16,24 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
-  hx.core.memfs, hx.project.model, hx.ui.mainwindow, hx.ui.chooser;
+  hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser;
 
 type
+  { Answers every goal with a canned compiler error. }
+  TFakeBuildTool = class(IBuildTool)
+  public
+    Goals: string;
+    function Resolve(const AProjectFile: string; const AProfiles: TArgs): TProject;
+    function RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
+  end;
+
   TMainWindowTests = class(TTestCase)
   private
     FPlatform: THeadlessPlatform;
     FApp: TApplication;
     FFs: TMemoryFileSystem;
     FWin: THexagramWindow;
+    FTool: TFakeBuildTool;
     function Project(): TProject;
     function Driver(): TTestDriver;
     function TopChooser(): TChooserPopup;
@@ -37,9 +46,22 @@ type
     procedure TestFindInFiles;
     procedure TestBackReturns;
     procedure TestSessionRestores;
+    procedure TestBuildShowsProblems;
   end;
 
 implementation
+
+function TFakeBuildTool.Resolve(const AProjectFile: string; const AProfiles: TArgs): TProject;
+begin
+  raise EBuildToolError.Create('not in this test');
+end;
+
+function TFakeBuildTool.RunGoal(const AProjectFile, AGoal, AModule: string; const AProfiles: TArgs): TProcessResult;
+begin
+  Goals := Goals + AGoal + ';';
+  Result.ExitCode := 1;
+  Result.Output := '[ERROR]   Semantic error: Undeclared identifier ''Foo'' at line 3 col 5 in app.util';
+end;
 
 function TMainWindowTests.Project(): TProject;
 var
@@ -63,7 +85,8 @@ begin
   FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'end.');
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
-  FWin := THexagramWindow.Create(FApp, Project(), FFs, 'hexagram-windows');
+  FTool := TFakeBuildTool.Create();
+  FWin := THexagramWindow.Create(FApp, Project(), FFs, FTool, 'hexagram-windows');
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
 end;
@@ -175,10 +198,32 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
   FWin.StoreSession();
   AssertTrue(FFs.Exists('/w/app/.ide/session.json'));
-  W2 := THexagramWindow.Create(FApp, Project(), FFs, 'hexagram-windows');
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, 'hexagram-windows');
   AssertEquals(2, W2.Editors.DocCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
+end;
+
+procedure TMainWindowTests.TestBuildShowsProblems;
+var
+  D: TTestDriver;
+  Tries: Int;
+begin
+  D := Driver();
+  D.PressKey(kcF9, [mdControl]);
+  AssertTrue('Build tool window shown', ssChecked in D.Find(srButton, 'Build').States);
+  Tries := 0;
+  while FWin.BuildRunning() and (Tries < 100000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertFalse('finished', FWin.BuildRunning());
+  AssertEquals('compile;', FTool.Goals);
+  AssertEquals(1, FWin.BuildPanel.ProblemCount());
+  FWin.BuildPanel.Problems.Activated.Emit(0);
+  AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 initialization
