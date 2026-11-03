@@ -25,6 +25,7 @@ type
   public
     constructor Create();
     procedure AddFile(const APath, AText: string);
+    procedure Remove(const APath: string);
     function Exists(const APath: string): Boolean;
     function IsDirectory(const APath: string): Boolean;
     function List(const ADir: string): TList<TDirEntry>;
@@ -111,6 +112,12 @@ begin
   FFiles[APath] := AText;
   FClock := FClock + 1;
   FTimes[APath] := FClock;
+end;
+
+procedure TMemoryFileSystem.Remove(const APath: string);
+begin
+  FFiles.Remove(APath);
+  FTimes.Remove(APath);
 end;
 
 function TMemoryFileSystem.ModifiedTime(const APath: string): Int64;

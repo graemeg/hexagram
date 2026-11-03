@@ -37,6 +37,23 @@ type
     function ModifiedTime(const APath: string): Int64;
   end;
 
+  { A watched path changed, or no longer names what was watched (deleted,
+    or renamed away as an atomic save does; the watch is then dropped). }
+  TFileEvent = record
+    Path: string;
+    Deleted: Boolean;
+  end;
+
+  { Notification of changes made outside the IDE (files and directories,
+    not recursively).  Used from one thread. }
+  IFileWatcher = interface
+    { False when APath cannot be watched (missing). }
+    function Watch(const APath: string): Boolean;
+    procedure Unwatch(const APath: string);
+    { The changes within ATimeoutMs, each path once; empty on timeout. }
+    function Wait(ATimeoutMs: Int32): TList<TFileEvent>;
+  end;
+
 function DirEntry(const AName: string; AIsDir: Boolean): TDirEntry;
 
 implementation

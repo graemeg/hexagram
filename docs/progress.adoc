@@ -44,7 +44,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Done | Actions, keymaps, Find Action | IntelliJ and Hexagram keymaps (Windows/Linux, macOS), switchable.
 | Done | Search Everywhere, Go to File, Recent Files, Back/Forward, Go to Line |
 | Done | Themes | canvas-ui light/dark; icons have dark variants.
-| Open | External file change handling | Needs stdlib file watching (B2).
+| Done | External file change handling | Open files are watched (`IO.Watch`, new in the Blaise stdlib: kqueue on macOS and FreeBSD, inotify on Linux) on a worker thread.  An unedited editor reloads silently; an edited one asks (Load File System Changes, or Keep Memory Changes) with a summary from the diff engine; an atomic save (rename over the file) is followed; a deleted file is marked on its tab until saved.
 | Done | Diff engine | `hx.core.diff`: Myers' O(ND) algorithm in linear space over interned lines or words (byte offsets), runs of equal, deleted and inserted elements, and unified diffs.  Tests check that every script rebuilds the new text and is as short as a dynamic-programming LCS finds.
 |===
 

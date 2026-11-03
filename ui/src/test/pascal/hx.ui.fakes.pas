@@ -13,7 +13,7 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections, json.types, json.parser,
-  hx.core.process, hx.core.dap, hx.project.model, hx.project.buildtool, hx.project.files,
+  hx.core.process, hx.core.dap, hx.core.files, hx.project.model, hx.project.buildtool, hx.project.files,
   hx.project.diagnostics, hx.project.checker;
 
 type
@@ -88,6 +88,24 @@ type
     procedure Kill();
   end;
 
+  { A file watcher fed by the test: Push queues an event that the next Wait
+    returns; Wait waits up to its timeout for one.  Thread-safe. }
+  TFakeWatcher = class(IFileWatcher)
+  private
+    FLock: TCriticalSection;
+    FEvents: TList<TFileEvent>;
+    FWatched: TList<string>;
+    FWatchCalls: Int;
+  public
+    constructor Create();
+    function Watch(const APath: string): Boolean;
+    procedure Unwatch(const APath: string);
+    function Wait(ATimeoutMs: Int32): TList<TFileEvent>;
+    procedure Push(const APath: string; ADeleted: Boolean);
+    function IsWatched(const APath: string): Boolean;
+    function WatchCalls(): Int;
+  end;
+
   { Reports one error on line 2 of every file it is asked about. }
   TFakeChecker = class(ICodeChecker)
   public
@@ -106,6 +124,96 @@ type
   end;
 
 implementation
+
+constructor TFakeWatcher.Create();
+begin
+  FLock := TCriticalSection.Create();
+  FEvents := TList<TFileEvent>.Create();
+  FWatched := TList<string>.Create();
+end;
+
+function TFakeWatcher.Watch(const APath: string): Boolean;
+begin
+  FLock.Enter();
+  try
+    FWatchCalls := FWatchCalls + 1;
+    if FWatched.IndexOf(APath) < 0 then
+      FWatched.Add(APath);
+  finally
+    FLock.Leave();
+  end;
+  Result := True;
+end;
+
+procedure TFakeWatcher.Unwatch(const APath: string);
+begin
+  FLock.Enter();
+  try
+    if FWatched.IndexOf(APath) >= 0 then
+      FWatched.Delete(FWatched.IndexOf(APath));
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TFakeWatcher.Wait(ATimeoutMs: Int32): TList<TFileEvent>;
+var
+  Tries: Int;
+begin
+  Result := TList<TFileEvent>.Create();
+  for Tries := 1 to ATimeoutMs do
+  begin
+    FLock.Enter();
+    try
+      if FEvents.Count > 0 then
+      begin
+        Result.AddRange(FEvents);
+        FEvents.Clear();
+        Exit;
+      end;
+    finally
+      FLock.Leave();
+    end;
+    Sleep(1);
+  end;
+end;
+
+procedure TFakeWatcher.Push(const APath: string; ADeleted: Boolean);
+var
+  E: TFileEvent;
+begin
+  E.Path := APath;
+  E.Deleted := ADeleted;
+  FLock.Enter();
+  try
+    FEvents.Add(E);
+    if ADeleted then
+      if FWatched.IndexOf(APath) >= 0 then
+      FWatched.Delete(FWatched.IndexOf(APath));
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TFakeWatcher.IsWatched(const APath: string): Boolean;
+begin
+  FLock.Enter();
+  try
+    Result := FWatched.IndexOf(APath) >= 0;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TFakeWatcher.WatchCalls(): Int;
+begin
+  FLock.Enter();
+  try
+    Result := FWatchCalls;
+  finally
+    FLock.Leave();
+  end;
+end;
 
 constructor TFakeBuildTool.Create();
 begin

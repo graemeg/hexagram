@@ -27,8 +27,8 @@ owner reviews them.
 | Fixed (environment open)
 | B2
 | No file or directory watching (kqueue `EVFILT_VNODE`, inotify).
-| External change detection.
-| Open
+| `IO.Watch` (Blaise `b03cc6d6`): Hexagram's external change detection.
+| Fixed
 | B3
 | Check-only mode, JSON diagnostics, machine-readable test results,
   `--emit-xref`, front end as a library module.

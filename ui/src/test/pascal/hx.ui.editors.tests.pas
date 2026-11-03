@@ -14,7 +14,8 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit,
-  hx.core.memfs, hx.ui.editors;
+  cui.widgets.dialogs,
+  hx.core.memfs, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
 
 type
   TEditorAreaTests = class(TTestCase)
@@ -24,7 +25,14 @@ type
     FWin: TWindow;
     FFs: TMemoryFileSystem;
     FArea: TEditorArea;
+    FWatcher: TFakeWatcher;
+    FDisk: TDiskWatch;
     function Driver(): TTestDriver;
+    procedure Watching();
+    procedure Pump(const APath, AText: string; AMs: Int);
+    function WatchedSoon(const APath: string; AWatched: Boolean): Boolean;
+  protected
+    procedure TearDown; override;
   published
     procedure TestOpenShowsATab;
     procedure TestOpeningTwiceSwitches;
@@ -35,6 +43,13 @@ type
     procedure TestCloseModifiedAsks;
     procedure TestOverlayAndRecent;
     procedure TestMissingFile;
+    procedure TestWatchesOpenFiles;
+    procedure TestReloadsAnUneditedFile;
+    procedure TestOwnSaveIsQuiet;
+    procedure TestAsksWhenEdited;
+    procedure TestKeepMemoryChanges;
+    procedure TestAtomicSaveRewatches;
+    procedure TestDeletedOnDisk;
   end;
 
 implementation
@@ -174,6 +189,169 @@ begin
   Driver();
   AssertFalse(FArea.Open('/nope.pas'));
   AssertEquals(0, FArea.DocCount());
+end;
+
+procedure TEditorAreaTests.Watching();
+begin
+  FWatcher := TFakeWatcher.Create();
+  FDisk := TDiskWatch.Create(FWatcher, FPlatform);
+  FArea.DiskWatch := FDisk;
+end;
+
+procedure TEditorAreaTests.TearDown;
+begin
+  if FDisk <> nil then
+    FDisk.Stop();
+  FDisk := nil;
+end;
+
+{ Pump the UI for up to AMs milliseconds, until APath's editor holds AText
+  or a dialog opens. }
+procedure TEditorAreaTests.Pump(const APath, AText: string; AMs: Int);
+var
+  Ms, I: Int;
+begin
+  Ms := 0;
+  while (Ms < AMs) and (FArea.DocOf(APath).Editor.Text <> AText) and (FArea.DiskDialog() = nil) do
+  begin
+    for I := 1 to 50 do
+      FPlatform.ProcessPending();
+    Sleep(1);
+    Ms := Ms + 1;
+  end;
+  for I := 1 to 200 do
+    FPlatform.ProcessPending();
+end;
+
+{ The watcher thread applies requests on its next turn. }
+function TEditorAreaTests.WatchedSoon(const APath: string; AWatched: Boolean): Boolean;
+var
+  Ms: Int;
+begin
+  Ms := 0;
+  while (FWatcher.IsWatched(APath) <> AWatched) and (Ms < 2000) do
+  begin
+    Sleep(1);
+    Ms := Ms + 1;
+  end;
+  Result := FWatcher.IsWatched(APath) = AWatched;
+end;
+
+procedure TEditorAreaTests.TestWatchesOpenFiles;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/a.pas');
+  AssertTrue(WatchedSoon('/p/a.pas', True));
+  FArea.CloseDoc(0);
+  AssertTrue('closing stops watching', WatchedSoon('/p/a.pas', False));
+end;
+
+procedure TEditorAreaTests.TestReloadsAnUneditedFile;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FFs.AddFile('/p/b.txt', 'changed elsewhere');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', 'changed elsewhere', 3000);
+  AssertEquals('changed elsewhere', FArea.DocOf('/p/b.txt').Editor.Text);
+  AssertFalse('not modified', FArea.DocOf('/p/b.txt').Modified);
+  AssertTrue('no question asked', FArea.DiskDialog() = nil);
+end;
+
+procedure TEditorAreaTests.TestOwnSaveIsQuiet;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FArea.Active().Editor.SetCaret(0, 5);
+  D.TypeText('!');
+  FArea.Save(FArea.Active());
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 300);
+  AssertEquals('notes!', FArea.Active().Editor.Text);
+  AssertTrue(FArea.DiskDialog() = nil);
+end;
+
+procedure TEditorAreaTests.TestAsksWhenEdited;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FArea.Active().Editor.SetCaret(0, 5);
+  D.TypeText('!');
+  FFs.AddFile('/p/b.txt', 'notes' + #10 + 'more');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 3000);
+  AssertTrue('asks', FArea.DiskDialog() <> nil);
+  AssertEquals('notes!', FArea.Active().Editor.Text);
+  FArea.DiskDialog().Done(drYes);
+  AssertEquals('loads the file system''s changes', 'notes' + #10 + 'more', FArea.Active().Editor.Text);
+  AssertFalse(FArea.Active().Modified);
+end;
+
+procedure TEditorAreaTests.TestKeepMemoryChanges;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FArea.Active().Editor.SetCaret(0, 5);
+  D.TypeText('!');
+  FFs.AddFile('/p/b.txt', 'other');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 3000);
+  FArea.DiskDialog().Done(drNo);
+  AssertEquals('notes!', FArea.Active().Editor.Text);
+  AssertTrue('still unsaved', FArea.Active().Modified);
+end;
+
+procedure TEditorAreaTests.TestAtomicSaveRewatches;
+var
+  D: TTestDriver;
+  Before: Int;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  Before := FWatcher.WatchCalls();
+  { Written to a new file and renamed over the old: the watch reports a
+    deletion, but the path names the new file. }
+  FFs.AddFile('/p/b.txt', 'replaced');
+  FWatcher.Push('/p/b.txt', True);
+  Pump('/p/b.txt', 'replaced', 3000);
+  AssertEquals('replaced', FArea.Active().Editor.Text);
+  AssertTrue('watched again', WatchedSoon('/p/b.txt', True));
+  AssertTrue(FWatcher.WatchCalls() > Before);
+end;
+
+procedure TEditorAreaTests.TestDeletedOnDisk;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FFs.Remove('/p/b.txt');
+  FWatcher.Push('/p/b.txt', True);
+  Pump('/p/b.txt', '-', 300);
+  D.RunFrames(1);
+  AssertTrue('the tab says so', D.Exists(srTab, 'b.txt (deleted)'));
+  AssertEquals('the text stays', 'notes', FArea.Active().Editor.Text);
+  FArea.Save(FArea.Active());
+  D.RunFrames(1);
+  AssertTrue('saving brings it back', D.Exists(srTab, 'b.txt'));
+  AssertTrue(WatchedSoon('/p/b.txt', True));
 end;
 
 initialization

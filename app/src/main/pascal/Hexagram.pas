@@ -24,6 +24,7 @@ uses
   cui.toolkit.widget, cui.toolkit.testing,
   hx.core.paths, hx.core.process, hx.core.files, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
+  hx.adapters.watch,
   hx.core.keymap, hx.ui.mainwindow, hx.app.startwindow;
 
 var
@@ -72,6 +73,7 @@ begin
   Result := THexagramWindow.Create(App, AProject, Fs, NewBuildTool(), TLocalProcessLauncher.Create(),
     DefaultDebugAdapter(), DefaultKeymap());
   Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
+  Result.Watcher := TNativeFileWatcher.Create();
 end;
 
 procedure OpenProject(const AFile: string);

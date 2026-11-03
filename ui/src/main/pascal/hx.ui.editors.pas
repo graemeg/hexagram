@@ -18,7 +18,8 @@ uses
   Generics.Collections,
   cui.core.signals, cui.toolkit.widget, cui.toolkit.layouts,
   cui.widgets.basic, cui.widgets.containers, cui.widgets.codeedit,
-  hx.core.files, hx.ui.findbar;
+  cui.widgets.dialogs,
+  hx.core.files, hx.ui.findbar, hx.ui.diskwatch;
 
 type
   TEditorDoc = class
@@ -29,6 +30,8 @@ type
     Page: TVBox;
     ReadOnly: Boolean;
     Modified: Boolean;
+    { The file is gone from the disk (the text stays until saved). }
+    Deleted: Boolean;
     function Name(): string;
   end;
 
@@ -45,6 +48,12 @@ type
     FReadOnly: TReadOnlyQuery;
     FOnGutter: TGutterHandler;
     FRecent: TList<string>;
+    FDiskWatch: TDiskWatch;
+    FDiskDialog: TDialog;
+    procedure SetDiskWatch(AValue: TDiskWatch);
+    procedure ChangedOnDisk(const AEvent: TFileEvent);
+    procedure Reload(ADoc: TEditorDoc; const AText: string);
+    procedure AskToReload(ADoc: TEditorDoc; const ADiskText: string);
     function IndexOfPath(const APath: string): Int;
     procedure UpdateTitle(ADoc: TEditorDoc);
     procedure DocChanged(ADoc: TEditorDoc);
@@ -80,12 +89,17 @@ type
     function DocOf(const APath: string): TEditorDoc;
     property Tabs: TTabControl read FTabs;
     property OnGutter: TGutterHandler read FOnGutter write FOnGutter;
+    { Watches open files for changes made outside the IDE: an unedited
+      editor reloads, an edited one asks (docs/progress.adoc). }
+    property DiskWatch: TDiskWatch read FDiskWatch write SetDiskWatch;
+    { The open "file changed on disk" question, or nil. }
+    function DiskDialog(): TDialog;
   end;
 
 implementation
 
 uses
-  SysUtils, cui.toolkit.types, cui.widgets.dialogs, hx.core.paths, hx.core.text;
+  SysUtils, cui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange;
 
 function TEditorDoc.Name(): string;
 begin
@@ -163,6 +177,8 @@ begin
   T := ADoc.Name();
   if ADoc.Modified then
     T := '*' + T;
+  if ADoc.Deleted then
+    T := T + ' (deleted)';
   FTabs.SetTitle(I, T);
 end;
 
@@ -236,6 +252,8 @@ begin
       end);
     FDocs.Add(D);
     FTabs.AddTab(D.Name(), D.Page);
+    if FDiskWatch <> nil then
+      FDiskWatch.Watch(APath);
     FTabs.Current := FDocs.Count - 1;
     NoteRecent(APath);
     ActiveChanged.Emit();
@@ -298,6 +316,12 @@ begin
       Exit;
   end;
   ADoc.Modified := False;
+  if ADoc.Deleted then
+  begin
+    ADoc.Deleted := False;
+    if FDiskWatch <> nil then
+      FDiskWatch.Watch(ADoc.Path);
+  end;
   UpdateTitle(ADoc);
   Saved.Emit(ADoc.Path);
   Result := True;
@@ -316,6 +340,8 @@ procedure TEditorArea.Discard(AIndex: Int);
 begin
   if (AIndex < 0) or (AIndex >= FDocs.Count) then
     Exit;
+  if FDiskWatch <> nil then
+    FDiskWatch.Unwatch(FDocs[AIndex].Path);
   FDocs.Delete(AIndex);
   FTabs.RemoveTab(AIndex);
   ActiveChanged.Emit();
@@ -349,6 +375,121 @@ begin
       else if AResult = drNo then
         Self.Discard(I);
     end);
+end;
+
+procedure TEditorArea.SetDiskWatch(AValue: TDiskWatch);
+var
+  I: Int;
+begin
+  FDiskWatch := AValue;
+  if FDiskWatch = nil then
+    Exit;
+  FDiskWatch.Changed.Connect(procedure [Weak Self] (E: TFileEvent)
+    begin
+      if Self <> nil then
+        Self.ChangedOnDisk(E);
+    end);
+  for I := 0 to FDocs.Count - 1 do
+    FDiskWatch.Watch(FDocs[I].Path);
+end;
+
+function TEditorArea.DiskDialog(): TDialog;
+begin
+  Result := FDiskDialog;
+end;
+
+procedure TEditorArea.ChangedOnDisk(const AEvent: TFileEvent);
+var
+  D: TEditorDoc;
+  Exists: Boolean;
+  Disk: string;
+begin
+  D := DocOf(AEvent.Path);
+  if D = nil then
+    Exit;
+  Exists := FFs.Exists(AEvent.Path);
+  Disk := '';
+  if Exists then
+  begin
+    { Deleted, yet there: renamed over (an atomic save).  Watch the new file. }
+    if AEvent.Deleted and (FDiskWatch <> nil) then
+      FDiskWatch.Watch(AEvent.Path);
+    try
+      Disk := FFs.ReadText(AEvent.Path);
+    except
+      on E: EFileError do
+        Exit;
+    end;
+  end;
+  case DiskChangeAction(Exists, D.Modified, D.Editor.Text, Disk) of
+    daNone:
+      if D.Modified or D.Deleted then
+      begin
+        D.Modified := False;
+        D.Deleted := False;
+        UpdateTitle(D);
+      end;
+    daReload: Reload(D, Disk);
+    daAsk: AskToReload(D, Disk);
+    daDeleted:
+      begin
+        D.Deleted := True;
+        UpdateTitle(D);
+      end;
+  end;
+end;
+
+{ Replace the editor's text with the disk's, keeping the caret where it
+  was as far as the new text allows. }
+procedure TEditorArea.Reload(ADoc: TEditorDoc; const AText: string);
+var
+  Line, Col: Int;
+begin
+  Line := ADoc.Editor.Caret.Line;
+  Col := ADoc.Editor.Caret.Col;
+  ADoc.Editor.Text := AText;
+  if Line >= ADoc.Editor.LineCount() then
+    Line := ADoc.Editor.LineCount() - 1;
+  if Col > Length(ADoc.Editor.Line(Line)) then
+    Col := Length(ADoc.Editor.Line(Line));
+  ADoc.Editor.SetCaret(Line, Col);
+  ADoc.Modified := False;
+  ADoc.Deleted := False;
+  UpdateTitle(ADoc);
+end;
+
+procedure TEditorArea.AskToReload(ADoc: TEditorDoc; const ADiskText: string);
+var
+  Dlg: TDialog;
+  L: TLabel;
+begin
+  if (FDiskDialog <> nil) or (Window() = nil) then
+    Exit;
+  Dlg := TDialog.Create('File Changed on Disk');
+  L := TLabel.Create(Dlg.Content(), ADoc.Name() + ' has changed on disk (' +
+    ChangeSummary(ADoc.Editor.Text, ADiskText) + '),' + #10 + 'and the editor has unsaved changes.');
+  L.Layout.HAlign := alStart;
+  Dlg.AddButton('Keep Memory Changes', drNo);
+  Dlg.AddButton('Load File System Changes', drYes, True);
+  Dlg.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    var
+      Text: string;
+    begin
+      if Self = nil then
+        Exit;
+      Self.FDiskDialog := nil;
+      if (AResult <> drYes) or (Self.FDocs.IndexOf(ADoc) < 0) then
+        Exit;
+      try
+        Text := Self.FFs.ReadText(ADoc.Path);
+      except
+        on E: EFileError do
+          Exit;
+      end;
+      Self.Reload(ADoc, Text);
+    end;
+  FDiskDialog := Dlg;
+  Dlg.ShowIn(Window());
 end;
 
 procedure TEditorArea.NextTab();

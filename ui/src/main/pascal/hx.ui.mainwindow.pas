@@ -22,7 +22,7 @@ uses
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun;
+  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch;
 
 type
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
@@ -79,6 +79,9 @@ type
     FExecPath: string;
     FExecLine: Int;
     FChecker: ICodeChecker;
+    FWatcher: IFileWatcher;
+    FDiskWatch: TDiskWatch;
+    procedure SetWatcher(AValue: IFileWatcher);
     FCheckJob: TThread;
     FCheckAgain: string;
     FProblems: TList<TDiagnostic>;
@@ -137,6 +140,9 @@ type
     property Breakpoints: TBreakpoints read FBreakpoints;
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
+    { Watch open files for changes made outside the IDE (a worker thread;
+      stopped when the window closes). }
+    property Watcher: IFileWatcher read FWatcher write SetWatcher;
     function StatusText(AIndex: Int): string;
     procedure StoreSession();
     { Run action AId as its key or menu item would; False when unknown. }
@@ -390,7 +396,14 @@ begin
   RefreshShortcuts();
   InstallKeymap(Self, FDispatcher, FActions);
   SetRoot(Root);
-  Closed.Connect(procedure [Weak Self] () begin if Self <> nil then Self.StoreSession(); end);
+  Closed.Connect(procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.StoreSession();
+      if Self.FDiskWatch <> nil then
+        Self.FDiskWatch.Stop();
+    end);
   RestoreSession();
   UpdateToolButtons();
   UpdateStatus();
@@ -1462,6 +1475,17 @@ begin
     RefreshShortcuts();
   if FStatus <> nil then
     UpdateStatus();
+end;
+
+procedure THexagramWindow.SetWatcher(AValue: IFileWatcher);
+begin
+  if FDiskWatch <> nil then
+    FDiskWatch.Stop();
+  FWatcher := AValue;
+  FDiskWatch := nil;
+  if AValue <> nil then
+    FDiskWatch := TDiskWatch.Create(AValue, Backend());
+  FEditors.DiskWatch := FDiskWatch;
 end;
 
 procedure THexagramWindow.StoreSession();

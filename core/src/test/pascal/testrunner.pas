@@ -23,7 +23,8 @@ uses
   hx.core.dap.tests,
   hx.core.breakpoints.tests,
   hx.core.debugsession.tests,
-  hx.core.diff.tests;
+  hx.core.diff.tests,
+  hx.core.diskchange.tests;
 
 begin
   Halt(RunAll());
