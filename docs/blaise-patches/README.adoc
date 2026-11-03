@@ -13,3 +13,17 @@ blaise-canvas-ui).
 
 None found yet.  Library gaps (stdlib, RTL) are listed in
 link:../upstream-gaps.adoc[upstream-gaps.adoc].
+
+== Issue 1 (open): generic instance return type in a closure across units
+
+A closure literal returning `TList<TItem>`, where `TItem` comes from
+another unit, does not match a `reference to function ...: TList<TItem>`
+type declared in that unit ("Type mismatch ... got ''"): each unit gets
+its own instance descriptor and `TProceduralTypeDesc.IsCompatibleWith`
+compares return types by identity.  Reproducer:
+scratch `repro2/u1.pas` + `I.pas` pattern (see hx.ui.chooser).  Hexagram
+uses a named alias (`TChooserItems`) until it is fixed.
+
+== Issue 2 (fixed in Blaise `hexagram` branch): unused unit's routine leaked into overload resolution
+
+Fixed with a regression test (TestRun_PrivateRoutine_IgnoresUnusedUnitsExport).
