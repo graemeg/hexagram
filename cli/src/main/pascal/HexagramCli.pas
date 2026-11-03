@@ -22,6 +22,12 @@
       it under the debug adapter ($HEXAGRAM_DEBUG_ADAPTER, else pdr-dap);
       at each stop prints the frames and variables, then resumes.
 
+    hexagram-cli parse-check <directory>...
+      Parses every .pas file under the directories with the language
+      engine and checks that each tree gives back its file byte for byte;
+      prints each file with error nodes (with the first one's position)
+      and a summary.  Exit code 1 when a file does not round-trip.
+
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
 program HexagramCli;
@@ -30,7 +36,8 @@ uses
   SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
-  hx.adapters.process, hx.adapters.toolchain, hx.adapters.files;
+  hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
+  IO.Files, hx.lang.syntax, hx.lang.tree, hx.lang.parser;
 
 type
   TCliDebugView = class(IDebugView)
@@ -63,6 +70,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
   WriteLn(StdErr, '       hexagram-cli check <project.xml | directory> <file>');
   WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]');
+  WriteLn(StdErr, '       hexagram-cli parse-check <directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -467,6 +475,91 @@ begin
   Result := 0;
 end;
 
+{ The first error node's offset, or -1. }
+function FirstError(AGreen: TGreen; AOffset: Int): Int;
+var
+  I, At, R: Int;
+begin
+  if AGreen.IsToken() then
+    Exit(-1);
+  if AGreen.Kind = skError then
+    Exit(AOffset);
+  At := AOffset;
+  for I := 0 to AGreen.Children.Count - 1 do
+  begin
+    R := FirstError(AGreen.Children[I], At);
+    if R >= 0 then
+      Exit(R);
+    At := At + AGreen.Children[I].Width;
+  end;
+  Result := -1;
+end;
+
+function LineColOf(const AText: string; AOffset: Int): string;
+var
+  I, Line, Col: Int;
+begin
+  Line := 1;
+  Col := 1;
+  for I := 0 to AOffset - 1 do
+    if AText[I] = 10 then
+    begin
+      Line := Line + 1;
+      Col := 1;
+    end
+    else
+      Col := Col + 1;
+  Result := IntToStr(Line) + ':' + IntToStr(Col);
+end;
+
+function RunParseCheck(): Int;
+var
+  I, J, Files, Bytes, WithErrors, Broken, At: Int;
+  Paths: TList<string>;
+  Fs: TLocalFileSystem;
+  Text: string;
+  G: TGreen;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Fs := TLocalFileSystem.Create();
+  Files := 0;
+  Bytes := 0;
+  WithErrors := 0;
+  Broken := 0;
+  for I := 2 to ParamCount() do
+  begin
+    Paths := FindFiles(ParamStr(I), '*.pas');
+    for J := 0 to Paths.Count - 1 do
+    begin
+      Text := Fs.ReadText(Paths[J]);
+      G := Parse(Text);
+      Files := Files + 1;
+      Bytes := Bytes + Length(Text);
+      if GreenText(G) <> Text then
+      begin
+        WriteLn('NO ROUND TRIP ', Paths[J]);
+        Broken := Broken + 1;
+      end;
+      At := FirstError(G, 0);
+      if At >= 0 then
+      begin
+        WriteLn('errors ', ErrorCount(G), ' ', Paths[J], ':', LineColOf(Text, At));
+        WithErrors := WithErrors + 1;
+      end;
+    end;
+  end;
+  WriteLn(Files, ' files, ', Bytes, ' bytes; ', WithErrors,
+    ' with errors, ', Broken, ' not round-tripped');
+  if Broken > 0 then
+    Result := 1
+  else
+    Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -486,6 +579,8 @@ begin
     Halt(RunDebug());
   if ParamStr(1) = 'check' then
     Halt(RunCheck());
+  if ParamStr(1) = 'parse-check' then
+    Halt(RunParseCheck());
   Usage();
   Halt(2);
 end.
