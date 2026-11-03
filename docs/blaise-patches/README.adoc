@@ -10,7 +10,7 @@ Compiler defects found while building Hexagram, as in blaise-canvas-ui's
 branch (not yet pushed); open ones are also logged in Blaise's `BUGS.md`
 with the ids below.
 
-Minimum compiler: Blaise `hexagram` branch at `8da9cf2f` or later (the
+Minimum compiler: Blaise `hexagram` branch at `4d161291` or later (the
 fixes below are needed to build Hexagram and the current canvas-ui).
 
 [cols="1,3,1,2", options="header"]
@@ -63,15 +63,15 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | An inherited method called on a receiver whose ancestors come from units
   the caller does not use was not found ("Class 'TChooserList' has no
   method 'Count'"): the ancestor walk looked each class up by name.
-| Fixed (Blaise `hexagram` branch)
+| Fixed, `f932c743`
 | hx.ui.mainwindow.tests failed to compile.
 
 | 6
-| Unconfirmed: a statement `Self.FEditors.Active().Editor.SetSelection(...)`
-  inside a closure failed to parse ("Expected 'end' but got '.'"); the same
-  shape outside a closure parses.
-| To investigate
-| hx.ui.mainwindow uses a local.
+| A statement whose chain goes on past a call three links in
+  (`W.A.Active().Sig.Emit(1)`) failed to parse ("Expected 'end' but got
+  '.'"), inside a closure or not.
+| Fixed, `4d161291`
+| hx.ui.mainwindow used a local; no longer needed.
 |===
 
 Language limits met (documented, not defects): every closure in one frame

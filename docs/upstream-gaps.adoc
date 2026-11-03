@@ -77,6 +77,12 @@ owner reviews them.
 | Structured build events (`--output=json`).
 | Phase 2.
 | Planned
+| P5
+| A project inside an aggregator's directory tree but not one of its
+  modules (an example, a test fixture) was built as the aggregator, even
+  with `-f`.
+| Opening `examples/debug-demo` resolved the whole Hexagram project.
+| Fixed, PasBuild `hexagram` branch `5e2be88`
 |===
 
 == blaise-canvas-ui
