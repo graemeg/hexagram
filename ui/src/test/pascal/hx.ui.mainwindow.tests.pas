@@ -18,7 +18,7 @@ uses
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
-  hx.core.debugsession, cui.widgets.dialogs;
+  hx.core.debugsession, cui.widgets.dialogs, hx.ui.runconfigdialog;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -46,6 +46,7 @@ type
     procedure TestGoToDeclaration;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
+    procedure TestEditConfigurations;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -295,6 +296,38 @@ begin
   AssertEquals(10, E.PairMark(1).Line);
   E.SetCaret(9, 4);
   AssertEquals('none elsewhere', 0, E.PairMarkCount());
+end;
+
+procedure TMainWindowTests.TestEditConfigurations;
+var
+  D: TTestDriver;
+  Dlg: TRunConfigDialog;
+  Tries: Int;
+begin
+  D := Driver();
+  Dlg := FWin.EditRunConfigs();
+  AssertEquals('app', Dlg.NameEdit.Text);
+  AssertEquals(2, Dlg.ProfileCount());
+  Dlg.Profile(1).Checked := True;
+  Dlg.Done(drOK);
+  AssertTrue('saved', FFs.Exists('/w/app/.ide/run.json'));
+  AssertTrue(Pos('"release"', FFs.ReadText('/w/app/.ide/run.json')) >= 0);
+  FTool.ExitCode := 1;
+  FWin.RunAction('run.run');
+  Tries := 0;
+  while (FTool.Goals = '') and (Tries < 2000) do
+  begin
+    FPlatform.ProcessPending();
+    Sleep(1);
+    Tries := Tries + 1;
+  end;
+  AssertEquals('Run builds with it', 'release', FTool.LastProfiles);
+  while FWin.RunPanel.Running() and (Tries < 4000) do
+  begin
+    FPlatform.ProcessPending();
+    Sleep(1);
+    Tries := Tries + 1;
+  end;
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

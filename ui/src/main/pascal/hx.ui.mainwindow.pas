@@ -23,7 +23,7 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve;
+  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog;
 
 type
   { Open a project in a window of its own (the composition root's job). }
@@ -187,6 +187,8 @@ type
     { Open AFile (a project.xml, or a directory holding one) through
       OnOpenProject. }
     procedure OpenProject(const AFile: string);
+    { The Run/Debug Configurations dialog, the last run one selected. }
+    function EditRunConfigs(): TRunConfigDialog;
     { Ask for a project file, then open it. }
     procedure ChooseProject();
     { Watch open files for changes made outside the IDE (a worker thread;
@@ -1422,6 +1424,25 @@ begin
     FOnOpenProject(F);
 end;
 
+function THexagramWindow.EditRunConfigs(): TRunConfigDialog;
+begin
+  Result := ShowRunConfigDialog(Self, FProject, RunConfigs(), FLastRun,
+    procedure [Weak Self] (AConfigs: TRunConfigs)
+    begin
+      if Self <> nil then
+        SaveRunConfigs(Self.FFs, Self.FProject, AConfigs);
+    end,
+    procedure [Weak Self] (const AName: string; ADebug: Boolean)
+    begin
+      if Self = nil then
+        Exit;
+      if ADebug then
+        Self.DebugConfig(FindRunConfig(Self.RunConfigs(), AName))
+      else
+        Self.RunConfig(FindRunConfig(Self.RunConfigs(), AName));
+    end);
+end;
+
 procedure THexagramWindow.ChooseProject();
 begin
   ShowFileDialog(Self, fdOpen, 'Open Project', ParentDir(FProject.ProjectDir), '*.xml',
@@ -1763,6 +1784,10 @@ begin
     begin
       if Self <> nil then Self.RunLast();
     end);
+  FActions.Add('run.editConfigs', 'Edit Configurations…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditRunConfigs();
+    end);
   FActions.Add('run.chooseConfig', 'Run…', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ChooseRunConfig();
@@ -1960,6 +1985,7 @@ begin
   M.AddSeparator();
   MenuAction(M, 'run.debug');
   MenuAction(M, 'run.chooseDebugConfig');
+  MenuAction(M, 'run.editConfigs');
   MenuAction(M, 'debug.toggleBreakpoint');
   MenuAction(M, 'debug.resume');
   MenuAction(M, 'debug.stepOver');
