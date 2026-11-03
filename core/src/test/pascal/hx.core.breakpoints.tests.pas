@@ -19,6 +19,7 @@ type
     procedure TestLinesAreSorted;
     procedure TestPaths;
     procedure TestShiftLines;
+    procedure TestConditions;
   end;
 
 implementation
@@ -84,6 +85,27 @@ begin
   { Deleting lines 11..13 removes the breakpoint on 12. }
   B.ShiftLines('/a.pas', 11, -3);
   AssertEquals(1, B.Count());
+end;
+
+procedure TBreakpointsTests.TestConditions;
+var
+  B: TBreakpoints;
+begin
+  B := TBreakpoints.Create();
+  B.Toggle('/a.pas', 3);
+  AssertEquals('', B.Condition('/a.pas', 3));
+  B.SetCondition('/a.pas', 3, 'I > 2');
+  AssertEquals('I > 2', B.Condition('/a.pas', 3));
+  B.SetCondition('/a.pas', 7, 'Done');
+  AssertTrue('a condition sets the breakpoint', B.Has('/a.pas', 7));
+  B.ShiftLines('/a.pas', 0, 2);
+  AssertEquals('moves with its line', 'I > 2', B.Condition('/a.pas', 5));
+  AssertEquals('', B.Condition('/a.pas', 3));
+  B.Toggle('/a.pas', 5);
+  B.Toggle('/a.pas', 5);
+  AssertEquals('cleared with its breakpoint', '', B.Condition('/a.pas', 5));
+  B.SetCondition('/a.pas', 9, '');
+  AssertEquals('an empty condition leaves a plain breakpoint', '', B.Condition('/a.pas', 9));
 end;
 
 initialization

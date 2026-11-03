@@ -18,7 +18,7 @@ uses
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
-  hx.core.debugsession;
+  hx.core.debugsession, cui.widgets.dialogs;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -53,6 +53,9 @@ type
     procedure TestToggleBreakpoint;
     procedure TestGutterClickTogglesBreakpoint;
     procedure TestDebugShowsExecutionPoint;
+    procedure TestRunToCursor;
+    procedure TestBreakpointCondition;
+    procedure TestNewWatchAndStopOnExceptions;
     procedure TestSaveChecksTheFile;
     procedure TestRunAllTestsAndOpenOne;
   end;
@@ -420,6 +423,61 @@ begin
   AssertFalse('no arrow once it ends', HasGlyph(E, 2, ggArrow));
   AssertTrue('the breakpoint stays', HasGlyph(E, 1, ggDot));
   FWin.DebugPanel.Stop();
+end;
+
+procedure TMainWindowTests.TestRunToCursor;
+var
+  D: TTestDriver;
+  A: TFakeAdapter;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  A := TFakeAdapter.Create();
+  A.ContinueStops := True;
+  FLauncher.NextAdapter := A;
+  FWin.Breakpoints.Toggle('/w/app/src/main/pascal/App.pas', 1);
+  D.PressKey(kcF9, [mdShift]);
+  WaitForPause(1);
+  FWin.Editors.Active().Editor.SetCaret(3, 0);
+  D.PressKey(kcF9, [mdAlt]);
+  WaitForPause(3);
+  AssertTrue('arrow at the cursor', HasGlyph(FWin.Editors.Active().Editor, 3, ggArrow));
+  AssertEquals('the temporary breakpoint is gone', '2;', A.LastBreakpoints);
+  AssertFalse(FWin.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 3));
+  FWin.DebugPanel.Stop();
+end;
+
+procedure TMainWindowTests.TestBreakpointCondition;
+var
+  D: TTestDriver;
+  Dlg: TInputDialog;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 2, 0);
+  Dlg := FWin.EditBreakpointCondition();
+  AssertTrue('asks for the condition', Dlg <> nil);
+  Dlg.Edit.Text := 'N > 1';
+  Dlg.Done(drOK);
+  AssertEquals('N > 1', FWin.Breakpoints.Condition('/w/app/src/main/pascal/App.pas', 2));
+  Dlg := FWin.EditBreakpointCondition();
+  AssertEquals('shows the current condition', 'N > 1', Dlg.Edit.Text);
+  Dlg.Done(drCancel);
+  AssertEquals('N > 1', FWin.Breakpoints.Condition('/w/app/src/main/pascal/App.pas', 2));
+end;
+
+procedure TMainWindowTests.TestNewWatchAndStopOnExceptions;
+var
+  D: TTestDriver;
+  Dlg: TInputDialog;
+begin
+  D := Driver();
+  Dlg := FWin.NewWatch();
+  Dlg.Edit.Text := 'Total';
+  Dlg.Done(drOK);
+  AssertEquals('Total' + #10, FWin.DebugPanel.WatchesText());
+  AssertTrue(FWin.DebugPanel.CatchExceptions);
+  AssertTrue(FWin.RunAction('debug.stopOnExceptions'));
+  AssertFalse(FWin.DebugPanel.CatchExceptions);
 end;
 
 procedure TMainWindowTests.TestSaveChecksTheFile;

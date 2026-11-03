@@ -51,6 +51,12 @@ type
     procedure TestOutputAndExit;
     procedure TestBreakpointsWhileRunning;
     procedure TestStop;
+    procedure TestConditionsGoOnTheWire;
+    procedure TestExceptionFilters;
+    procedure TestWatches;
+    procedure TestRunToCursor;
+    procedure TestRunToCursorOnABreakpoint;
+    procedure TestPause;
   end;
 
 implementation
@@ -190,7 +196,8 @@ begin
   AssertEquals('/w/app/src/main/pascal/App.pas', TJSONObject(A.Find('source')).Find('path').AsString);
   Bp := TJSONObject(TJSONArray(A.Find('breakpoints'))[0]);
   AssertEquals('1-based on the wire', 12, Int(Bp.Find('line').AsInt64));
-  AssertEquals('configurationDone', Command(3));
+  AssertEquals('setExceptionBreakpoints', Command(3));
+  AssertEquals('configurationDone', Command(4));
   AssertTrue(FSession.State = dbsRunning);
 end;
 
@@ -300,6 +307,132 @@ begin
   AssertEquals('disconnect', M.Find('command').AsString);
   AssertTrue(TJSONObject(M.Find('arguments')).Find('terminateDebuggee').AsBoolean);
   AssertTrue(FSession.State = dbsEnded);
+end;
+
+function BreakpointLines(M: TJSONObject): string;
+var
+  L: TJSONArray;
+  I: Int;
+begin
+  Result := '';
+  L := TJSONArray(TJSONObject(M.Find('arguments')).Find('breakpoints'));
+  for I := 0 to L.Count - 1 do
+    Result := Result + IntToStr(TJSONObject(L[I]).Find('line').AsInt64) + ';';
+end;
+
+procedure TDebugSessionTests.TestConditionsGoOnTheWire;
+var
+  Bp: TJSONObject;
+begin
+  NewSession(False);
+  FBreakpoints.SetCondition('/w/app/src/main/pascal/App.pas', 11, 'N = 3');
+  FSession.Start();
+  Reply('initialize', '{}');
+  Reply('launch', '{}');
+  Event('initialized', '{}');
+  Bp := TJSONObject(TJSONArray(TJSONObject(Sent(2).Find('arguments')).Find('breakpoints'))[0]);
+  AssertEquals('N = 3', Bp.Find('condition').AsString);
+end;
+
+procedure TDebugSessionTests.TestExceptionFilters;
+var
+  F: TJSONArray;
+begin
+  NewSession(False);
+  FSession.Start();
+  Reply('initialize', '{}');
+  Reply('launch', '{}');
+  Event('initialized', '{}');
+  F := TJSONArray(TJSONObject(Sent(3).Find('arguments')).Find('filters'));
+  AssertEquals('stops on raised exceptions by default', 1, F.Count);
+  AssertEquals('raised', F[0].AsString);
+  FSession.CatchExceptions := False;
+  AssertEquals('setExceptionBreakpoints', LastSent().Find('command').AsString);
+  F := TJSONArray(TJSONObject(LastSent().Find('arguments')).Find('filters'));
+  AssertEquals('a live session hears of the change', 0, F.Count);
+end;
+
+procedure TDebugSessionTests.TestWatches;
+var
+  Before: Int;
+begin
+  NewSession(False);
+  FSession.AddWatch('N');
+  FSession.AddWatch('Bad');
+  FSession.Start();
+  Reply('initialize', '{}');
+  Reply('launch', '{}');
+  Event('initialized', '{}');
+  Reply('setBreakpoints', '{"breakpoints": []}');
+  Event('stopped', '{"reason": "breakpoint", "threadId": 1}');
+  Reply('stackTrace', '{"stackFrames": [{"id": 0, "name": "Work", "line": 12, "source": {"path": "App.pas"}},' +
+    '{"id": 1, "name": "main", "line": 30, "source": {"path": "App.pas"}}]}');
+  Reply('evaluate', '{"result": "3", "type": "Int32"}');
+  ReplyFail('evaluate', 'cannot evaluate Bad');
+  AssertEquals(2, FSession.WatchCount());
+  AssertEquals('3', FSession.Watch(0).Value);
+  AssertTrue(FSession.Watch(0).Ok);
+  AssertFalse(FSession.Watch(1).Ok);
+  AssertEquals('cannot evaluate Bad', FSession.Watch(1).Value);
+  AssertEquals('watches are not console evaluations', '', FView.Evaluations);
+  { Another frame: the watches are evaluated there. }
+  FSession.SelectFrame(1);
+  Reply('evaluate', '{"result": "4"}');
+  AssertEquals('4', FSession.Watch(0).Value);
+  FSession.RemoveWatch(1);
+  AssertEquals(1, FSession.WatchCount());
+  { Running: no values. }
+  FSession.Resume();
+  AssertEquals('', FSession.Watch(0).Value);
+  Before := FSent.Count;
+  FSession.AddWatch('M');
+  AssertEquals('not evaluated while running', Before, FSent.Count);
+end;
+
+procedure TDebugSessionTests.TestRunToCursor;
+var
+  N: Int;
+begin
+  StartAndStop();
+  N := FSent.Count;
+  FSession.RunToCursor('/w/app/src/main/pascal/App.pas', 20);
+  AssertEquals('setBreakpoints', Command(N));
+  AssertEquals('a temporary breakpoint beside the real one', '12;21;', BreakpointLines(Sent(N)));
+  AssertEquals('continue', Command(N + 1));
+  Reply('setBreakpoints', '{"breakpoints": []}');
+  Reply('continue', '{}');
+  Event('stopped', '{"reason": "breakpoint", "threadId": 1}');
+  AssertEquals('setBreakpoints', LastSent().Find('command').AsString);
+  AssertEquals('gone once stopped', '12;', BreakpointLines(LastSent()));
+  AssertFalse(FBreakpoints.Has('/w/app/src/main/pascal/App.pas', 20));
+end;
+
+procedure TDebugSessionTests.TestRunToCursorOnABreakpoint;
+var
+  N: Int;
+begin
+  StartAndStop();
+  N := FSent.Count;
+  FSession.RunToCursor('/w/app/src/main/pascal/App.pas', 11);
+  AssertEquals('continue', Command(N));
+  Event('stopped', '{"reason": "breakpoint", "threadId": 1}');
+  AssertEquals('stackTrace', LastSent().Find('command').AsString);
+end;
+
+procedure TDebugSessionTests.TestPause;
+var
+  N: Int;
+begin
+  StartAndStop();
+  N := FSent.Count;
+  FSession.Pause();
+  AssertEquals('paused already: nothing to send', N, FSent.Count);
+  FSession.Resume();
+  FSession.Pause();
+  AssertEquals('pause', LastSent().Find('command').AsString);
+  Event('stopped', '{"reason": "pause", "threadId": 1}');
+  AssertTrue(FSession.State = dbsPaused);
+  AssertEquals('pause', FSession.StopReason);
 end;
 
 initialization

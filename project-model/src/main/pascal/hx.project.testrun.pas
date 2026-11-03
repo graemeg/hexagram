@@ -22,7 +22,7 @@ uses
 type
   TTestState = (tsPassed, tsFailed, tsError, tsIgnored);
 
-  TTestOutcome = record
+  TRunnerOutcome = record
     Module: string;
     Suite: string;
     Test: string;
@@ -34,7 +34,7 @@ type
     Tests, Failures, Errors, Ignored: Int;
   end;
 
-function ParseTestOutcome(const ALine: string; out AOutcome: TTestOutcome): Boolean;
+function ParseTestOutcome(const ALine: string; out AOutcome: TRunnerOutcome): Boolean;
 function ParseTestSummary(const ALine: string; out ASummary: TTestSummary): Boolean;
 { AModule's test runner; AFilters ('Suite' or 'Suite.Test') limits the run. }
 function TestRunnerSpec(AModule: TModule; AFilters: TList<string>): TProcessSpec;
@@ -85,7 +85,7 @@ begin
     Result := 0;
 end;
 
-function ParseTestOutcome(const ALine: string; out AOutcome: TTestOutcome): Boolean;
+function ParseTestOutcome(const ALine: string; out AOutcome: TRunnerOutcome): Boolean;
 var
   O: TJSONObject;
   S: string;

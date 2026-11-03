@@ -17,7 +17,7 @@ interface
 uses
   Classes, Generics.Collections, cui.platform,
   cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus,
+  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus, cui.widgets.dialogs,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
@@ -57,6 +57,7 @@ type
     FMenuItems: TList<TMenuItem>;
     FMenuActions: TList<string>;
     FKeymapItems: TList<TMenuItem>;
+    FCatchItem: TMenuItem;
     FSide: TSplitter;
     FWork: TSplitter;
     FTree: TProjectTree;
@@ -74,7 +75,7 @@ type
     FTests: TTestPanel;
     FBreakpoints: TBreakpoints;
     procedure RunAllTests();
-    procedure OpenTest(const AOutcome: TTestOutcome);
+    procedure OpenTest(const AOutcome: TRunnerOutcome);
     FExecPath: string;
     FExecLine: Int;
     FChecker: ICodeChecker;
@@ -120,6 +121,7 @@ type
     procedure ToggleProject();
     procedure ToggleFind();
     procedure GoToLine();
+    procedure RunToCursor();
     procedure RestoreSession();
   public
     { ABuildTool may be nil (no builds), ALauncher nil (nothing runs). }
@@ -139,6 +141,11 @@ type
     procedure StoreSession();
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
+    { Ask for the condition of the breakpoint at the caret (setting one
+      there); nil without an editor. }
+    function EditBreakpointCondition(): TInputDialog;
+    { Ask for an expression to watch while debugging. }
+    function NewWatch(): TInputDialog;
     property Actions: TActionRegistry read FActions;
     property Editors: TEditorArea read FEditors;
     property Tree: TProjectTree read FTree;
@@ -151,7 +158,7 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.dialogs, cui.widgets.codeedit,
+  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.codeedit,
   hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
 
 constructor TCheckJob.Create(AChecker: ICodeChecker; AProject: TProject; AFiles: TList<TProjectFile>;
@@ -328,7 +335,7 @@ begin
     begin
       if Self <> nil then Self.ShowBuildFailure(AResult);
     end);
-  FTests.TestActivated.Connect(procedure [Weak Self] (AOutcome: TTestOutcome)
+  FTests.TestActivated.Connect(procedure [Weak Self] (AOutcome: TRunnerOutcome)
     begin
       if Self <> nil then Self.OpenTest(AOutcome);
     end);
@@ -717,8 +724,12 @@ begin
   if (FExecPath = APath) and (FExecLine >= 0) then
     N := N + 1;
   SetLength(A, N);
+  { A conditional breakpoint is amber. }
   for I := 0 to Lines.Count - 1 do
-    A[I] := LineDecoration(Lines[I], ggDot, Red, TColor.FromHex('#00000000'));
+    if FBreakpoints.Condition(APath, Lines[I]) <> '' then
+      A[I] := LineDecoration(Lines[I], ggDot, TColor.FromHex('#e5a50a'), TColor.FromHex('#00000000'))
+    else
+      A[I] := LineDecoration(Lines[I], ggDot, Red, TColor.FromHex('#00000000'));
   if N > Lines.Count then
     A[N - 1] := LineDecoration(FExecLine, ggArrow, Blue, Blue.WithAlpha(48));
   Doc.Editor.SetDecorations(A);
@@ -790,7 +801,7 @@ end;
 
 { Open the test's method: 'procedure Suite.Test' in its module's test
   sources, else the first file that names the suite. }
-procedure THexagramWindow.OpenTest(const AOutcome: TTestOutcome);
+procedure THexagramWindow.OpenTest(const AOutcome: TRunnerOutcome);
 var
   M: TModule;
   I, J: Int;
@@ -920,6 +931,53 @@ begin
         Self.Jump(AItem.Key, -1, 0);
     end);
   C.ShowIn(Self, Initial);
+end;
+
+procedure THexagramWindow.RunToCursor();
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  if D <> nil then
+    FDebug.RunToCursor(D.Path, D.Editor.Caret.Line);
+end;
+
+function THexagramWindow.EditBreakpointCondition(): TInputDialog;
+var
+  D: TEditorDoc;
+  Path: string;
+  Line: Int;
+begin
+  Result := nil;
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  Path := D.Path;
+  Line := D.Editor.Caret.Line;
+  Result := InputQuery(Self, 'Breakpoint Condition',
+    'Stop at line ' + IntToStr(Line + 1) + ' only when (empty for always)',
+    FBreakpoints.Condition(Path, Line),
+    procedure [Weak Self] (AOk: Boolean; const AText: string)
+    begin
+      if (Self = nil) or not AOk then
+        Exit;
+      Self.FBreakpoints.SetCondition(Path, Line, Trim(AText));
+      Self.RefreshDecorations(Path);
+      Self.FDebug.BreakpointsChanged(Path);
+    end);
+end;
+
+function THexagramWindow.NewWatch(): TInputDialog;
+begin
+  Result := InputQuery(Self, 'New Watch', 'Expression', '',
+    procedure [Weak Self] (AOk: Boolean; const AText: string)
+    begin
+      if (Self <> nil) and AOk and (Trim(AText) <> '') then
+      begin
+        Self.FDebug.AddWatch(Trim(AText));
+        Self.ShowBottom(3);
+      end;
+    end);
 end;
 
 procedure THexagramWindow.GoToLine();
@@ -1228,6 +1286,30 @@ begin
     begin
       if Self <> nil then Self.FDebug.StepOut();
     end);
+  FActions.Add('debug.runToCursor', 'Run to Cursor', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RunToCursor();
+    end);
+  FActions.Add('debug.pause', 'Pause Program', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FDebug.Pause();
+    end);
+  FActions.Add('debug.editBreakpoint', 'Breakpoint Condition…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditBreakpointCondition();
+    end);
+  FActions.Add('debug.newWatch', 'New Watch…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.NewWatch();
+    end);
+  FActions.Add('debug.stopOnExceptions', 'Stop on Raised Exceptions', procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.FDebug.CatchExceptions := not Self.FDebug.CatchExceptions;
+      if Self.FCatchItem <> nil then
+        Self.FCatchItem.Checked := Self.FDebug.CatchExceptions;
+    end);
   FActions.Add('debug.evaluate', 'Evaluate Expression…', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowBottom(3);
@@ -1337,6 +1419,14 @@ begin
   MenuAction(M, 'debug.stepOver');
   MenuAction(M, 'debug.stepInto');
   MenuAction(M, 'debug.stepOut');
+  MenuAction(M, 'debug.runToCursor');
+  MenuAction(M, 'debug.pause');
+  M.AddSeparator();
+  MenuAction(M, 'debug.editBreakpoint');
+  MenuAction(M, 'debug.newWatch');
+  FCatchItem := MenuAction(M, 'debug.stopOnExceptions');
+  FCatchItem.Checkable := True;
+  FCatchItem.Checked := True;
   M := ABar.AddMenu('&Help');
   MenuAction(M, 'hexagram.about');
 end;

@@ -40,6 +40,10 @@ type
     procedure TestStop;
     procedure TestFailedBuild;
     procedure TestAdapterMissing;
+    procedure TestWatches;
+    procedure TestStopOnExceptions;
+    procedure TestPause;
+    procedure TestRunToCursor;
   end;
 
 implementation
@@ -224,6 +228,65 @@ begin
   FPanel.Debug(Config());
   WaitUntilDone();
   AssertTrue(FPanel.Status(), Pos('cannot start pdr-dap', FPanel.Status()) >= 0);
+end;
+
+procedure TDebugPanelTests.TestWatches;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FPanel.AddWatch('N + 1');
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertEquals('N + 1 = 42' + #10, FPanel.WatchesText());
+  FPanel.Resume();
+  WaitFor(dbsEnded);
+  WaitUntilDone();
+  AssertEquals('kept for the next session', 'N + 1' + #10, FPanel.WatchesText());
+  FPanel.RemoveWatch(0);
+  AssertEquals('', FPanel.WatchesText());
+end;
+
+procedure TDebugPanelTests.TestStopOnExceptions;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertEquals('raised;', FAdapter.ExceptionFilters);
+  FPanel.CatchExceptions := False;
+  WaitFor(dbsPaused);
+  AssertEquals('', FAdapter.ExceptionFilters);
+end;
+
+procedure TDebugPanelTests.TestPause;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FAdapter.RunForever := True;
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  FPanel.Resume();
+  WaitFor(dbsRunning);
+  FPanel.Pause();
+  WaitFor(dbsPaused);
+  AssertTrue(FPanel.Status(), Pos('Paused (pause)', FPanel.Status()) >= 0);
+end;
+
+procedure TDebugPanelTests.TestRunToCursor;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FAdapter.ContinueStops := True;
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  FPanel.RunToCursor('/w/app/src/main/pascal/App.pas', 9);
+  WaitFor(dbsPaused);
+  AssertEquals('stopped at the cursor', 9, FPanel.Session().Frames[0].Line);
+  AssertEquals('the temporary breakpoint is gone', '7;', FAdapter.LastBreakpoints);
 end;
 
 initialization

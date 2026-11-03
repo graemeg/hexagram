@@ -63,6 +63,15 @@ type
     { The scope name of a variables request; the expression of an
       evaluate. }
     Tag: string;
+    { The watch an evaluate is for; -1 for the console's. }
+    Watch: Int;
+  end;
+
+  TWatchValue = record
+    Expression: string;
+    { The value, or why there is none; '' while the program runs. }
+    Value: string;
+    Ok: Boolean;
   end;
 
   TDebugSession = class
@@ -79,6 +88,17 @@ type
     FSelected: Int;
     FStopReason, FStopText: string;
     FExitCode: Int;
+    FCatchExceptions: Boolean;
+    FWatches: TList<TWatchValue>;
+    { A Run to Cursor's temporary breakpoint, until the next stop. }
+    FRunToPath: string;
+    FRunToLine: Int;
+    function Live(): Boolean;
+    procedure SetCatchExceptions(AValue: Boolean);
+    procedure SendExceptionFilters();
+    procedure EvaluateWatches();
+    procedure ClearWatchValues();
+    procedure WatchArrived(AIndex: Int; const AExpression, AValue: string; AOk: Boolean);
     function Send(const ACommand: string; AArgs: TJSONObject; const ATag: string = ''): Int;
     procedure SendBreakpoints(const APath: string);
     procedure Running(const ACommand: string);
@@ -104,6 +124,16 @@ type
     procedure Evaluate(const AExpression: string);
     { APath's breakpoints changed; a live session tells the adapter. }
     procedure BreakpointsChanged(const APath: string);
+    { Interrupt the running program. }
+    procedure Pause();
+    { Continue to ALine of APath, with a breakpoint there that lasts until
+      the next stop. }
+    procedure RunToCursor(const APath: string; ALine: Int);
+    { Watched expressions, evaluated in the selected frame at each stop. }
+    procedure AddWatch(const AExpression: string);
+    procedure RemoveWatch(AIndex: Int);
+    function WatchCount(): Int;
+    function Watch(AIndex: Int): TWatchValue;
     { Requests are awaiting their responses. }
     function Waiting(): Boolean;
     property State: TDebugState read FState;
@@ -114,6 +144,9 @@ type
     { An exception's class and message when StopReason is 'exception'. }
     property StopText: string read FStopText;
     property ExitCode: Int read FExitCode;
+    { Stop when the program raises an exception (the adapter's "raised"
+      filter); on by default. }
+    property CatchExceptions: Boolean read FCatchExceptions write SetCatchExceptions;
   end;
 
 implementation
@@ -175,6 +208,9 @@ begin
   FPending := TDictionary<Int, TPendingRequest>.Create();
   FFrames := TList<TDebugFrame>.Create();
   FVariables := TList<TDebugVariable>.Create();
+  FWatches := TList<TWatchValue>.Create();
+  FCatchExceptions := True;
+  FRunToLine := -1;
   FState := dbsNone;
 end;
 
@@ -192,6 +228,7 @@ begin
     M.Add('arguments', AArgs);
   P.Command := ACommand;
   P.Tag := ATag;
+  P.Watch := -1;
   FPending[FSeq] := P;
   FSink(M.AsJSON());
   Result := FSeq;
@@ -225,10 +262,19 @@ begin
   A.Add('source', Src);
   List := TJSONArray.Create();
   Lines := FBreakpoints.Lines(APath);
+  if (APath = FRunToPath) and (Lines.IndexOf(FRunToLine) < 0) then
+  begin
+    I := 0;
+    while (I < Lines.Count) and (Lines[I] < FRunToLine) do
+      I := I + 1;
+    Lines.Insert(I, FRunToLine);
+  end;
   for I := 0 to Lines.Count - 1 do
   begin
     B := TJSONObject.Create();
     B.Add('line', Int64(Lines[I] + 1));
+    if FBreakpoints.Condition(APath, Lines[I]) <> '' then
+      B.Add('condition', FBreakpoints.Condition(APath, Lines[I]));
     List.Add(B);
   end;
   A.Add('breakpoints', List);
@@ -271,6 +317,14 @@ begin
   FPending.Remove(Seq);
   D := AMsg.Find('success');
   Ok := (D <> nil) and D.AsBoolean;
+  if (P.Command = 'evaluate') and (P.Watch >= 0) then
+  begin
+    if Ok then
+      WatchArrived(P.Watch, P.Tag, Str(Obj(AMsg.Find('body')), 'result'), True)
+    else
+      WatchArrived(P.Watch, P.Tag, Str(AMsg, 'message'), False);
+    Exit;
+  end;
   if P.Command = 'evaluate' then
   begin
     if Ok then
@@ -321,6 +375,7 @@ begin
     Paths := FBreakpoints.Paths();
     for I := 0 to Paths.Count - 1 do
       SendBreakpoints(Paths[I]);
+    SendExceptionFilters();
     Send('configurationDone', nil);
     FState := dbsRunning;
     FView.StateChanged();
@@ -334,6 +389,14 @@ begin
     A := TJSONObject.Create();
     A.Add('threadId', Int64(Num(Body, 'threadId', 1)));
     Send('stackTrace', A);
+    if FRunToPath <> '' then
+    begin
+      Paths := TList<string>.Create();
+      Paths.Add(FRunToPath);
+      FRunToPath := '';
+      FRunToLine := -1;
+      SendBreakpoints(Paths[0]);
+    end;
     FView.StateChanged();
   end
   else if Name = 'output' then
@@ -369,6 +432,7 @@ begin
     A := TJSONObject.Create();
     A.Add('frameId', Int64(FSelected));
     Send('scopes', A);
+    EvaluateWatches();
   end;
   FView.StateChanged();
 end;
@@ -432,6 +496,7 @@ begin
   FState := dbsRunning;
   FFrames.Clear();
   FVariables.Clear();
+  ClearWatchValues();
   A := TJSONObject.Create();
   A.Add('threadId', Int64(1));
   Send(ACommand, A);
@@ -481,6 +546,7 @@ begin
   A := TJSONObject.Create();
   A.Add('frameId', Int64(AIndex));
   Send('scopes', A);
+  EvaluateWatches();
   FView.StateChanged();
 end;
 
@@ -507,8 +573,137 @@ end;
 
 procedure TDebugSession.BreakpointsChanged(const APath: string);
 begin
-  if (FState = dbsRunning) or (FState = dbsPaused) then
+  if Live() then
     SendBreakpoints(APath);
+end;
+
+function TDebugSession.Live(): Boolean;
+begin
+  Result := (FState = dbsRunning) or (FState = dbsPaused);
+end;
+
+procedure TDebugSession.SendExceptionFilters();
+var
+  A: TJSONObject;
+  F: TJSONArray;
+begin
+  A := TJSONObject.Create();
+  F := TJSONArray.Create();
+  if FCatchExceptions then
+    F.Add('raised');
+  A.Add('filters', F);
+  Send('setExceptionBreakpoints', A);
+end;
+
+procedure TDebugSession.SetCatchExceptions(AValue: Boolean);
+begin
+  if FCatchExceptions = AValue then
+    Exit;
+  FCatchExceptions := AValue;
+  if Live() then
+    SendExceptionFilters();
+end;
+
+procedure TDebugSession.Pause();
+var
+  A: TJSONObject;
+begin
+  if FState <> dbsRunning then
+    Exit;
+  A := TJSONObject.Create();
+  A.Add('threadId', Int64(1));
+  Send('pause', A);
+end;
+
+procedure TDebugSession.RunToCursor(const APath: string; ALine: Int);
+begin
+  if FState <> dbsPaused then
+    Exit;
+  if not FBreakpoints.Has(APath, ALine) then
+  begin
+    FRunToPath := APath;
+    FRunToLine := ALine;
+    SendBreakpoints(APath);
+  end;
+  Running('continue');
+end;
+
+procedure TDebugSession.AddWatch(const AExpression: string);
+var
+  W: TWatchValue;
+begin
+  W.Expression := AExpression;
+  W.Value := '';
+  W.Ok := False;
+  FWatches.Add(W);
+  if (FState = dbsPaused) and (FFrames.Count > 0) then
+    EvaluateWatches();
+  FView.StateChanged();
+end;
+
+procedure TDebugSession.RemoveWatch(AIndex: Int);
+begin
+  if (AIndex < 0) or (AIndex >= FWatches.Count) then
+    Exit;
+  FWatches.Delete(AIndex);
+  FView.StateChanged();
+end;
+
+function TDebugSession.WatchCount(): Int;
+begin
+  Result := FWatches.Count;
+end;
+
+function TDebugSession.Watch(AIndex: Int): TWatchValue;
+begin
+  Result := FWatches[AIndex];
+end;
+
+procedure TDebugSession.EvaluateWatches();
+var
+  I, Seq: Int;
+  A: TJSONObject;
+  P: TPendingRequest;
+begin
+  for I := 0 to FWatches.Count - 1 do
+  begin
+    A := TJSONObject.Create();
+    A.Add('expression', FWatches[I].Expression);
+    A.Add('frameId', Int64(FSelected));
+    A.Add('context', 'watch');
+    Seq := Send('evaluate', A, FWatches[I].Expression);
+    P := FPending[Seq];
+    P.Watch := I;
+    FPending[Seq] := P;
+  end;
+end;
+
+procedure TDebugSession.WatchArrived(AIndex: Int; const AExpression, AValue: string; AOk: Boolean);
+var
+  W: TWatchValue;
+begin
+  { The program ran on, or the watch was removed, since the request. }
+  if (FState <> dbsPaused) or (AIndex >= FWatches.Count) or (FWatches[AIndex].Expression <> AExpression) then
+    Exit;
+  W := FWatches[AIndex];
+  W.Value := AValue;
+  W.Ok := AOk;
+  FWatches[AIndex] := W;
+  FView.StateChanged();
+end;
+
+procedure TDebugSession.ClearWatchValues();
+var
+  I: Int;
+  W: TWatchValue;
+begin
+  for I := 0 to FWatches.Count - 1 do
+  begin
+    W := FWatches[I];
+    W.Value := '';
+    W.Ok := False;
+    FWatches[I] := W;
+  end;
 end;
 
 end.

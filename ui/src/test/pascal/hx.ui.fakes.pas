@@ -70,6 +70,14 @@ type
   public
     Requests: TList<string>;
     BreakLine: Int;
+    { continue keeps the program running until a pause. }
+    RunForever: Boolean;
+    { continue stops at the last line of the last setBreakpoints. }
+    ContinueStops: Boolean;
+    { The last setExceptionBreakpoints' filters, joined by ';'. }
+    ExceptionFilters: string;
+    { The last setBreakpoints' lines (1-based), each followed by ';'. }
+    LastBreakpoints: string;
     constructor Create();
     function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
     function Write(const AData: string): Boolean;
@@ -249,11 +257,27 @@ begin
     '", "body": ' + ABody + '}'));
 end;
 
+{ The last number of a list such as '7;10;'. }
+function LastLine(const AList: string): Int;
+var
+  I, Start: Int;
+begin
+  Result := 0;
+  Start := 0;
+  for I := 0 to Length(AList) - 1 do
+    if AList[I] = Ord(';') then
+    begin
+      Result := StrToInt(Copy(AList, Start, I - Start));
+      Start := I + 1;
+    end;
+end;
+
 procedure TFakeAdapter.Handle(const ABody: string);
 var
   R, A: TJSONObject;
   Cmd: string;
-  Bps: TJSONArray;
+  Bps, Filters: TJSONArray;
+  I: Int;
 begin
   R := TJSONObject(TJSONParser.Create(ABody).Parse());
   Cmd := R.Find('command').AsString;
@@ -269,6 +293,9 @@ begin
   else if Cmd = 'setBreakpoints' then
   begin
     Bps := TJSONArray(A.Find('breakpoints'));
+    LastBreakpoints := '';
+    for I := 0 to Bps.Count - 1 do
+      LastBreakpoints := LastBreakpoints + IntToStr(TJSONObject(Bps[I]).Find('line').AsInt64) + ';';
     if (Bps.Count > 0) and (BreakLine = 0) then
       BreakLine := Int(TJSONObject(Bps[0]).Find('line').AsInt64);
     Reply(R, '{"breakpoints": []}');
@@ -297,6 +324,27 @@ begin
     Reply(R, '{}');
     FLine := FLine + 1;
     Emit('stopped', '{"reason": "step", "threadId": 1}');
+  end
+  else if Cmd = 'setExceptionBreakpoints' then
+  begin
+    Filters := TJSONArray(A.Find('filters'));
+    ExceptionFilters := '';
+    for I := 0 to Filters.Count - 1 do
+      ExceptionFilters := ExceptionFilters + Filters[I].AsString + ';';
+    Reply(R, '{}');
+  end
+  else if Cmd = 'pause' then
+  begin
+    Reply(R, '{}');
+    Emit('stopped', '{"reason": "pause", "threadId": 1}');
+  end
+  else if (Cmd = 'continue') and RunForever then
+    Reply(R, '{"allThreadsContinued": true}')
+  else if (Cmd = 'continue') and ContinueStops then
+  begin
+    Reply(R, '{"allThreadsContinued": true}');
+    FLine := LastLine(LastBreakpoints);
+    Emit('stopped', '{"reason": "breakpoint", "threadId": 1}');
   end
   else if Cmd = 'continue' then
   begin

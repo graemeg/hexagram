@@ -17,7 +17,7 @@
     hexagram-cli check <project.xml | directory> <file>
       Checks a file as the editor does on save (blaise --check) and prints
       each problem as "<severity> <file>:<line>:<col>: <message>".
-    hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]
+    hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]
       Builds the run configuration's module with the debug profile and runs
       it under the debug adapter ($HEXAGRAM_DEBUG_ADAPTER, else pdr-dap);
       at each stop prints the frames and variables, then resumes.
@@ -62,7 +62,7 @@ begin
   WriteLn(StdErr, 'usage: hexagram-cli project <project.xml | directory> [-p profile[,profile]] [--pasbuild <path>] [--compiler <blaise>]');
   WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
   WriteLn(StdErr, '       hexagram-cli check <project.xml | directory> <file>');
-  WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]');
+  WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -234,6 +234,31 @@ begin
       WriteLn('  #', I, ' ', S.Frames[I].Name);
   for I := 0 to S.Variables.Count - 1 do
     WriteLn('  ', S.Variables[I].Scope, ' ', S.Variables[I].Name, ' = ', S.Variables[I].Value);
+  for I := 0 to S.WatchCount() - 1 do
+    if S.Watch(I).Ok then
+      WriteLn('  watch ', S.Watch(I).Expression, ' = ', S.Watch(I).Value)
+    else
+      WriteLn('  watch ', S.Watch(I).Expression, ': ', S.Watch(I).Value);
+end;
+
+{ File:Line to a project path and a 0-based line; False when not found. }
+function ParseLocation(const ASpec: string; AFiles: TList<TProjectFile>; out APath: string;
+  out ALine: Int): Boolean;
+var
+  I, Colon: Int;
+begin
+  Colon := -1;
+  for I := Length(ASpec) - 1 downto 0 do
+    if ASpec[I] = 58 then  // ':'
+    begin
+      Colon := I;
+      Break;
+    end;
+  APath := '';
+  if Colon > 0 then
+    APath := ResolveBreakFile(Copy(ASpec, 0, Colon), AFiles);
+  ALine := StrToIntDef(Copy(ASpec, Colon + 1, Length(ASpec) - Colon - 1), 1) - 1;
+  Result := APath <> '';
 end;
 
 function RunCheck(): Int;
@@ -282,8 +307,9 @@ end;
 
 function RunDebug(): Int;
 var
-  F, ConfigName, Spec, Problems, Path, O, E, Body: string;
-  I, Colon, Line: Int;
+  F, ConfigName, Problems, Path, LastPath, RunToPath, O, E, Body: string;
+  I, Line, LastLine, RunToLine: Int;
+  Watches: TList<string>;
   Tool: IBuildTool;
   P: TProject;
   Configs: TRunConfigs;
@@ -317,28 +343,41 @@ begin
   end;
   Files := CollectProjectFiles(P, TLocalFileSystem.Create());
   Bps := TBreakpoints.Create();
+  Watches := TList<string>.Create();
+  LastPath := '';
+  RunToPath := '';
   I := 3;
   while I <= ParamCount() do
   begin
     if (ParamStr(I) = '--break') and (I < ParamCount()) then
     begin
-      Spec := ParamStr(I + 1);
-      Colon := -1;
-      for Line := Length(Spec) - 1 downto 0 do
-        if Spec[Line] = 58 then  // ':'
-        begin
-          Colon := Line;
-          Break;
-        end;
-      Path := '';
-      if Colon > 0 then
-        Path := ResolveBreakFile(Copy(Spec, 0, Colon), Files);
-      if Path = '' then
+      if not ParseLocation(ParamStr(I + 1), Files, Path, Line) then
       begin
-        WriteLn(StdErr, 'hexagram-cli: no such source: ', Spec);
+        WriteLn(StdErr, 'hexagram-cli: no such source: ', ParamStr(I + 1));
         Exit(2);
       end;
-      Bps.Toggle(Path, StrToIntDef(Copy(Spec, Colon + 1, Length(Spec) - Colon - 1), 1) - 1);
+      Bps.Toggle(Path, Line);
+      LastPath := Path;
+      LastLine := Line;
+      I := I + 2;
+    end
+    else if (ParamStr(I) = '--condition') and (I < ParamCount()) and (LastPath <> '') then
+    begin
+      Bps.SetCondition(LastPath, LastLine, ParamStr(I + 1));
+      I := I + 2;
+    end
+    else if (ParamStr(I) = '--watch') and (I < ParamCount()) then
+    begin
+      Watches.Add(ParamStr(I + 1));
+      I := I + 2;
+    end
+    else if (ParamStr(I) = '--run-to') and (I < ParamCount()) then
+    begin
+      if not ParseLocation(ParamStr(I + 1), Files, RunToPath, RunToLine) then
+      begin
+        WriteLn(StdErr, 'hexagram-cli: no such source: ', ParamStr(I + 1));
+        Exit(2);
+      end;
       I := I + 2;
     end
     else if (ParamStr(I) = '--config') and (I < ParamCount()) then
@@ -393,6 +432,8 @@ begin
     begin
       Adapter.Write(DapEncode(ABody));
     end, TCliDebugView.Create(), Bps, L);
+  for I := 0 to Watches.Count - 1 do
+    Session.AddWatch(Watches[I]);
   Decoder := TDapDecoder.Create();
   Session.Start();
   Shown := False;
@@ -407,7 +448,14 @@ begin
     begin
       PrintStop(Session);
       Shown := True;
-      Session.Resume();
+      if RunToPath <> '' then
+      begin
+        WriteLn('run to ', BaseName(RunToPath), ':', RunToLine + 1);
+        Session.RunToCursor(RunToPath, RunToLine);
+        RunToPath := '';
+      end
+      else
+        Session.Resume();
     end
     else if Session.State <> dbsPaused then
       Shown := False;

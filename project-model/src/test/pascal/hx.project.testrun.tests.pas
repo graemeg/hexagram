@@ -51,7 +51,7 @@ end;
 
 procedure TTestRunTests.TestOutcomeLine;
 var
-  O: TTestOutcome;
+  O: TRunnerOutcome;
 begin
   AssertTrue(ParseTestOutcome('{"suite":"TDapTests","test":"TestEncode","outcome":"ok","message":""}', O));
   AssertEquals('TDapTests', O.Suite);
@@ -61,7 +61,7 @@ end;
 
 procedure TTestRunTests.TestFailureMessage;
 var
-  O: TTestOutcome;
+  O: TRunnerOutcome;
 begin
   AssertTrue(ParseTestOutcome('{"suite":"S","test":"T","outcome":"fail","message":"Expected: 2\nActual: 3"}', O));
   AssertTrue(O.State = tsFailed);
@@ -74,7 +74,7 @@ end;
 
 procedure TTestRunTests.TestOtherLinesAreNotOutcomes;
 var
-  O: TTestOutcome;
+  O: TRunnerOutcome;
 begin
   AssertFalse(ParseTestOutcome('note: something', O));
   AssertFalse(ParseTestOutcome('{"summary":{"tests":1}}', O));

@@ -69,7 +69,7 @@ type
 
   TTestList = class(TListView)
   public
-    Outcomes: TList<TTestOutcome>;
+    Outcomes: TList<TRunnerOutcome>;
   protected
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
   end;
@@ -97,7 +97,7 @@ type
   public
     BuildFailed: TSignal<TProcessResult>;
     { A test was activated: the main window opens it. }
-    TestActivated: TSignal<TTestOutcome>;
+    TestActivated: TSignal<TRunnerOutcome>;
     constructor Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
       const AProjectFile: string);
     procedure RunTests(AModules: TList<TModule>);
@@ -105,7 +105,7 @@ type
     procedure Stop();
     function Running(): Boolean;
     function OutcomeCount(): Int;
-    function Outcome(AIndex: Int): TTestOutcome;
+    function Outcome(AIndex: Int): TRunnerOutcome;
     function Status(): string;
     function DetailText(): string;
     property Results: TTestList read FResults;
@@ -256,7 +256,7 @@ end;
 procedure TTestList.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
 var
   T: TTheme;
-  O: TTestOutcome;
+  O: TRunnerOutcome;
   L: TTextLine;
   Mark: TColor;
   Y, X: Float32;
@@ -298,7 +298,7 @@ begin
   FProjectFile := AProjectFile;
   FModules := TList<TModule>.Create();
   BuildFailed := TSignal<TProcessResult>.Create();
-  TestActivated := TSignal<TTestOutcome>.Create();
+  TestActivated := TSignal<TRunnerOutcome>.Create();
   Padding := TInsets.Uniform(4);
   Spacing := 4;
 
@@ -328,7 +328,7 @@ begin
   Body.Layout.Stretch := 1;
   FModel := TStringListModel.Create();
   FResults := TTestList.Create(Body);
-  FResults.Outcomes := TList<TTestOutcome>.Create();
+  FResults.Outcomes := TList<TRunnerOutcome>.Create();
   FResults.Model := FModel;
   FResults.AccessibleName := 'Test results';
   FResults.Layout.Stretch := 1;
@@ -414,7 +414,7 @@ var
   Filters: TDictionary<string, TList<string>>;
   Names: TList<string>;
   I: Int;
-  O: TTestOutcome;
+  O: TRunnerOutcome;
   T: TTestTarget;
   M: TModule;
   L: TList<string>;
@@ -465,7 +465,7 @@ end;
 
 procedure TTestPanel.JobLine(AJob: TTestJob; const AModule, ALine: string);
 var
-  O: TTestOutcome;
+  O: TRunnerOutcome;
 begin
   if AJob <> FJob then
     Exit;
@@ -547,7 +547,7 @@ begin
   Result := FResults.Outcomes.Count;
 end;
 
-function TTestPanel.Outcome(AIndex: Int): TTestOutcome;
+function TTestPanel.Outcome(AIndex: Int): TRunnerOutcome;
 begin
   Result := FResults.Outcomes[AIndex];
 end;

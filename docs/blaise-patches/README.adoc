@@ -77,6 +77,17 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | The checker checks the program or bootstrap program, with the complete
   unit path (PasBuild P6).
 
+| 10
+| Two units exporting a type of the same name, one of them using it as a
+  generic argument in its interface (`TList<TTestOutcome>`), fail to
+  compile together when the other unit wins the bare name: "Type mismatch
+  in pointer write: expected 'TTestOutcome' but got 'TTestOutcome' at line
+  0 col 0".  Generic instances are named by their arguments' bare names.
+  `BUG-20261103-generic-arg-same-name-cross-unit`.
+| Open
+| `blaise.testing` gained a `TTestOutcome`; Hexagram's record is now
+  `TRunnerOutcome`.
+
 | 6
 | A statement whose chain goes on past a call three links in
   (`W.A.Active().Sig.Emit(1)`) failed to parse ("Expected 'end' but got

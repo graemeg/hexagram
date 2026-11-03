@@ -8,8 +8,9 @@
 { The Debug tool window (Alt+5): builds a run configuration's module with
   the debug profile, starts the debug adapter (pdr-dap) and drives a
   TDebugSession through it.  Shows the state, the frames (activating one
-  selects it), the selected frame's variables, the program's output, and
-  an Evaluate field.
+  selects it), the selected frame's variables, watched expressions (kept
+  from one session to the next), the program's output, and an Evaluate
+  field.
 
   A worker thread (TDebugJob) builds, starts the adapter and reads it:
   complete DAP messages and stderr text are posted to the UI thread, where
@@ -72,8 +73,10 @@ type
     FProjectFile, FAdapter: string;
     FBreakpoints: TBreakpoints;
     FStatus, FEvalResult: TLabel;
-    FFrames, FVariables: TListView;
-    FFrameModel, FVarModel: TStringListModel;
+    FFrames, FVariables, FWatches: TListView;
+    FFrameModel, FVarModel, FWatchModel: TStringListModel;
+    FWatchExprs: TList<string>;
+    FCatchExceptions: Boolean;
     FConsole: TCodeEditor;
     FEvalInput: TEdit;
     FJob: TDebugJob;
@@ -89,6 +92,8 @@ type
     procedure JobBuildFailed(AJob: TDebugJob; const AResult: TProcessResult);
     procedure JobFinished(AJob: TDebugJob; const AStatus: string);
     procedure ShowState();
+    procedure ShowWatches();
+    procedure SetCatchExceptions(AValue: Boolean);
   protected
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
@@ -106,7 +111,14 @@ type
     procedure StepIn();
     procedure StepOut();
     procedure Stop();
+    procedure Pause();
+    { Continue to ALine (0-based) of APath. }
+    procedure RunToCursor(const APath: string; ALine: Int);
     procedure Evaluate(const AExpression: string);
+    procedure AddWatch(const AExpression: string);
+    procedure RemoveWatch(AIndex: Int);
+    { One line per watch: "expression = value" when paused. }
+    function WatchesText(): string;
     procedure BreakpointsChanged(const APath: string);
     { The adapter or its build is running. }
     function Active(): Boolean;
@@ -123,6 +135,9 @@ type
     procedure Evaluated(const AExpression, AResult: string; AOk: Boolean);
     property Frames: TListView read FFrames;
     property Variables: TListView read FVariables;
+    property Watches: TListView read FWatches;
+    { Stop when the program raises an exception; on by default. }
+    property CatchExceptions: Boolean read FCatchExceptions write SetCatchExceptions;
   end;
 
 implementation
@@ -268,7 +283,7 @@ constructor TDebugPanel.Create(AParent: TWidget; ATool: IBuildTool; ALauncher: I
   const AProjectFile, AAdapter: string; ABreakpoints: TBreakpoints);
 var
   Bar, Body, EvalRow: THBox;
-  Left, Right: TVBox;
+  Left, Right, WatchCol: TVBox;
   B: TToolButton;
   Head: TLabel;
 begin
@@ -278,6 +293,8 @@ begin
   FProjectFile := AProjectFile;
   FAdapter := AAdapter;
   FBreakpoints := ABreakpoints;
+  FWatchExprs := TList<string>.Create();
+  FCatchExceptions := True;
   BuildFailed := TSignal<TProcessResult>.Create();
   FrameSelected := TSignal<Int>.Create();
   Resumed := TNotifySignal.Create();
@@ -290,6 +307,10 @@ begin
   B.Icon := Icon('resume');
   B.IconOnly := True;
   B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.Resume(); end);
+  B := TToolButton.Create(Bar, 'Pause');
+  B.Icon := Icon('pause');
+  B.IconOnly := True;
+  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.Pause(); end);
   B := TToolButton.Create(Bar, 'Step Over');
   B.Icon := Icon('stepOver');
   B.IconOnly := True;
@@ -348,8 +369,27 @@ begin
   FEvalInput.AccessibleName := 'Evaluate';
   FEvalInput.Placeholder := 'Evaluate an expression (Enter)';
   FEvalInput.Layout.Stretch := 1;
+  B := TToolButton.Create(EvalRow, 'Add to Watches');
+  B.Icon := Icon('add');
+  B.IconOnly := True;
+  B.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEvalInput.Text <> '') then
+        Self.AddWatch(Self.FEvalInput.Text);
+    end);
   FEvalResult := TLabel.Create(EvalRow, '');
   FEvalResult.Layout.HAlign := alStart;
+
+  WatchCol := TVBox.Create(Body);
+  WatchCol.Layout.Stretch := 1;
+  Head := TLabel.Create(WatchCol, 'Watches');
+  Head.TextStyle := tsBodyStrong;
+  Head.Layout.HAlign := alStart;
+  FWatchModel := TStringListModel.Create();
+  FWatches := TListView.Create(WatchCol);
+  FWatches.Model := FWatchModel;
+  FWatches.AccessibleName := 'Watches';
+  FWatches.Layout.Stretch := 1;
 
   FConsole := TCodeEditor.Create(Self);
   FConsole.AccessibleName := 'Debug console';
@@ -412,6 +452,7 @@ end;
 procedure TDebugPanel.JobStarted(AJob: TDebugJob; AProcess: IRunningProcess);
 var
   L: TDebugLaunch;
+  I: Int;
 begin
   if AJob <> FJob then
     Exit;
@@ -425,6 +466,9 @@ begin
     begin
       if Self <> nil then Self.SendToAdapter(ABody);
     end, Self, FBreakpoints, L);
+  FSession.CatchExceptions := FCatchExceptions;
+  for I := 0 to FWatchExprs.Count - 1 do
+    FSession.AddWatch(FWatchExprs[I]);
   FSession.Start();
 end;
 
@@ -485,6 +529,7 @@ var
 begin
   FFrameModel.Clear();
   FVarModel.Clear();
+  ShowWatches();
   if FSession = nil then
     Exit;
   for I := 0 to FSession.Frames.Count - 1 do
@@ -523,6 +568,73 @@ begin
       end;
     dbsEnded: FStatus.Text := 'Finished with exit code ' + IntToStr(FSession.ExitCode);
   end;
+end;
+
+procedure TDebugPanel.ShowWatches();
+var
+  I: Int;
+  W: TWatchValue;
+begin
+  FWatchModel.Clear();
+  for I := 0 to FWatchExprs.Count - 1 do
+  begin
+    if (FSession = nil) or (I >= FSession.WatchCount()) then
+    begin
+      FWatchModel.Add(FWatchExprs[I]);
+      Continue;
+    end;
+    W := FSession.Watch(I);
+    if W.Value = '' then
+      FWatchModel.Add(W.Expression)
+    else if W.Ok then
+      FWatchModel.Add(W.Expression + ' = ' + W.Value)
+    else
+      FWatchModel.Add(W.Expression + ': ' + W.Value);
+  end;
+end;
+
+procedure TDebugPanel.AddWatch(const AExpression: string);
+begin
+  FWatchExprs.Add(AExpression);
+  if FSession <> nil then
+    FSession.AddWatch(AExpression);
+  ShowWatches();
+end;
+
+procedure TDebugPanel.RemoveWatch(AIndex: Int);
+begin
+  if (AIndex < 0) or (AIndex >= FWatchExprs.Count) then
+    Exit;
+  FWatchExprs.Delete(AIndex);
+  if FSession <> nil then
+    FSession.RemoveWatch(AIndex);
+  ShowWatches();
+end;
+
+function TDebugPanel.WatchesText(): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to FWatchModel.RowCount() - 1 do
+    Result := Result + FWatchModel.Text(I) + #10;
+end;
+
+procedure TDebugPanel.SetCatchExceptions(AValue: Boolean);
+begin
+  FCatchExceptions := AValue;
+  if FSession <> nil then
+    FSession.CatchExceptions := AValue;
+end;
+
+procedure TDebugPanel.Pause();
+begin
+  if FSession <> nil then FSession.Pause();
+end;
+
+procedure TDebugPanel.RunToCursor(const APath: string; ALine: Int);
+begin
+  if FSession <> nil then FSession.RunToCursor(APath, ALine);
 end;
 
 procedure TDebugPanel.StateChanged();
@@ -599,6 +711,11 @@ begin
   if (E.Phase = kpDown) and (E.Key = kcEnter) and FEvalInput.HasFocus() then
   begin
     Evaluate(FEvalInput.Text);
+    Exit(True);
+  end;
+  if (E.Phase = kpDown) and (E.Key = kcDelete) and FWatches.HasFocus() then
+  begin
+    RemoveWatch(FWatches.CurrentRow());
     Exit(True);
   end;
   Result := inherited KeyDown(E);
