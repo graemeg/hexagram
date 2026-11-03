@@ -98,12 +98,12 @@ end;
 
 function ParseModule(AJson: TJSONObject; const AName, AVersion, ADir: string): TModule;
 var
-  Dirs: TJSONObject;
+  Dirs, Info, Output: TJSONObject;
   Deps: TJSONArray;
   D: TJSONObject;
   Dep: TDependency;
   I: Int;
-  Source, Test, Kind: string;
+  Source, Test, Kind, ExeName, ExePath, OutDir: string;
 begin
   Result := TModule.Create();
   Result.Name := AName;
@@ -113,10 +113,36 @@ begin
   Test := 'src/test/pascal';
   { An aggregator's module carries projectType itself; a single-module
     project reports it under "project". }
+  Info := Obj(AJson, 'project');
   Kind := Str(AJson, 'projectType');
-  if (Kind = '') and (Obj(AJson, 'project') <> nil) then
-    Kind := Str(Obj(AJson, 'project'), 'projectType');
+  if (Kind = '') and (Info <> nil) then
+    Kind := Str(Info, 'projectType');
   Result.Kind := KindOf(Kind);
+  Result.MainSource := Str(AJson, 'mainSource');
+  ExeName := Str(AJson, 'executableName');
+  if Info <> nil then
+  begin
+    if Result.MainSource = '' then
+      Result.MainSource := Str(Info, 'mainSource');
+    if ExeName = '' then
+      ExeName := Str(Info, 'executableName');
+  end;
+  if Result.Kind = mkApplication then
+  begin
+    Output := Obj(AJson, 'output');
+    ExePath := '';
+    OutDir := 'target';
+    if Output <> nil then
+    begin
+      ExePath := Str(Output, 'executable');
+      if Str(Output, 'directory') <> '' then
+        OutDir := Str(Output, 'directory');
+    end;
+    if (ExePath = '') and (ExeName <> '') then
+      ExePath := JoinPath(OutDir, ExeName);
+    if ExePath <> '' then
+      Result.Executable := NormalisePath(JoinPath(ADir, ExePath));
+  end;
   Dirs := Obj(AJson, 'directories');
   if Dirs <> nil then
   begin

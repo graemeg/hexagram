@@ -42,6 +42,10 @@ type
     ProjectDir: string;
     SourceRoot: string;
     TestRoot: string;
+    { Applications: the program file (relative to SourceRoot) and the
+      absolute path of the built executable; '' for libraries. }
+    MainSource: string;
+    Executable: string;
     UnitPaths: TList<string>;
     Defines: TList<string>;
     Dependencies: TList<TDependency>;

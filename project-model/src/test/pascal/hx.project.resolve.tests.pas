@@ -35,6 +35,8 @@ type
     procedure TestFindModule;
     procedure TestMalformedJsonRaises;
     procedure TestOutputAroundJsonIsIgnored;
+    procedure TestApplicationExecutable;
+    procedure TestExecutableWithoutOutputPath;
   end;
 
 implementation
@@ -210,6 +212,26 @@ begin
   { stdout and stderr arrive merged (docs/upstream-gaps.adoc). }
   P := ParseResolveOutput('[WARN] something' + #10 + SingleJson + #10, '/work/probe/project.xml');
   AssertEquals('probe', P.Name);
+end;
+
+procedure TResolveTests.TestApplicationExecutable;
+var
+  M: TModule;
+begin
+  M := Single().Modules[0];
+  AssertEquals('Probe.pas', M.MainSource);
+  AssertEquals('/work/probe/target/probe', M.Executable);
+end;
+
+procedure TResolveTests.TestExecutableWithoutOutputPath;
+var
+  P: TProject;
+begin
+  P := Aggregator();
+  { Older PasBuild reports only executableName: the default output
+    directory is assumed. }
+  AssertEquals('/work/ui/examples/ide/target/mini-ide', P.FindModule('example-ide').Executable);
+  AssertEquals('a library has none', '', P.FindModule('cui-core').Executable);
 end;
 
 initialization
