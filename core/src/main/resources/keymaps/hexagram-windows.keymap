@@ -1,0 +1,12 @@
+# Keymap: Hexagram (Windows/Linux), the default.
+# IntelliJ IDEA's keymap with bindings for Pascal-specific actions
+# (docs/plan.adoc, "Keymaps").  An empty right-hand side unbinds.
+name: Hexagram (Windows/Linux)
+parent: intellij-windows
+pascal.declarationImplementation = Ctrl+Shift+Up | Ctrl+Shift+Down
+code.moveStatementUp =
+code.moveStatementDown =
+pascal.classCompletion = Ctrl+Shift+C
+editor.copyPath = Ctrl+Alt+Shift+C
+project.copyAbsolutePath = Ctrl+Alt+Shift+C
+editor.copyReference =

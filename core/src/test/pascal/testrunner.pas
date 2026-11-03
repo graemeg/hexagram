@@ -13,7 +13,8 @@ program TestRunner;
 uses
   blaise.testing,
   blaise.testing.runner.text,
-  hx.core.paths.tests;
+  hx.core.paths.tests,
+  hx.core.keymap.tests;
 
 begin
   Halt(RunAll());

@@ -1,0 +1,12 @@
+# Keymap: Hexagram (macOS), the default on macOS.
+# IntelliJ IDEA's macOS keymap with bindings for Pascal-specific actions
+# (docs/plan.adoc, "Keymaps").  An empty right-hand side unbinds.
+name: Hexagram (macOS)
+parent: intellij-macos
+pascal.declarationImplementation = Meta+Shift+Up | Meta+Shift+Down
+code.moveStatementUp =
+code.moveStatementDown =
+pascal.classCompletion = Meta+Shift+C
+editor.copyPath = Meta+Alt+Shift+C
+project.copyAbsolutePath = Meta+Alt+Shift+C
+editor.copyReference =
