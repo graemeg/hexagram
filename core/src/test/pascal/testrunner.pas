@@ -14,7 +14,10 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   hx.core.paths.tests,
-  hx.core.keymap.tests;
+  hx.core.keymap.tests,
+  hx.core.fuzzy.tests,
+  hx.core.history.tests,
+  hx.core.search.tests;
 
 begin
   Halt(RunAll());

@@ -14,7 +14,8 @@ uses
   blaise.testing.runner.text,
   hx.project.resolve.tests,
   hx.project.pasbuild.tests,
-  hx.project.json.tests;
+  hx.project.json.tests,
+  hx.project.files.tests;
 
 begin
   Halt(RunAll());

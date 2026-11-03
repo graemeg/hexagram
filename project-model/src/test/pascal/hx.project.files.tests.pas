@@ -1,0 +1,149 @@
+{
+  Hexagram — the Blaise IDE
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+unit hx.project.files.tests;
+
+interface
+
+uses
+  SysUtils, Generics.Collections, blaise.testing, hx.core.memfs, hx.project.model,
+  hx.project.files, hx.project.session;
+
+type
+  TProjectFilesTests = class(TTestCase)
+  private
+    function Fs(): TMemoryFileSystem;
+    function Project(): TProject;
+  published
+    procedure TestModuleFilesAndLibraries;
+    procedure TestBuildOutputAndHiddenDirectoriesAreSkipped;
+    procedure TestLibraryFilesAreReadOnly;
+    procedure TestOwnerOfAPath;
+    procedure TestSessionRoundTrip;
+    procedure TestMissingSessionIsEmpty;
+  end;
+
+implementation
+
+function TProjectFilesTests.Fs(): TMemoryFileSystem;
+begin
+  Result := TMemoryFileSystem.Create();
+  Result.AddFile('/w/app/project.xml', '<project/>');
+  Result.AddFile('/w/app/src/main/pascal/App.pas', 'program App;');
+  Result.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;');
+  Result.AddFile('/w/app/src/test/pascal/testrunner.pas', 'program T;');
+  Result.AddFile('/w/app/target/units/App.o', 'binary');
+  Result.AddFile('/w/app/.ide/session.json', '{}');
+  Result.AddFile('/w/app/.git/HEAD', 'ref');
+  Result.AddFile('/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas', 'unit x;');
+end;
+
+function TProjectFilesTests.Project(): TProject;
+var
+  M: TModule;
+  L: TLibrary;
+begin
+  Result := TProject.Create();
+  Result.Name := 'app';
+  Result.ProjectDir := '/w/app';
+  M := TModule.Create();
+  M.Name := 'app';
+  M.ProjectDir := '/w/app';
+  M.SourceRoot := '/w/app/src/main/pascal';
+  M.TestRoot := '/w/app/src/test/pascal';
+  Result.Modules.Add(M);
+  L := TLibrary.Create();
+  L.Name := 'cui-core';
+  L.Version := '0.1';
+  L.SourceDir := '/repo/cui-core/0.1/blaise/src';
+  Result.Libraries.Add(L);
+end;
+
+procedure TProjectFilesTests.TestModuleFilesAndLibraries;
+var
+  F: TList<TProjectFile>;
+begin
+  F := CollectProjectFiles(Project(), Fs());
+  AssertEquals(5, F.Count);
+  AssertEquals('/w/app/project.xml', F[0].Path);
+  AssertEquals('project.xml', F[0].RelativePath);
+  AssertEquals('app', F[0].Owner);
+  AssertEquals('/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas', F[4].Path);
+  AssertEquals('cui-core', F[4].Owner);
+  AssertEquals('cui.core.geometry.pas', F[4].RelativePath);
+end;
+
+procedure TProjectFilesTests.TestBuildOutputAndHiddenDirectoriesAreSkipped;
+var
+  F: TList<TProjectFile>;
+  I: Int;
+begin
+  F := CollectProjectFiles(Project(), Fs());
+  for I := 0 to F.Count - 1 do
+  begin
+    AssertTrue(F[I].Path, Pos('/target/', F[I].Path) < 0);
+    AssertTrue(F[I].Path, Pos('/.ide/', F[I].Path) < 0);
+    AssertTrue(F[I].Path, Pos('/.git/', F[I].Path) < 0);
+  end;
+end;
+
+procedure TProjectFilesTests.TestLibraryFilesAreReadOnly;
+var
+  F: TList<TProjectFile>;
+begin
+  F := CollectProjectFiles(Project(), Fs());
+  AssertFalse(F[1].ReadOnly);
+  AssertTrue(F[4].ReadOnly);
+end;
+
+procedure TProjectFilesTests.TestOwnerOfAPath;
+var
+  P: TProject;
+begin
+  P := Project();
+  AssertEquals('app', OwnerOf(P, '/w/app/src/main/pascal/App.pas'));
+  AssertEquals('cui-core', OwnerOf(P, '/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas'));
+  AssertEquals('', OwnerOf(P, '/elsewhere/x.pas'));
+  AssertTrue(IsLibraryPath(P, '/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas'));
+  AssertFalse(IsLibraryPath(P, '/w/app/src/main/pascal/App.pas'));
+end;
+
+procedure TProjectFilesTests.TestSessionRoundTrip;
+var
+  F: TMemoryFileSystem;
+  S, R: TSession;
+begin
+  F := Fs();
+  S := TSession.Create();
+  S.Keymap := 'hexagram-macos';
+  S.Active := 1;
+  S.AddFile('/w/app/src/main/pascal/App.pas', 3, 4);
+  S.AddFile('/w/app/src/main/pascal/app.util.pas', 10, 0);
+  SaveSession(F, '/w/app', S);
+  AssertTrue(F.Exists('/w/app/.ide/session.json'));
+  R := LoadSession(F, '/w/app');
+  AssertEquals('hexagram-macos', R.Keymap);
+  AssertEquals(1, R.Active);
+  AssertEquals(2, R.Files.Count);
+  AssertEquals('/w/app/src/main/pascal/app.util.pas', R.Files[1].Path);
+  AssertEquals(10, R.Files[1].Line);
+  AssertEquals(4, R.Files[0].Col);
+end;
+
+procedure TProjectFilesTests.TestMissingSessionIsEmpty;
+var
+  R: TSession;
+begin
+  R := LoadSession(TMemoryFileSystem.Create(), '/nowhere');
+  AssertEquals(0, R.Files.Count);
+  AssertEquals(-1, R.Active);
+end;
+
+initialization
+  RegisterTest(TProjectFilesTests);
+
+end.
