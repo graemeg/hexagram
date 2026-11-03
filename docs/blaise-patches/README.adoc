@@ -1,0 +1,15 @@
+= Blaise Compiler Issues
+:author: Graeme Geldenhuys
+:date: 2026-11-03
+
+[abstract]
+Compiler defects found while building Hexagram, as in blaise-canvas-ui's
+`docs/blaise-patches/`.  Each entry has a minimal reproducer, the Blaise
+commit it was found with, the upstream fix, and the minimum compiler that
+contains it.  Defects are fixed in Blaise, not worked around here.
+
+Minimum compiler: Blaise `master` at `8d7e6454` (inherited from
+blaise-canvas-ui).
+
+None found yet.  Library gaps (stdlib, RTL) are listed in
+link:../upstream-gaps.adoc[upstream-gaps.adoc].

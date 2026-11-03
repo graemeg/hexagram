@@ -1,0 +1,109 @@
+= Upstream Defects and Gaps
+:author: Graeme Geldenhuys
+:date: 2026-11-03
+:toc: left
+:sectnums:
+
+[abstract]
+Defects and missing features found in Blaise, PasBuild, blaise-canvas-ui
+and PDR while building Hexagram.  Policy (link:plan.adoc[plan.adoc],
+"Upstream work"): fix them in their own repository with a test there,
+rather than working around them here.  Each entry names where Hexagram is
+affected, the phase that needs the fix, and its state.
+
+== Blaise (compiler, RTL, stdlib)
+
+[cols="1,4,2,1", options="header"]
+|===
+| Id | Gap | Hexagram impact | State
+
+| B1
+| `Process.TProcess` merges stdout and stderr, has no working directory,
+  environment or stdin, and a failed `execvp` is indistinguishable from a
+  program that exits with 127 (the child calls `_exit(127)` silently).
+| `hx.adapters.process` treats "exit 127 with no output" as a start
+  failure.  Phase 2 needs stdin and separate pipes for the DAP client, and
+  a working directory for builds.
+| Open; fix before Phase 2.
+| B2
+| No file or directory watching (kqueue `EVFILT_VNODE`, inotify).
+| External change detection and re-indexing.  Phase 1.
+| Open
+| B3
+| Check-only mode, JSON diagnostics, machine-readable `blaise.testing`
+  results, `--emit-xref`, front end as a library module (plan, "Upstream
+  work").
+| Phases 2–3.
+| Planned
+|===
+
+== PasBuild
+
+[cols="1,4,2,1", options="header"]
+|===
+| Id | Gap | Hexagram impact | State
+
+| P1
+| `resolve` reports artefact dependencies by name and version only (no
+  `sourceDir`, `unitDir`), and transitive artefacts only as unit paths.
+| `hx.project.resolve` derives libraries from unit paths; explicit paths
+  win once PasBuild provides them.
+| Open
+| P2
+| `resolve` (and presumably `compile`) for a compiler with no installed
+  artefact silently omits the artefact instead of reporting it missing.
+  Seen when resolving a Blaise project without `--compiler` (PasBuild
+  defaults to FPC).
+| Hexagram always passes `--compiler`.  A warning would have saved an
+  hour of diagnosis.
+| Open
+| P3
+| A library module with no source units fails with "Failed to generate
+  bootstrap program", which does not say why.
+| Minor.
+| Open
+| P4
+| Structured build events (`--output=json`).
+| Phase 2 build tool windows.
+| Planned
+|===
+
+== blaise-canvas-ui
+
+[cols="1,4,2,1", options="header"]
+|===
+| Id | Gap | Hexagram impact | State
+
+| C1
+| The Cocoa backend does not handle `flagsChanged:`, so modifier keys
+  produce no key events on macOS.
+| Double Shift (Search Everywhere).  Phase 1.
+| Open
+| C2
+| `TTabControl` cannot change a tab's title after `AddTab`.
+| Editor tabs (modified marker, renames).  Phase 1.
+| Open
+| C3
+| `cui.platform.native` ignores `CUI_BACKEND=headless` on macOS.
+| `Hexagram.pas` checks the variable itself.  Phase 1.
+| Open
+| C4
+| No HVIF support (port from fpGUI into `cui-graphics`).
+| All icons.  Phase 0–1 track.
+| Planned
+|===
+
+The full list of toolkit work for the IDE is in the plan, "canvas-ui".
+
+== PDR (opdebugger)
+
+[cols="1,4,2,1", options="header"]
+|===
+| Id | Gap | Hexagram impact | State
+
+| D1
+| No machine interface: the CLI's prompts (stdout) and messages (stderr)
+  are for people.
+| `pdr-dap` adapter.  Phase 0–2 track.
+| Planned
+|===

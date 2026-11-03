@@ -1,0 +1,256 @@
+{
+  "project": {
+    "name": "blaise-canvas-ui",
+    "version": "0.1.0-SNAPSHOT",
+    "projectType": "pom",
+    "projectDir": "/work/ui"
+  },
+  "activeProfiles": [
+    "debug"
+  ],
+  "availableProfiles": [
+    "debug",
+    "release"
+  ],
+  "buildOrder": [
+    "cui-core",
+    "cui-toolkit",
+    "cui-widgets",
+    "example-ide"
+  ],
+  "modules": [
+    {
+      "name": "cui-core",
+      "projectType": "library",
+      "projectDir": "/work/ui/core",
+      "executableName": "cui-core",
+      "compiler": {
+        "executable": "blaise",
+        "compilerName": "Blaise",
+        "commandLine": "(elided)"
+      },
+      "defines": [],
+      "unitPaths": [
+        "src/main/pascal",
+        "target/units"
+      ],
+      "includePaths": [
+        "target"
+      ],
+      "dependencies": [],
+      "test": {
+        "testSource": "testrunner.pas"
+      },
+      "directories": {
+        "source": "src/main/pascal",
+        "testSource": "src/test/pascal",
+        "resources": "src/main/resources",
+        "testResources": "src/test/resources"
+      },
+      "output": {
+        "directory": "target",
+        "unitDirectory": "target/units"
+      }
+    },
+    {
+      "name": "cui-toolkit",
+      "projectType": "library",
+      "projectDir": "/work/ui/toolkit",
+      "executableName": "cui-toolkit",
+      "compiler": {
+        "executable": "blaise",
+        "compilerName": "Blaise",
+        "commandLine": "(elided)"
+      },
+      "defines": [],
+      "unitPaths": [
+        "src/main/pascal",
+        "/work/ui/core/target/units",
+        "/work/ui/graphics/target/units",
+        "/work/ui/graphics-gpu/target/units",
+        "/work/ui/text/target/units",
+        "/work/ui/platform/target/units",
+        "target/units"
+      ],
+      "includePaths": [
+        "target"
+      ],
+      "dependencies": [
+        {
+          "name": "cui-core",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/core",
+          "sourceDir": "/work/ui/core/src/main/pascal",
+          "unitDir": "/work/ui/core/target/units"
+        },
+        {
+          "name": "cui-graphics",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/graphics",
+          "sourceDir": "/work/ui/graphics/src/main/pascal",
+          "unitDir": "/work/ui/graphics/target/units"
+        },
+        {
+          "name": "cui-graphics-gpu",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/graphics-gpu",
+          "sourceDir": "/work/ui/graphics-gpu/src/main/pascal",
+          "unitDir": "/work/ui/graphics-gpu/target/units"
+        },
+        {
+          "name": "cui-text",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/text",
+          "sourceDir": "/work/ui/text/src/main/pascal",
+          "unitDir": "/work/ui/text/target/units"
+        },
+        {
+          "name": "cui-platform",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/platform",
+          "sourceDir": "/work/ui/platform/src/main/pascal",
+          "unitDir": "/work/ui/platform/target/units"
+        }
+      ],
+      "test": {
+        "testSource": "testrunner.pas"
+      },
+      "directories": {
+        "source": "src/main/pascal",
+        "testSource": "src/test/pascal",
+        "resources": "src/main/resources",
+        "testResources": "src/test/resources"
+      },
+      "output": {
+        "directory": "target",
+        "unitDirectory": "target/units"
+      }
+    },
+    {
+      "name": "cui-widgets",
+      "projectType": "library",
+      "projectDir": "/work/ui/widgets",
+      "executableName": "cui-widgets",
+      "compiler": {
+        "executable": "blaise",
+        "compilerName": "Blaise",
+        "commandLine": "(elided)"
+      },
+      "defines": [],
+      "unitPaths": [
+        "src/main/pascal",
+        "/work/ui/toolkit/target/units",
+        "/work/ui/core/target/units",
+        "/work/ui/graphics/target/units",
+        "/work/ui/graphics-gpu/target/units",
+        "/work/ui/text/target/units",
+        "/work/ui/platform/target/units",
+        "target/units"
+      ],
+      "includePaths": [
+        "target"
+      ],
+      "dependencies": [
+        {
+          "name": "cui-toolkit",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/toolkit",
+          "sourceDir": "/work/ui/toolkit/src/main/pascal",
+          "unitDir": "/work/ui/toolkit/target/units"
+        }
+      ],
+      "test": {
+        "testSource": "testrunner.pas"
+      },
+      "directories": {
+        "source": "src/main/pascal",
+        "testSource": "src/test/pascal",
+        "resources": "src/main/resources",
+        "testResources": "src/test/resources"
+      },
+      "output": {
+        "directory": "target",
+        "unitDirectory": "target/units"
+      }
+    },
+    {
+      "name": "example-ide",
+      "projectType": "application",
+      "projectDir": "/work/ui/examples/ide",
+      "mainSource": "MiniIde.pas",
+      "executableName": "mini-ide",
+      "compiler": {
+        "executable": "blaise",
+        "compilerName": "Blaise",
+        "commandLine": "(elided)"
+      },
+      "defines": [],
+      "unitPaths": [
+        "src/main/pascal",
+        "/work/ui/widgets/target/units",
+        "/work/ui/toolkit/target/units",
+        "/work/ui/core/target/units",
+        "/work/ui/graphics/target/units",
+        "/work/ui/graphics-gpu/target/units",
+        "/work/ui/text/target/units",
+        "/work/ui/platform/target/units",
+        "/work/ui/platform-default/target/units",
+        "/work/ui/platform-cocoa/target/units",
+        "/work/ui/platform-wayland/target/units",
+        "/work/ui/platform-x11/target/units",
+        "/work/ui/toolkit-cocoa/target/units",
+        "/work/ui/graphics-metal/target/units",
+        "target/units"
+      ],
+      "includePaths": [
+        "target"
+      ],
+      "dependencies": [
+        {
+          "name": "cui-widgets",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/widgets",
+          "sourceDir": "/work/ui/widgets/src/main/pascal",
+          "unitDir": "/work/ui/widgets/target/units"
+        },
+        {
+          "name": "cui-platform-default",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/platform-default",
+          "sourceDir": "/work/ui/platform-default/src/main/pascal",
+          "unitDir": "/work/ui/platform-default/target/units"
+        },
+        {
+          "name": "cui-toolkit-cocoa",
+          "version": "0.1.0-SNAPSHOT",
+          "type": "local",
+          "projectDir": "/work/ui/toolkit-cocoa",
+          "sourceDir": "/work/ui/toolkit-cocoa/src/main/pascal",
+          "unitDir": "/work/ui/toolkit-cocoa/target/units"
+        }
+      ],
+      "test": {
+        "testSource": "TestRunner.pas"
+      },
+      "directories": {
+        "source": "src/main/pascal",
+        "testSource": "src/test/pascal",
+        "resources": "src/main/resources",
+        "testResources": "src/test/resources"
+      },
+      "output": {
+        "directory": "target",
+        "unitDirectory": "target/units",
+        "executable": "target/mini-ide"
+      }
+    }
+  ]
+}

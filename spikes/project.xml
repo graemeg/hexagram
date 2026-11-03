@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>hexagram-spikes</name>
+
+  <!-- Phase 0 feasibility checks (docs/spikes.adoc), kept as tests so that a
+       compiler or toolkit regression shows up here first. -->
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <dependencies>
+    <dependency><name>cui-platform</name><version>0.1.0-SNAPSHOT</version></dependency>
+  </dependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

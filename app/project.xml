@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>hexagram-app</name>
+
+  <build>
+    <mainSource>Hexagram.pas</mainSource>
+    <executableName>hexagram</executableName>
+  </build>
+
+  <moduleDependencies>
+    <module>../project-model</module>
+    <module>../adapters</module>
+  </moduleDependencies>
+
+  <!-- blaise-canvas-ui, installed with `pasbuild install` from its
+       repository (README.adoc, "Building"). -->
+  <dependencies>
+    <dependency><name>cui-widgets</name><version>0.1.0-SNAPSHOT</version></dependency>
+    <dependency><name>cui-platform-default</name><version>0.1.0-SNAPSHOT</version></dependency>
+    <dependency><name>cui-toolkit-cocoa</name><version>0.1.0-SNAPSHOT</version></dependency>
+  </dependencies>
+</project>

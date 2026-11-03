@@ -1,0 +1,112 @@
+= Phase 0 Spikes
+:author: Graeme Geldenhuys
+:date: 2026-11-03
+:toc: left
+:sectnums:
+
+[abstract]
+Feasibility checks from Phase 0 of the plan (link:plan.adoc[plan.adoc],
+"Phase 0: foundations").  Each records what was checked, how, the result,
+and what follows.  Spikes that can run unattended are tests in the
+`hexagram-spikes` module, so a compiler or toolkit regression shows there
+first.
+
+Host for all results below: macOS (Darwin 27), Apple Silicon (arm64),
+Blaise 0.16.0-SNAPSHOT at `6ffe453f`, PasBuild 1.11.0-SNAPSHOT.
+
+== Consuming canvas-ui as installed artefacts
+
+Check:: `pasbuild install` in blaise-canvas-ui (`master` at `ae545f0`), then
+build `hexagram-app` with `<dependencies>` on `cui-widgets`,
+`cui-platform-default` and `cui-toolkit-cocoa`.
+
+Result:: *Works.*  The installation took 54 s for 27 modules; the
+application builds against the installed units and renders its window
+headless (`CUI_BACKEND=headless hexagram <project>` writes
+`hexagram.png`).  Installed artefacts include `src/`, so dependency sources
+are available for browsing and indexing.
+
+Finding:: Installed artefacts are stored per compiler and target
+(`blaise-aarch64-darwin-0.16.0-SNAPSHOT`).  `pasbuild resolve` run without a
+compiler resolves for FPC, finds none of them, and silently leaves them
+out of the unit paths.  Hexagram therefore always passes `--compiler`
+(`TPasBuildTool`, test `TestPassesTheBlaiseCompiler`).  The silent omission
+is recorded as PasBuild gap P2 in link:upstream-gaps.adoc[upstream-gaps.adoc].
+
+== Project model from `pasbuild resolve`
+
+Check:: `hexagram-cli project <project.xml | directory>` on blaise-canvas-ui
+(aggregator, 27 modules) and on Hexagram itself (aggregator with artefact
+dependencies).
+
+Result:: *Works.*  All modules with source and test roots; for Hexagram, 13
+external libraries (3 direct, 10 transitive) with their source and unit
+directories.  PasBuild 1.11 reports artefact dependencies by name and
+version only, so library paths are derived from unit paths of the form
+`<repo>/repository/<name>/<version>/<target>/units` (PasBuild gap P1).
+
+== Threads and reference counting
+
+Check:: `hx.spikes.threads.tests`: eight `TThread` workers; each copies and
+drops references to one shared object, string and dynamic array 200,000
+times; `InvokeLater` posted 8,000 times from worker threads to the
+headless platform.
+
+Result:: *Passes*, 20 repeated runs without failure, at ≈ 350% CPU (the
+threads run in parallel).  The object is freed exactly once and only after
+the last reference; the string and array survive and can be grown;
+`InvokeLater` runs nothing off the UI thread and runs every posted
+procedure on `ProcessPending`.  The Blaise runtime uses atomic
+instructions for reference counts on arm64 (`ldaddal`) and x86_64
+(`lock xadd`).
+
+Follows:: The worker-pool design in the plan ("Threading") stands.  Repeat
+on Linux x86_64 and FreeBSD x86_64 when CI exists.
+
+== File watching
+
+Check:: Search of the Blaise RTL and stdlib for kqueue `EVFILT_VNODE` and
+inotify.
+
+Result:: *Not available.*  `async.reactor.kqueue` and `.epoll` watch
+sockets and pipes only.
+
+Follows:: A stdlib unit for directory watching (kqueue on macOS and
+FreeBSD, inotify on Linux) is needed in Phase 1 for external file changes.
+Blaise gap B2.
+
+== Modifier key events (double Shift)
+
+Check:: Reading the backends: does a lone Shift press produce key events
+with `kcShift`?
+
+Result:: *X11 and Wayland: yes* (keysyms `0xFFE1`/`0xFFE2` map to
+`kcShift`).  *Cocoa: no*; the backend does not handle `flagsChanged:`, so
+modifier presses and releases never reach the toolkit on macOS.
+
+Follows:: canvas-ui gap C1, fixed in canvas-ui in Phase 1 before Search
+Everywhere is bound to double Shift.  The shortcut dispatcher also needs
+double-tap and chord support (planned).
+
+== Debugging a Blaise program with PDR
+
+Check:: A 25-line Blaise program with a record, a function and a string,
+built with `blaise --debug --debug-opdf`, debugged with `pdr` (built from
+`/nas/data/devel/opdebugger`, `c9a5f0e`) by feeding commands on stdin.
+
+Result:: *Works on macOS arm64.*  PDR loads the OPDF data (6 types, 2
+variables, 2 scopes, 6 line mappings); a breakpoint inside the function
+resolves on run; `locals` shows `P = TPoint { X: 6, Y: 7 }`, `Result` and
+`R`; `next` steps and `R = 42` follows; `callstack` lists `Area`, `main`;
+`finish` steps out; `print S` shows `'hexagram'`; the program runs to
+completion.  `pdr` needs no entitlement: Blaise signs `--debug-opdf`
+programs with `get-task-allow`, which `task_for_pid` requires.
+
+Finding:: The CLI already offers step out (`finish`), frame selection
+(`up`, `down`, `frame`), `set`, watchpoints and exception catching
+(`catch`), so `pdr-dap` is mostly an adapter over existing engine features.
+Its stdout prompts and stderr messages interleave mid-line when both go
+to one stream, which confirms that parsing the CLI is not a usable
+integration (plan, "Debugging").
+
+Follows:: `pdr-dap` in the opdebugger repository (Phase 0–2 track).

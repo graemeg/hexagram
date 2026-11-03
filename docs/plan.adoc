@@ -1,0 +1,1245 @@
+= Hexagram, the Blaise IDE: Analysis and Implementation Plan
+:author: Graeme Geldenhuys
+:date: 2026-11-03
+:revnumber: 3
+:toc: left
+:toclevels: 3
+:sectnums:
+
+[abstract]
+A plan for a new IntelliJ-style IDE for Blaise and PasBuild, built on
+blaise-canvas-ui.  It assesses Maximus (the fpGUI IDE), the canvas-ui widget
+set, the Blaise front end, the PDR debugger and OpenIDEA, lists the
+IntelliJ IDEA features worth reproducing, and proposes an architecture, a
+repository layout, upstream work, and a phased roadmap with verifiable
+exit criteria.  Revision 2 records the owner's review of 2026-11-03
+(<<decisions>>): debugging is a first-class, early feature; icons are HVIF;
+fixes go directly into Blaise, PasBuild and canvas-ui.  Revision 3 records
+the second review the same day: the IDE is named *Hexagram*; the default
+keymap stays close to IntelliJ IDEA; HVIF support goes into `cui-graphics`;
+`pdr-dap` goes into the opdebugger repository.
+
+NOTE: "`<ide>`" in paths below is `hexagram` (for example
+`~/.config/hexagram/`).  Progress against the roadmap is tracked in
+link:progress.adoc[progress.adoc]; Phase 0 findings in
+link:spikes.adoc[spikes.adoc]; upstream defects and gaps in
+link:upstream-gaps.adoc[upstream-gaps.adoc].
+
+== Goals and non-goals
+
+=== Goals
+
+[horizontal]
+G1:: A keyboard-first IDE for Blaise with an IntelliJ IDEA (New UI) layout,
+navigation and search, on macOS, Linux and FreeBSD, and on Windows once
+Blaise targets it.
+G2:: *Project = `project.xml`.*  Opening a PasBuild project is the only
+project set-up.  There are no Project Options or Compiler Settings dialogs;
+source roots, unit paths, defines, profiles, modules and dependencies come
+from PasBuild.
+G3:: Dependencies (sibling modules and installed artefacts in
+`~/.pasbuild/repository`) are browsable and navigable as read-only source,
+as IntelliJ does for Maven libraries.
+G4:: Navigation that is *correct*, not lexical: go to declaration, find
+usages, implementations and hierarchies resolve through scopes, `uses`
+clauses, inheritance and member access, across modules and dependencies.
+G5:: A background code graph (symbols, references, call and inheritance
+edges) built when a project opens and updated incrementally while the
+user types.
+G6:: *Source-level debugging of Blaise programs from the first usable
+release*, using the OPDF debug information Blaise emits and the PDR
+debugger engine: breakpoints, stepping, call stack, variables, watches,
+evaluation, exceptions.
+G7:: Switchable keymaps.  The default ("Hexagram") stays close to IntelliJ
+IDEA, adding bindings only for Pascal-specific actions; Lazarus, Delphi
+and VS Code keymaps follow for developers with those habits.
+G8:: A hexagonal (ports and adapters) code base: the domain is testable
+without a window, a file system, a process or a debuggee.
+G9:: Git integration (status, gutter markers, diff, commit, history,
+blame), designed in from the start and delivered in a later phase.
+G10:: Optional AI assistance, off by default, with a local-only mode.
+G11:: Act as a sustained test of Blaise, PasBuild and canvas-ui.  Defects
+and gaps found are fixed in those repositories, not worked around.
+
+=== Non-goals
+
+* Support for FPC or Delphi projects.  The IDE understands Blaise only;
+  FPC-only constructs are reported as Blaise reports them.  The name and
+  the documentation make this plain (<<naming>>).
+* A visual form designer.
+* A plug-in API in the first release (module boundaries allow one later).
+* Remote development, notebooks, database or HTTP clients.
+
+== Current state
+
+=== Maximus (fpGUI IDE)
+
+Location: `/nas/data/devel/fpgui/ide/` (≈ 38,800 lines, FPC, BSD-3-Clause).
+
+Strengths worth keeping::
+
+* PasBuild integration through `pasbuild resolve` JSON
+  (`ide.project.pasbuild.pas`): single-module and aggregator projects,
+  profiles, per-module builds, `dependency-tree`.  Calling the PasBuild
+  CLI worked well and is kept (<<decision-pasbuild>>).
+* Session storage in `<project>/.ide/session.json` and global settings in
+  `~/.config/<ide>/`.
+* Pure-logic units with their own tests: fuzzy file finder with five-tier
+  scoring (`ide.filefinder`), cursor history (`ide.cursorhistory`),
+  bracket and `begin`/`end` matching (`ide.bracketmatch`), editor themes as
+  data (`ide.editor.theme`, four themes), and the debugger front end:
+  breakpoints, call stack, variables and watches parsing, the debug
+  session state machine (Idle → Building → Starting → Running → Paused →
+  Terminated), exception notification.
+* The Pascal tokeniser, which already exists in Blaise as
+  `uPasTokeniser.pas`.
+* The bookmark design and the IntelliJ-derived panel layout in
+  `ide_mvp_plan.adoc`.
+
+Weaknesses that motivate a new design::
+
+* *Navigation is lexical.*  `ide.declaration.pas` scans tokens for a
+  matching name, following `uses` clauses.  It has no scope model and no
+  type of an expression, so `A.B.C` member chains, overloads, inherited
+  members, `Self`, and identically named symbols in different scopes
+  cannot be resolved reliably.  It has no index of dependency units, which
+  is the source of "occasionally gets stuck with nowhere to go".
+  `fcl-passrc` was rejected because it fails on incomplete code; the
+  replacement went too far the other way (tokens only).
+* *The UI is not hexagonal.*  `ide.form.main.pas` is 5,294 lines with 171
+  methods and owns project, build, debug, navigation and session logic.
+  The pure-logic units are well separated and tested, but composition
+  happens inside the form.  PDR is the hexagonal component; Maximus is one
+  of its driving adapters.
+* *The debugger runs inside the IDE process.*  PDR's blocking calls
+  (`waitpid`) needed a dedicated worker thread that owns ptrace, and a
+  debuggee or engine fault can take the IDE down with it.
+* fpGUI on macOS, and AggPas software rendering cost.
+
+Assessment::
+Maximus is a good source of *ideas, algorithms and tests*, not of
+structure.  See <<decision-reuse>>.
+
+=== PDR and OPDF
+
+Location: `/nas/data/devel/opdebugger/` (≈ 26,400 lines, FPC,
+BSD-3-Clause, same author).  Modules: `opdf-lib` (format reader/writer,
+demangling, ELF), `pdr-core` (engine, type system, expression parser and
+evaluator, ports `IProcessController`, `IDebugInfoReader`, `IArchAdapter`,
+`ICommandHandler`), `pdr-adapters` (Linux and FreeBSD ptrace, macOS Mach,
+Windows debug API, ELF/PE/Mach-O readers, x86_64, i386 and arm64
+architecture adapters, OPDF reader adapter), `pdr-cli` (the command-line
+driving adapter).
+
+* Blaise emits OPDF with `--debug-opdf` (the Blaise repository's `debug`
+  profile turns it on), into ELF sections and into a Mach-O `__OPDF`
+  segment (`uDebugOPDF.pas`).  The engine therefore already covers every
+  host the IDE targets.
+* The engine is synchronous: `Continue`, `StepLine` and `StepInto` block
+  until the debuggee stops.
+
+=== blaise-canvas-ui
+
+Relevant state (from `docs/handoff.adoc`, 2026-10-31): M0–M8 and M10 done,
+Cocoa verified, Metal renderer implemented, Wayland and X11 core paths
+done, Win32 blocked on Blaise.  Widgets available: menus and menu bar,
+toolbar, tab control, splitter, list/tree/table views with models, combo
+box, dialogs, tooltips, popup layer, status bar, `TMemo`, `TCodeEditor`.
+`examples/ide` (Mini IDE, 637 lines) is a proof of concept.
+
+Gaps found for an IDE (detailed in <<canvas-ui-work>>):
+
+* `TCodeEditor` is a single widget holding `TList<string>` lines, whole-text
+  undo snapshots, a per-line state-machine `IHighlighter`, no gutter
+  markers, no inline decorations, no folding, one caret.
+* `TTabControl` cannot change a tab's title after `AddTab` (no `SetTitle`),
+  and has no close buttons, icons, modified marker, overflow or reordering.
+* *No HVIF support.*  fpGUI's implementation (`fpg_hvif`,
+  `fpg_hvif_model`, `fpg_hvif_writer`, `fpg_iconstore`, `fpg_stdicons`,
+  with tests, and `docs/hvif/hvif_integration_design.adoc`) has not been
+  ported.
+* No tool-window docking, notification balloons, terminal, diff view, rich
+  document view (for AsciiDoc preview); `TImageView` missing; macOS global
+  menu bar pending.
+
+=== Blaise front end
+
+`graemeg/blaise` `compiler/src/main/pascal`: `uLexer` (1,239 lines),
+`uParser` (7,021), `uAST` (3,494), `uSemantic` (24,947), `uSymbolTable`
+(3,140), `.bif` interface files (`uUnitInterface*`).
+
+* The parser is fail-fast: it raises `EParseError` on the first error.
+  The semantic pass raises `ESemanticError` likewise.  The AST keeps start
+  positions (`Line`, `Col`) but no end positions, comments or whitespace.
+* `tools/blaise-guard` links the live front end through a relative unit
+  path and wraps it in an anti-corruption layer (`guard.frontend.pas`).
+  That works only inside the Blaise repository; the compiler is not
+  published as a PasBuild library.
+* No check-only mode and no machine-readable diagnostics.
+* `.bif` files, a text serialisation of a unit's interface, are the model
+  for the IDE's persisted index format.
+
+=== PasBuild
+
+PasBuild 1.11.0-SNAPSHOT provides `resolve` (JSON), `dependency-tree`,
+`install`, profiles and `-m`.  Installed artefacts in
+`~/.pasbuild/repository/<name>/<version>/<compiler-target>/` contain
+`units/`, `src/` and `metadata.xml`, so *dependency sources are already on
+disk*, which is what G3 needs.  `resolve` lists direct dependencies with
+`sourceDir` and `unitDir`; transitive dependencies appear only as unit
+paths.
+
+=== OpenIDEA
+
+`~/devel/openidea`: "the IntelliJ IDEA way of working" as a native app;
+Rust back end (Tauri), TypeScript and React front end; Apache-2.0.
+
+Useful to this project::
+
+* *Decomposition*: crates for VFS, text (versioned documents), syntax
+  (tolerant trees for "dumb mode"), index (background; queries answer from
+  partial results), search, VCS (reads in-process, writes through the
+  `git` CLI), workspace, agent (Agent Client Protocol), DAP.
+* *Keymaps as data*: `src/platform/keymaps/` holds IntelliJ, Eclipse and
+  VS Code keymaps for Windows/Linux and macOS (≈ 2,000 lines), as maps
+  from action ids (`navigate.gotoClass`) to key strokes, with parity
+  tests against IntelliJ.
+* *Icons*: 740 SVG icons, most from JetBrains' IntelliJ Platform "New UI"
+  (expui) set (Apache-2.0, attributed in `THIRD_PARTY_LICENSES.md`), plus
+  OpenIDEA's own.
+* *Behaviour references*: Git status, blame, changelists, diff and patch
+  handling; Find in Files over unsaved buffers; agent conversations in Git
+  worktrees.
+
+What does not transfer: the UI is web technology (CodeMirror, React), so
+its widgets cannot be ported; the editor and rendering come from
+canvas-ui.  See <<decision-openidea>>.
+
+== IntelliJ IDEA features
+
+The features below are the ones IntelliJ users most often cite as the
+reason they stay with it.  The shortcut column is the *IntelliJ* binding,
+for reference; the default keymap is defined in <<keymaps>>.  Priority:
+*P1* first usable release, *P2* second, *P3* later.
+
+=== Navigation and search
+
+[cols="3,2,1,4", options="header"]
+|===
+| Feature | IntelliJ shortcut | Pri | Notes for Blaise
+
+| Search Everywhere (tabs: All, Classes, Files, Symbols, Actions, Text)
+| Double Shift | P1 | Needs double-modifier detection.  Delphi's equivalent is IDE Insight.
+| Go to Class / File / Symbol
+| Ctrl+N, Ctrl+Shift+N, Ctrl+Alt+Shift+N | P1 | CamelHump and dotted unit-name matching (`cwcode` → `cui.widgets.codeedit`).
+| Find Action
+| Ctrl+Shift+A | P1 | Every command is an action with an id; menus, toolbars and keymaps are views of the registry.
+| Recent Files / Recent Locations
+| Ctrl+E, Ctrl+Shift+E | P1 |
+| Back / Forward, Last Edit Location
+| Ctrl+Alt+←/→, Ctrl+Shift+Backspace | P1 | Maximus cursor history logic ports directly.
+| Go to Declaration (Ctrl+click)
+| Ctrl+B | P1 | Into dependency sources as read-only tabs.
+| Go to Implementation(s), Super Method
+| Ctrl+Alt+B, Ctrl+U | P2 | Overrides; classes implementing an interface.
+| Declaration ↔ implementation (Pascal)
+| — | P1 | Method declaration in `interface` ↔ body in `implementation`.
+| File Structure popup
+| Ctrl+F12 | P1 | Type-to-filter outline of the unit.
+| Find Usages / Show Usages popup / Highlight Usages in File
+| Alt+F7, Ctrl+Alt+F7, Ctrl+Shift+F7 | P1 | Read/write distinction.
+| Type Hierarchy / Call Hierarchy
+| Ctrl+H, Ctrl+Alt+H | P2 | Directly from code-graph edges.
+| Find / Replace in Files
+| Ctrl+Shift+F, Ctrl+Shift+R | P1 | Unsaved buffers take precedence over disk; scopes: project, module, directory, dependencies.
+| Navigation bar / breadcrumbs
+| Alt+Home | P2 | `module › unit › TClass › Method`.
+| Bookmarks with mnemonics
+| F11, Ctrl+F11 | P2 | Maximus bookmark design (numbered and anonymous).
+|===
+
+=== Editing and code insight
+
+[cols="3,2,1,4", options="header"]
+|===
+| Feature | IntelliJ shortcut | Pri | Notes for Blaise
+
+| On-the-fly error highlighting, error stripe, next/previous problem
+| F2, Shift+F2 | P1 | Syntax errors from the tolerant parser at once; semantic errors from the compiler.
+| Extend / Shrink Selection
+| Ctrl+W, Ctrl+Shift+W | P1 | Walks the syntax tree.
+| Code completion (basic, then smart)
+| Ctrl+Space, Ctrl+Shift+Space | P2 | Members after `.`, unit names in `uses`, keywords; smart completion filters by expected type.
+| Parameter Info, Quick Documentation, Quick Definition
+| Ctrl+P, Ctrl+Q, Ctrl+Shift+I | P2 | Doc comments above declarations.
+| Intentions and quick fixes
+| Alt+Enter | P2 | First set: add unit to `uses`, create method body, declare variable, remove unused unit.
+| Class Completion (Pascal)
+| — | P2 | Delphi/Lazarus habit: generate missing method bodies from declarations and vice versa.
+| Generate / Override / Implement methods
+| Alt+Insert, Ctrl+O, Ctrl+I | P2 | Constructors, overrides, interface methods, property accessors.
+| Rename
+| Shift+F6 | P2 | Across the project with preview; never into read-only dependency sources.
+| Extract Variable / Method / Constant, Inline, Change Signature, Safe Delete
+| Ctrl+Alt+V/M/C, Ctrl+Alt+N, Ctrl+F6, Alt+Delete | P3 |
+| Live templates, Surround With
+| Ctrl+J, Ctrl+Alt+T | P2 | `begin`/`end`, `try`/`finally`, `for`, `case`.
+| Multiple carets, column selection, Add Next Occurrence
+| Alt+Shift+click, Alt+J | P2 |
+| Duplicate, Delete Line, Move Statement, Comment Line/Block
+| Ctrl+D, Ctrl+Y, Ctrl+Shift+↑/↓, Ctrl+/ | P1 | Move Statement is syntax-aware.
+| Reformat Code, Optimise `uses`
+| Ctrl+Alt+L, Ctrl+Alt+O | P3 | Needs the lossless syntax tree.
+| Code folding, sticky lines, inlay hints
+| Ctrl+-, Ctrl++ | P2 |
+| Local History
+| — | P2 | Snapshots on save and before refactorings; diff against any snapshot.
+|===
+
+=== Debugging
+
+[cols="3,2,1,4", options="header"]
+|===
+| Feature | IntelliJ shortcut | Pri | Notes
+
+| Debug run configuration; build with the `debug` profile, then launch under PDR
+| Shift+F9 | P1 | The profile must enable `--debug-opdf`; the IDE checks for OPDF data and says so when it is missing.
+| Line breakpoints (gutter click), enable/disable, remove
+| Ctrl+F8 | P1 | Persisted in `.ide/`.
+| Conditional breakpoints, hit counts, logging breakpoints (log and continue)
+| | P1 / P2 | Logging breakpoints are P2.
+| Exception breakpoints (break on raise, by class)
+| | P1 | PDR already reports exception class, message and raise site.
+| Step Over / Into / Out, Run to Cursor, Resume, Pause, Stop
+| F8, F7, Shift+F8, Alt+F9, F9, —, Ctrl+F2 | P1 |
+| Execution point in the editor, Show Execution Point
+| Alt+F10 | P1 |
+| Frames (call stack) with frame selection; Threads
+| | P1 / P2 | Threads need PDR thread support; frame selection needs PDR frame switching.
+| Variables tree with lazy expansion of records, classes, arrays, strings
+| | P1 | Maximus `ide.variables` logic and tests.
+| Watches; Evaluate Expression
+| Alt+F8 | P1 |
+| Inline values (variable values shown at the end of source lines while paused)
+| | P2 | Uses the syntax tree to find identifiers on visible lines.
+| Hover evaluation
+| | P2 |
+| Set Value
+| F2 (in Variables) | P3 | Needs PDR memory write support for typed values.
+| Debug console (debuggee stdout/stderr, stdin)
+| | P1 |
+| Attach to process
+| | P3 | Platform permission rules (ptrace scope, macOS entitlements).
+|===
+
+=== Workspace
+
+[cols="3,2,1,4", options="header"]
+|===
+| Feature | IntelliJ shortcut | Pri | Notes
+
+| Tool windows on three stripes, each with Alt+number
+| Alt+1 Project, Alt+7 Structure, Alt+4 Run, Alt+5 Debug, Alt+6 Problems, Alt+9 Git | P1 | Show/hide, resize, persisted per project.
+| Hide all tool windows, distraction-free and zen modes
+| Ctrl+Shift+F12 | P2 |
+| Split editors, pinned tabs, reopen closed tab
+| | P2 |
+| Run configurations, gutter run/debug icons on tests and programs
+| Shift+F10 | P1 | Derived from PasBuild: compile, test, run, debug per module and profile.
+| Test runner tool window with re-run failed
+| | P2 |
+| Terminal tool window
+| Alt+F12 | P3 | Needs a terminal widget (PTY plus VT parser).
+| Settings dialog with search; keymap editor with keymap switcher
+| Ctrl+Alt+S | P2 | Keymap *switching* is P1 (a menu item), the editor P2.
+| Themes (light, dark, high contrast), editor colour schemes
+| | P1 | canvas-ui theme tokens plus Maximus editor themes.
+| Other file types: XML (with PasBuild `project.xml` awareness), JSON, INI, AsciiDoc, Markdown, shell, diff
+| | P2 | Highlighting first; AsciiDoc preview P3 (<<file-types>>).
+|===
+
+=== Git (designed now, delivered in Phase 6)
+
+Branch widget in the main toolbar; changed-line gutter markers with
+"show diff" and "rollback" popups; status colours in the project tree and
+tabs; Commit tool window with partial (hunk) staging and commit message
+history; side-by-side and unified diff viewer; three-way merge; log with
+graph, filters and per-file history; annotate (blame) in the gutter;
+shelve/stash; pull/push/fetch; changelists (P3).
+
+== Architecture [[architecture]]
+
+=== Hexagonal structure
+
+*Decision:* ports and adapters, with the domain free of UI, file system,
+processes, network and clocks.
+
+[source]
+----
+                    driving adapters                 driven adapters
+               ┌──────────────────────┐        ┌────────────────────────────┐
+  user ──────► │ ide-ui (canvas-ui)   │        │ POSIX file system, watcher │
+               │ ide-cli (headless)   │        │ process runner             │
+  agents ────► │ ide-mcp (optional)   │        │ PasBuild CLI               │
+               └─────────┬────────────┘        │ Blaise compiler (check)    │
+                         │ application         │ PDR over DAP (debugger)    │
+                         ▼ services            │ git CLI                    │
+               ┌──────────────────────┐ ports  │ HTTP AI providers          │
+               │ domain:              │◄──────►│ settings store (JSON)      │
+               │  workspace, documents│        │ clock, worker pool         │
+               │  language, index     │        └────────────────────────────┘
+               │  navigation, search  │
+               │  build, debug, vcs,  │
+               │  ai models           │
+               └──────────────────────┘
+----
+
+Ports (interfaces, in the domain modules that need them):
+
+[cols="1,3", options="header"]
+|===
+| Port | Responsibility
+
+| `IFileSystem` | Read, write, list, stat, atomic save; virtual roots for read-only dependency sources.
+| `IFileWatcher` | External change events (feeds reload and re-index).
+| `IProcessRunner` | Start, stream stdout/stderr line by line, write stdin, cancel, exit code.
+| `IBuildTool` | `Resolve(projectFile, profiles)`, `Run(goal, module, profiles)` → structured events.  Adapter: PasBuild CLI.
+| `ICompilerCheck` | Semantic diagnostics for one unit or module.  Adapter: `blaise` check mode.
+| `IDebugger` | Launch, attach, breakpoints, stepping, threads, frames, variables, evaluate, exceptions, output; asynchronous events.  Adapter: DAP client talking to PDR (<<debugging>>).
+| `IVcs` | Status, diff, blame, log, branch, commit, stage hunk.  Adapter: `git` CLI (porcelain v2, `-z`).
+| `IAiProvider` | Chat (streamed), fill-in-the-middle completion, model list.  Adapters: OpenAI-compatible HTTP, Anthropic Messages API.
+| `ISettingsStore` | Global (`~/.config/<ide>/`) and project (`.ide/`) settings.
+| `IScheduler` | Background work on a pool; results delivered on the UI thread (`InvokeLater`).
+|===
+
+Every adapter has an in-memory fake in the test tree (the debugger fake
+replays scripted DAP sessions).  The UI is an adapter too: views observe
+domain models through signals and send commands; they hold no logic a test
+needs to exercise.  `ide-cli` is a second driving adapter (open a project,
+index it, run a query, print JSON), for end-to-end tests without a window
+and for benchmarks.
+
+=== Module layout
+
+*Decision:* one PasBuild aggregator with these modules.  Dependencies
+point downwards only.  Module names are prefixed `hexagram-` (directory
+names drop the prefix: `core/`, `project-model/`, …); unit names use the
+prefix `hx.` (`hx.core.paths`, `hx.project.resolve`).  The table uses the
+short names; Phase 0 created `core`, `project` (`project-model/`),
+`adapters`, `cli`, `app` and `spikes`.
+
+[cols="2,4,2", options="header"]
+|===
+| Module | Contents | Depends on
+
+| `blaise-lang` | Tolerant lexer and parser, lossless syntax tree, scopes and resolver, structure (outline, folding ranges, selection ranges).  No UI, no I/O. | stdlib
+| `ide-core` | Text documents (piece table, versioned snapshots, operation-based undo), positions, diff engine (Myers, line and word level), actions, keymaps, settings model, events, scheduler port, file-type registry. | stdlib
+| `ide-langs` | Lexical highlighters for other file types (XML, JSON, INI, AsciiDoc, Markdown, shell, diff) and the AsciiDoc model for the preview. | ide-core
+| `ide-project` | Workspace and PasBuild project model: modules, source roots, profiles, dependency graph, library roots, sessions. | ide-core
+| `ide-index` | Code graph: per-file stubs, identifier occurrence index, persisted store, queries. | ide-core, blaise-lang, ide-project
+| `ide-build` | Build/run/test model, output parsers into structured diagnostics, run configurations. | ide-core, ide-project
+| `ide-debug` | Debug sessions, breakpoints, frames, variables, watches, state machine; the DAP client and protocol types. | ide-core, ide-build
+| `ide-vcs` | Git model: status, hunks, blame, log, commit. | ide-core
+| `ide-ai` | Optional.  Context assembly from the code graph, providers, conversations, edit proposals as diffs. | ide-core, ide-index
+| `ide-adapters` | POSIX file system, watcher, process runner, PasBuild, compiler check, git, HTTP. | the ports above
+| `ide-ui` | Editor views, tool windows, popups (Search Everywhere, structure, usages), debugger views, dialogs, HVIF icon set. | canvas-ui, domain modules
+| `ide-app` | Composition root: wires adapters into ports, starts the UI. | everything
+| `ide-cli` | Headless driving adapter for tests and benchmarks. | domain, adapters
+|===
+
+`ide-ai` is wired only when present; a build without it has no AI menu,
+panel or setting.  Off by default even when built in (<<ai>>).
+
+=== Language engine (`blaise-lang`)
+
+*Decision (Proposed):* a dedicated error-tolerant parser for the IDE,
+producing a lossless concrete syntax tree, with the compiler's own front
+end used as a test oracle rather than as the IDE's parser.
+
+Alternatives rejected::
+
+* *Reuse `uParser`/`uAST` directly.*  The parser stops at the first error,
+  which is the normal state of a file being edited; the AST drops comments,
+  whitespace and end positions, which Extend Selection, folding, reformat
+  and refactorings need; it is not incremental.
+* *Token scanning only* (Maximus).  Cannot resolve member access, scopes
+  or overloads; this is the cause of the current flakiness.
+* *A third-party parser generator or tree-sitter.*  Violates the dependency
+  policy and needs a C runtime.
+
+Rationale::
+An IDE parser must produce a tree for every input, represent errors as
+nodes, account for every byte (round-trip `Print(Parse(S)) = S`), and
+re-parse one routine body in isolation.  Recursive descent with
+synchronisation sets at `begin`/`end`, `;`, section keywords (`type`,
+`var`, `const`, `implementation`) and routine headers suits Pascal's
+keyword-delimited block structure.
+
+Design points::
+
+* *Green/red tree* (as in Roslyn and rust-analyzer): immutable, shareable
+  green nodes (kind, width, children) and on-demand red nodes carrying
+  absolute offsets and parents.  Immutable snapshots go to worker threads
+  without locks.
+* *Incremental re-parse*: re-lex the edited range; re-parse the smallest
+  enclosing routine body or declaration section whose bounds are
+  unchanged; fall back to the whole file.
+* *Resolver*: scopes for unit interface and implementation, routines,
+  nested routines, classes and records (with visibility), generics, `uses`
+  order (later units shadow earlier ones), `Self`, `inherited`, and enough
+  type evaluation for member chains, indexers, properties, function
+  results and closures.  Unresolved names are reported as unresolved,
+  never guessed.
+* *Grammar source of truth*: Blaise `docs/grammar.ebnf` and
+  `docs/language-rationale.adoc`; token classification is checked against
+  `uLexer` by a parity test.
+
+Parity tests (exit criteria for Phase 3):
+
+. Every `.pas` file that Blaise compiles (canvas-ui ≈ 56,000 lines; Blaise
+  stdlib and compiler ≈ 183,000 lines; the Blaise test corpus; PDR once
+  ported) parses with zero errors and round-trips byte for byte.
+. Token streams agree with `uLexer` on the same corpus.
+. With the compiler's cross-reference output (<<upstream-work>>), the
+  resolver agrees on the declaration of at least 99% of identifier uses,
+  and every disagreement is fixed or listed.
+. Fuzz: deleting or inserting a random token in a corpus file never
+  crashes and never takes longer than twice the clean parse.
+
+=== Code graph (`ide-index`)
+
+*Decision (Proposed):* index declarations ("stubs") and identifier
+occurrences per file; resolve references lazily at query time; persist
+per file keyed by content hash.  This is IntelliJ's stub-index and
+word-index model.
+
+Alternatives rejected::
+
+* *Index fully resolved references for every file* (the CodeGraph
+  approach).  Every edit to a declaration invalidates resolutions in all
+  dependent files, which makes incremental updates expensive and
+  order-dependent.  CodeGraph re-indexes after the fact; an IDE must stay
+  correct while the user types.
+* *SQLite.*  A third-party runtime dependency.  The query shapes are few
+  and fixed; in-memory maps loaded from a compact file format serve them.
+
+Content of the graph::
+
+* Per file: unit name, `uses` lists (interface and implementation),
+  declarations (kind, name, qualified name, range, signature text,
+  visibility, parent, ancestor and interface names, doc comment range),
+  identifier occurrence set (name → offsets), content hash.
+* Derived in memory: name → declarations (exact, case-insensitive, and a
+  sorted list for prefix, CamelHump and dotted-segment matching); unit name
+  → file; class → subclasses and implementers; routine → overrides; unit
+  dependency graph.
+* Find usages and call hierarchy: candidate files from the occurrence
+  index, then the resolver confirms each occurrence; results stream into
+  the UI as they are confirmed.
+
+Scopes and storage::
+
+* Project files: `<project>/.ide/index/`.
+* Dependency artefacts (`~/.pasbuild/repository/<name>/<version>/…/src`):
+  indexed once into `~/.cache/<ide>/index/<name>/<version>/<hash>/` and
+  shared between projects.  `-SNAPSHOT` versions are keyed by content hash.
+* The Blaise RTL and stdlib sources (from `blaise.cfg`): a library root.
+* Format: length-prefixed text records in the style of `.bif`, with a
+  format version; an unreadable or old index is discarded and rebuilt.
+
+Live updates::
+
+. An edit produces a new document snapshot.  After 150 ms of idle time the
+  file is re-parsed (incrementally) on a worker thread.
+. Its stub and occurrence sets are compared with the previous ones; only
+  changes are published.  Resolution caches are invalidated by a global
+  modification counter.
+. File watcher events (external edits, `git checkout`) queue re-indexing;
+  `project.xml` changes trigger `pasbuild resolve`.
+. While indexing, queries answer from what is available and the status bar
+  shows progress.  Features that need a complete index say so rather than
+  return wrong results.
+
+Performance targets (Phase 4 exit criteria, measured with `ide-cli` on
+macOS arm64 and Linux x86_64):
+
+* Cold index of canvas-ui plus the Blaise stdlib (≈ 240,000 lines): under
+  10 s; warm start from the persisted index: under 1 s.
+* Search Everywhere: first results under 50 ms for 100,000 symbols.
+* Go to Declaration under 50 ms; re-index after a keystroke under 20 ms
+  for a 5,000-line unit.
+
+=== Debugging [[debugging]]
+
+*Decision:* the debugger runs as a separate process, PDR,
+driven over the *Debug Adapter Protocol* (DAP).  PDR gains a DAP driving
+adapter beside `pdr-cli`.  PDR is ported to Blaise on its own track; the
+protocol boundary stays after the port.
+
+About DAP::
+DAP is the protocol Visual Studio Code uses to talk to debuggers, and is
+now supported by many editors and debuggers (`lldb-dap`, GDB 14+,
+debugpy).  Messages are JSON objects framed with a `Content-Length` header
+over stdin/stdout.  The IDE sends requests (`launch`, `setBreakpoints`,
+`setExceptionBreakpoints`, `continue`, `next`, `stepIn`, `stepOut`,
+`pause`, `threads`, `stackTrace`, `scopes`, `variables`, `evaluate`,
+`disconnect`); the debugger replies and sends events (`stopped` with a
+reason such as breakpoint, step or exception, `output`, `thread`,
+`exited`, `terminated`).  Variables are a tree addressed by integer
+references, which maps directly onto lazy expansion in the Variables view.
+
+In PDR's hexagonal terms, `pdr-cli` turns typed commands into
+`ICommandHandler` calls and prints results.  A `pdr-dap` adapter does the
+same for DAP messages, and returns structured data instead of text.
+`TDebuggerEngine` and the driven adapters (ptrace, Mach, OPDF reader) do
+not change, apart from exposing as data what today goes to `WriteLn`.
+
+Alternatives rejected::
+
+* *Run `pdr` and parse its CLI output.*  Human-oriented text changes
+  with the CLI; values, nested structures and asynchronous stops are hard
+  to parse reliably.  This is the GDB/MI problem that DAP was created to
+  avoid.
+* *Link PDR into the IDE process* (as Maximus does).  A fault in the
+  engine or a misbehaving debuggee takes the IDE down; blocking `waitpid`
+  calls need a dedicated thread that owns the tracee; on macOS the whole
+  IDE would need the debugger entitlement and signing instead of one small
+  binary; it ties the IDE's build to PDR's build.
+* *A custom protocol.*  DAP already defines what is needed, is
+  documented, and has test tooling.
+
+Rationale::
+A process boundary isolates faults and platform permissions.  DAP means
+the IDE's debugger UI also works with other DAP debuggers (for example
+`lldb-dap` for C code a Blaise program links), and PDR becomes usable from
+VS Code and other editors, which widens Blaise's reach.  It also decouples
+the two tracks: the IDE gets debugging as soon as `pdr-dap` exists (built
+with FPC), and the later port of PDR to Blaise replaces the binary without
+touching the IDE.
+
+Porting PDR to Blaise::
+Worth doing for the same reason as the IDE itself: ≈ 26,000 lines of
+systems code (ptrace, Mach, binary readers, expression evaluation) is a
+strong test of Blaise.  It runs as a separate track from Phase 2, after
+`pdr-dap` works under FPC, so the port can be verified against the same
+DAP session tests.  The port also lets one Blaise checkout build every
+tool in the chain.
+
+IDE side::
+`ide-debug` holds sessions (state machine from Maximus), breakpoints
+(persisted per project; moved with edits by tracking document changes),
+watches, and the DAP client.  `ide-ui` provides the Debug tool window
+(Frames, Threads, Variables, Watches, Console), the execution point and
+breakpoint gutter markers, Evaluate Expression, and, after the syntax tree
+exists, inline values and hover evaluation.
+
+=== Keymaps [[keymaps]]
+
+*Decision:* keymaps are data, selectable at run time, with inheritance.
+The default keymap ("Hexagram") is IntelliJ IDEA's, with bindings added
+only for Pascal-specific actions.  Lazarus and Delphi keymaps follow those
+IDEs closely for developers who prefer them.
+
+Terminology:: IntelliJ calls a named set of shortcuts a *keymap*
+(Settings › Keymap); VS Code calls them keyboard shortcuts and distributes
+"keymap" extensions.  This plan uses *keymap*.
+
+Model::
+
+* A keymap maps action ids to one or more key strokes.  A stroke may be a
+  chord (`Ctrl+K Ctrl+B`), a double modifier (`Shift Shift`) or a mouse
+  gesture (`Ctrl+Button1`).
+* A keymap may name a parent and override only what differs (as IntelliJ
+  does); user keymaps are copies of built-in ones with overrides, stored in
+  `~/.config/<ide>/keymaps/`.
+* Each keymap has a Windows/Linux and a macOS variant.  On macOS `Ctrl` in
+  a Windows-style keymap becomes `Cmd` unless the macOS variant says
+  otherwise.
+* The keymap editor (P2) shows conflicts and searches by action or by
+  pressing a shortcut.
+
+Built-in keymaps, in order of delivery::
+
+. *Hexagram* (default): P1.  IntelliJ IDEA's keymap (ported from
+  OpenIDEA's `intellij-windows.ts` and `intellij-macos.ts` data by mapping
+  action ids) plus the Pascal-specific bindings below.
+. *IntelliJ IDEA* (unmodified): P1, the same data without the additions.
+. *Lazarus* and *Delphi*: P2.
+. *VS Code*: P2, from OpenIDEA's `vscode-*.ts` data.
+
+Pascal-specific actions in the Hexagram keymap (Windows/Linux; macOS uses
+⌘ for Ctrl).  Everything else is IntelliJ's binding.  Proposed bindings, to
+confirm in Phase 1:
+
+[cols="2,2,3", options="header"]
+|===
+| Action | Proposed binding | Notes
+
+| Declaration ↔ implementation | Ctrl+Shift+↑ / Ctrl+Shift+↓ | Delphi and Lazarus muscle memory.  IntelliJ uses these for Move Statement, which then keeps only IntelliJ's Move Line binding (Alt+Shift+↑/↓), made syntax-aware.
+| Class Completion | Ctrl+Shift+C | Delphi and Lazarus.  IntelliJ uses it for Copy Path, which moves to Ctrl+Alt+Shift+C (IntelliJ's Copy Reference slot, unused for Pascal).
+| Add unit to `uses` | Alt+Enter (intention) | No new binding.
+| Toggle `interface`/`implementation` section | Ctrl+Alt+Shift+↑ / ↓ | Maximus behaviour, rarely used.
+|===
+
+Debugging follows IntelliJ (F8 step over, F7 step into, Shift+F8 step
+out, F9 resume, Ctrl+F8 toggle breakpoint, Alt+F8 evaluate, Shift+F9
+debug, Shift+F10 run, Ctrl+F9 build).  The Lazarus and Delphi keymaps
+provide F9 run, F5 toggle breakpoint, Ctrl+F7 evaluate and the rest of
+their conventions.
+
+=== Icons (HVIF) [[icons]]
+
+*Decision:* all toolkit and IDE icons are HVIF.  No SVG at run time.
+
+* canvas-ui ports fpGUI's HVIF reader, model, writer and icon store (with
+  their tests) into `cui-graphics`, beside the PNG codec (decided: HVIF is
+  another image format), rendering HVIF paths through the canvas so icons scale
+  exactly at 1×, 1.25×, 2× and on the GPU renderer, deterministically.
+* Icons are embedded with `{$EMBED}` rather than generated `const` arrays
+  (Blaise supports it; fpGUI's Strategy A and B are no longer needed).
+* Dark and light variants: either separate HVIF files (as the expui set
+  ships separate `_dark` SVGs) or one HVIF with styles mapped to theme
+  colour roles at load time.  The port's design note decides, with a
+  preference for theme roles (fewer files, follows custom themes).
+* Source artwork: the JetBrains expui icons (Apache-2.0) from
+  intellij-community, as also used by OpenIDEA, converted once with
+  fpGUI's `tools/svg2hvif`; converted files are committed, and the
+  attribution goes into `NOTICE` and `THIRD_PARTY_LICENSES`.  Icons the
+  converter cannot reproduce (filters, masks) are listed and redrawn.
+* `svg2hvif` runs with FPC for now (it is an offline asset step); it moves
+  to Blaise with the Vertex port.
+
+=== Other file types and AsciiDoc [[file-types]]
+
+*Decision (Proposed):* a file-type registry in `ide-core` maps extensions
+and file names to a *language support* record: lexer (required), and
+optionally parser, structure provider, folding, commenter, formatter.
+Blaise is the first entry; the others start lexical only.
+
+* P2: XML (with `project.xml` awareness: completion of PasBuild elements,
+  navigation from `<module>` and `<dependency>` to the module or artefact),
+  JSON, INI, AsciiDoc, Markdown, shell, diff/patch.  Maximus's INI and XML
+  highlighters (with tests) are ported.
+* P3: AsciiDoc preview in a split editor, as IntelliJ's AsciiDoc plug-in
+  does.  This needs an AsciiDoc block parser (sections, lists, tables,
+  listings, admonitions, includes, attributes) in `ide-langs`, and a rich
+  document view widget in canvas-ui (flowing text with styles, tables,
+  code blocks reusing the highlighters, images).  The document view is a
+  general canvas-ui widget (useful for help viewers and release notes);
+  fpGUI's DocView is a reference for its design.
+
+=== Threading
+
+*Decision (Proposed):* a fixed worker pool for parsing and indexing;
+workers receive immutable snapshots and return immutable results; results
+reach the UI only through `InvokeLater`.  No shared mutable collections
+cross threads.  The debugger needs no IDE threads beyond the reader of the
+DAP pipe, which posts events to the UI thread.
+
+Rationale:: canvas-ui is single-threaded by design (D8) with a
+thread-safe `InvokeLater`.  Two items need verification early: that Blaise
+reference counting is atomic across threads for strings, dynamic arrays
+and objects, and that `TThread` in the stdlib is reliable on all hosts.
+
+=== Editor model
+
+*Decision (Proposed):* split `TCodeEditor` into a document model and a view,
+in canvas-ui, with language features supplied by providers.
+
+* `ITextDocument`: piece table, edit operations with version numbers,
+  operation-based undo with grouping, line index, change signal with
+  ranges.  The IDE's `ide-core` document implements or wraps it so the
+  domain does not depend on canvas-ui.
+* `TCodeEditor` becomes a view over a document: several views may show one
+  document (split editors).
+* Providers: highlighting (token spans for a line range, produced
+  asynchronously, with a fast lexical fallback), decorations (squiggles,
+  background ranges such as the execution line, inline ghost text, inlay
+  hints and inline debug values), gutter (breakpoints, execution point,
+  bookmarks, change bars, fold handles, run icons), folding ranges, error
+  stripe marks, hover.
+* Multiple carets and rectangular selection in the view.
+
+=== Project model and PasBuild [[decision-pasbuild]]
+
+*Decision:* keep calling the PasBuild CLI, behind `IBuildTool`:
+`pasbuild resolve` to load the model, `pasbuild compile`, `test` and
+`clean` with the active profiles and module to build.  The planned port of
+PasBuild to Blaise is independent of the IDE.
+
+Rationale::
+The CLI boundary worked in Maximus, keeps the IDE independent of
+PasBuild's internals and release cycle, and isolates build failures.  What
+it lacks is structure, which is fixed in PasBuild rather than by parsing
+text: a complete `resolve` and structured build events
+(<<upstream-work>>).  When PasBuild is ported to Blaise it could also be
+linked as a library for `resolve` only; the port does not need to wait for
+the IDE, and the IDE does not need to wait for the port.
+
+Behaviour::
+
+* *Open Project* accepts a `project.xml` (or a directory containing one).
+  No other configuration is required.
+* Project tool window:
+
+[source]
+----
+blaise-ide                       ← aggregator
+├── ide-core
+│   ├── src/main/pascal          (source root)
+│   └── src/test/pascal          (test root)
+├── ide-ui
+│   └── …
+└── External Libraries
+    ├── Blaise RTL + stdlib (0.16.0-SNAPSHOT)
+    ├── cui-widgets 0.1.0-SNAPSHOT        (read-only sources)
+    ├── cui-toolkit 0.1.0-SNAPSHOT
+    └── …
+----
+
+* Dependency sources open read-only, with a banner naming the artefact and
+  version.
+* Run configurations are derived: one per application module (Run, Debug),
+  one per module with tests (Test), plus user-defined ones (arguments,
+  environment, working directory) stored in `.ide/`.
+* IDE settings (compiler path, keymap, theme, fonts, AI) live in
+  `~/.config/<ide>/`; per-project state (open tabs, layout, breakpoints,
+  watches, bookmarks, run configurations, index) in `.ide/`.
+
+=== Actions and Search Everywhere
+
+* Every command is an action: id, text, description, icon, enablement and
+  handler.  Menus, toolbars, context menus, Find Action and keymaps are
+  views of the action registry.  Action ids follow OpenIDEA's naming
+  (`navigate.gotoClass`) where an equivalent exists, so its keymap data
+  ports directly.  canvas-ui `TCommand` is the UI binding.
+* Search Everywhere is a popup over the editor with contributor tabs
+  (All, Classes, Files, Symbols, Actions, Text).  Each contributor is a
+  domain query that streams ranked results; the popup merges them.
+
+=== AI integration (optional) [[ai]]
+
+*Decision (Proposed):* an optional `ide-ai` module behind the
+`IAiProvider` port; off by default; one setting hides every AI element.
+
+Providers::
+
+* *Local*: OpenAI-compatible HTTP endpoints on the machine (Ollama,
+  llama.cpp `llama-server`, LM Studio, vLLM), including fill-in-the-middle
+  completion.  In local mode the IDE refuses any non-loopback endpoint.
+* *Remote*: OpenAI-compatible APIs and the Anthropic Messages API, with
+  keys in the OS keychain where available.
+* *Agents* (P3): coding agents over the Agent Client Protocol, each task in
+  its own Git worktree (OpenIDEA's `ide-agent` is the behaviour reference).
+
+Features, in order of delivery::
+
+. AI chat tool window with context from the code graph: the selection, its
+  enclosing declarations, and signatures of the symbols it references.
+. Explain this code / explain this build error / explain this exception
+  (with the debugger's stack and variables as context).
+. Edit proposals (refactor, document, write a test) returned as a diff in
+  the diff viewer; nothing is applied without review.
+. Inline completion as ghost text, accepted with Tab, cancelled with Esc.
+. Commit message drafts from the staged diff.
+. An MCP server exposing the code graph and selected IDE actions, so that
+  external agents navigate a Blaise project with the IDE's resolver.
+
+Privacy:: a status-bar indicator shows whether AI is enabled and where
+requests go; per-project opt-out in `.ide/`; no telemetry.
+
+=== Git integration (later, designed now)
+
+*Decision (Proposed):* `IVcs` port with a `git` CLI adapter, parsing
+`git status --porcelain=v2 -z`, `git diff`, `git blame --porcelain` and
+`git log` with a fixed format.  OpenIDEA's VCS crate is the behaviour
+reference (changelists, blame, hunk staging, patch handling).
+
+Design hooks needed before Phase 6::
+
+* The diff engine lives in `ide-core` from Phase 1 (also used by Local
+  History, AI edit proposals and the "file changed on disk" dialog).
+* The editor gutter supports change bars (Phase 1 API).
+* The project tree and tabs take a decoration provider (colour by status).
+* A diff view widget (two editor views with synchronised scrolling and a
+  connector band) in canvas-ui.
+
+== Naming [[naming]]
+
+The name should make plain that the IDE is for Blaise (not FPC or Delphi),
+be short to type as an executable name, and not collide with existing
+developer tools.  Candidates, most of them drawn from Blaise Pascal's own
+work:
+
+[cols="1,3,2", options="header"]
+|===
+| Name | Meaning | Remarks
+
+| *Hexagram*
+| Pascal's mystic hexagram theorem (*Hexagrammum Mysticum*), proved at
+  sixteen; also a nod to the hexagonal architecture.
+| Distinctive, short executable (`hexagram`).  Recommended.
+| *Pascaline*
+| Pascal's mechanical calculator (1642), the first he built to help his
+  father with tax sums.
+| Strong story, but "Pascal" in the name may suggest any Pascal dialect,
+  which is the confusion to avoid.
+| *Pensées*
+| Pascal's best-known book.
+| Elegant; the accent is awkward in file names and on keyboards.
+| *Clermont*
+| His birthplace, Clermont-Ferrand.
+| Neutral and pleasant; no link to programming.
+| *Puy* / *Dôme*
+| The Puy de Dôme barometer experiment he designed (1648).
+| Short; obscure.
+| *Wager*
+| Pascal's Wager.
+| Memorable; reads oddly for a tool.
+| *Blaise Studio* / *Blaise IDE*
+| Plain description.
+| Clearest and safest; least distinctive.  Usable as a subtitle with any
+  name above: "Hexagram — the Blaise IDE".
+|===
+
+*Decision:* *Hexagram*, always shown with the subtitle "the Blaise IDE"
+(window title, About box, README), so the link to Blaise is explicit.
+Executables: `hexagram` and `hexagram-cli`.  A check for trademark and
+package-name collisions (GitHub, Homebrew, Debian and FreeBSD ports) is
+still to be done before a first public release.
+
+== Repository location [[decision-repo]]
+
+*Decision (Proposed):* a standalone repository for the IDE, consuming
+canvas-ui as installed PasBuild artefacts.  The language engine
+`blaise-lang` starts as a module of the IDE repository and moves to the
+Blaise repository once its API is stable (end of Phase 4).
+
+Alternatives rejected::
+
+* *Inside blaise-canvas-ui.*  Couples the toolkit's release and CI to an
+  application many times its size, and hides gaps in consuming canvas-ui
+  as a library.
+* *Inside the Blaise repository.*  Gives the IDE nothing it needs from
+  the compiler (the IDE parser is a separate implementation, and the
+  compiler is not a library), and would make Blaise depend on canvas-ui.
+* *`blaise-lang` in the Blaise repository from day one.*  Sound in the long
+  run, but while its API changes daily every change would need a Blaise
+  commit and `pasbuild install`.
+
+Rationale::
+A standalone repository tests the PasBuild artefact path, keeps upstream
+projects free of the IDE's churn, and matches how third-party
+applications will use canvas-ui.  Once stable, `blaise-lang` belongs next
+to the compiler: grammar changes then update both parsers in one commit,
+the parity tests run in Blaise CI, and `blaise-guard`, a formatter, a
+documentation generator or a `blaise-ls` language server can reuse it.
+
+== Reuse [[decision-reuse]]
+
+=== From Maximus
+
+*Decision:* new architecture written from scratch; port Maximus's
+pure-logic units *with their tests*, adapting them to Blaise (0-based
+UTF-8 strings, no `Char`, `Pos` returns −1, ARC, generics).
+
+[cols="2,1,3", options="header"]
+|===
+| Maximus unit | Action | Note
+
+| `ide.filefinder` (+ tests) | Port | Five-tier fuzzy scoring becomes the matcher for every Search Everywhere tab.
+| `ide.cursorhistory` (+ tests) | Port | Back/forward history.
+| `ide.session` | Port the format | `.ide/session.json` shape kept where sensible.
+| `ide.editor.theme`, `resources/editor-themes` | Port | Map onto canvas-ui theme tokens.
+| `ide.highlighter.ini`, `ide.highlighter.xml` (+ tests) | Port | Other file types.
+| `ide.bracketmatch` (+ tests) | Port tests only | Re-implemented on the syntax tree.
+| `ide.project.pasbuild` | Port the parsing | Behind `IBuildTool`.
+| `ide.breakpoint`, `ide.callstack`, `ide.variables`, `ide.watches` (+ tests), debug state machine | Port | `ide-debug`, adapted from PDR CLI strings to DAP data.
+| `ide.symbolfinder`, `ide.navigation` tests | Port tests only | Expected behaviour for new implementations.
+| `ide.declaration`, `ide.findusages` | Do not port | Replaced by resolver and code graph; their tests become regression cases.
+| `ide.form.*`, `fpg_textedit`, `fpg_suggestionbox` | Do not port | Replaced by canvas-ui and `ide-ui`.
+|===
+
+=== From OpenIDEA [[decision-openidea]]
+
+*Decision:* port *data and behaviour*, not code structure.  OpenIDEA is
+Apache-2.0, compatible with this project's licence; anything ported keeps
+its attribution in `NOTICE`.
+
+[cols="2,1,3", options="header"]
+|===
+| Item | Action | Note
+
+| Keymaps (`src/platform/keymaps/*.ts`) and their parity tests | Port as data | IntelliJ and VS Code keymaps; Eclipse later if wanted.
+| Action id naming | Adopt | Lets keymap data port directly.
+| expui icons (JetBrains, Apache-2.0) | Convert to HVIF | Taken from intellij-community (the original source) or OpenIDEA's copy; attribution kept.
+| Theme colours of the New UI look | Use as reference | Mapped onto canvas-ui theme tokens.
+| VCS behaviour (status, blame, changelists, hunk staging, patches) | Use as reference, port algorithms where useful | Phase 6.
+| Find in Files (overlay of unsaved buffers, ignore rules) | Use as reference | Phase 1.
+| Index model (partial answers, indexing state) | Use as reference | Matches <<architecture>>.
+| Agent (ACP) conversation model | Use as reference | Phase 8.
+| Front-end code (React, CodeMirror) | Do not port | Web UI; canvas-ui replaces it.
+|===
+
+=== From fpGUI and PDR
+
+* fpGUI: HVIF reader, model, writer, icon store and tests → canvas-ui;
+  `tools/svg2hvif` used as is; Vertex ported later as a separate project.
+* PDR: unchanged engine; new `pdr-dap` adapter; later ported to Blaise.
+
+== Upstream work [[upstream-work]]
+
+*Policy (decided):* defects and gaps found in Blaise, PasBuild, canvas-ui or
+PDR are fixed in those repositories, with a test there, rather than worked
+around in the IDE.  The IDE records the minimum versions or commits it
+needs.
+
+=== Blaise
+
+[cols="2,3,1", options="header"]
+|===
+| Item | Purpose | Needed by
+
+| Check-only mode (`--check`: parse and semantic analysis, no code generation) | Semantic diagnostics on save without a build. | Phase 2
+| Machine-readable diagnostics (`--diagnostics=json`) and, where possible, more than one error per run | Problems tool window, squiggles. | Phase 2
+| Machine-readable `blaise.testing` results (JUnit XML or JSON lines) | Test runner tool window. | Phase 2
+| OPDF coverage needed by the debugger (locals in nested routines and closures, generics, properties, threadvars) as found by debugger tests | Accurate variables and evaluation. | Phase 2
+| Cross-reference output (`--emit-xref`: each identifier use → declaration file and position) | Resolver test oracle. | Phase 3
+| Publish the front end (`uLexer`, `uParser`, `uAST`) as an installable library module | Token-parity tests outside the Blaise repository; `blaise-guard` drops its relative path. | Phase 3
+| Streamed responses in `net.http.client` | AI chat and completion. | Phase 8
+|===
+
+=== PasBuild
+
+* `resolve`: the full transitive dependency closure, each with `type`,
+  `sourceDir` and `unitDir`, including repository artefacts; a
+  `schemaVersion` field.
+* Structured build events (`--output=json`: module started/finished,
+  compiler diagnostic, test result).
+* Confirm that `install` places sources for every artefact, and document
+  how a project depends on installed canvas-ui modules from another
+  repository.
+
+=== PDR
+
+* `pdr-dap`: a DAP driving adapter (stdin/stdout), with a DAP session test
+  suite against small Blaise programs on Linux x86_64, macOS arm64 and
+  FreeBSD x86_64.
+* Structured results where the engine prints today (exception info is
+  already structured; breakpoint hits, output and step results next).
+* Frame selection (variables of a chosen frame), Step Out, threads, as
+  found missing by the DAP tests.
+* Later: port to Blaise (separate track).
+
+=== canvas-ui [[canvas-ui-work]]
+
+[cols="2,3,1", options="header"]
+|===
+| Item | Notes | Phase
+
+| HVIF: reader, model, writer, icon store, theme-aware colours, `{$EMBED}`ed icon sets | Port from fpGUI with tests. | 0–1
+| `TTabControl`: settable titles, icons, close buttons, modified marker, middle-click close, overflow menu, drag to reorder, context menu | First known gap (titles). | 1
+| Tool-window layout: three stripes, collapsible and resizable panes, maximise, persisted layout | IntelliJ shell. | 1
+| Editor: document/view split, piece table, operation-based undo, async highlighting, decorations, gutter markers, error stripe, read-only documents | See "Editor model". | 1
+| Popup list for Search Everywhere: virtualised rows, rich text with match highlighting, sections, streamed updates | | 1
+| Tree view: lazy children, icons, decorations, virtualisation, type-to-search | Project tree, usages, Variables. | 1
+| Key release events for modifier keys; chord and double-tap support in the shortcut dispatcher | Double Shift, chords. | 1
+| Notifications (balloons) and an in-editor banner | Read-only dependency banner, "file changed on disk", exception notification. | 1
+| macOS global menu bar | Pending in canvas-ui. | 1
+| Editor: folding, multiple carets, rectangular selection, inline ghost text, inlay hints, sticky lines | | 3–5
+| Diff view (two synchronised editors, connector band, inline word diff) | | 6
+| Rich document view (styled flowing text, tables, code blocks, images) | AsciiDoc preview, help. | 9
+| Terminal widget (PTY, VT parser) | | 9
+|===
+
+== Testing strategy
+
+* Domain modules: unit tests with `blaise.testing`, using in-memory
+  adapters (file system, process runner, PasBuild, git, AI provider) and a
+  scripted DAP fake for the debugger.
+* Debugger end to end: small Blaise programs compiled with
+  `--debug-opdf`, driven through `pdr-dap` by `ide-cli` (set breakpoint,
+  run, assert stack and variables), on every host in CI.
+* Language engine: corpus parity tests, round-trip tests, fuzzing, and
+  resolver oracle tests.  Corpus paths come from environment variables.
+* Index and navigation: golden query results on fixture projects
+  (single-module, aggregator, with repository dependencies), through
+  `ide-cli`, compared as JSON.
+* UI: canvas-ui headless backend and golden images for the shell, popups,
+  icons and editor decorations; interaction scripts through the headless
+  driver.
+* Keymaps: parity tests per built-in keymap (every bound action exists;
+  no unintended conflicts), as OpenIDEA does.
+* Performance: `ide-cli bench` against the targets, recorded per commit.
+* TDD throughout: a failing test first for every feature and defect.
+
+== Roadmap
+
+Each phase ends with a usable build and explicit exit criteria.  Debugging
+moves to Phase 2, directly after the editor, because it needs only the
+editor, the project model and builds.  Separate tracks (`pdr-dap`, HVIF
+port, PDR port to Blaise) run alongside the numbered phases.
+
+=== Phase 0: foundations
+
+. Repository, aggregator `project.xml`, licence headers (Apache-2.0 WITH
+  Swift-exception), CI on macOS arm64, Linux x86_64 and FreeBSD x86_64.
+  → verify: an empty window opens on each host from installed canvas-ui
+  artefacts.
+. Consume canvas-ui through `pasbuild install` and `<dependencies>`.
+  → verify: clean `~/.pasbuild/repository`, install canvas-ui, build the
+  IDE; every PasBuild gap fixed in PasBuild.
+. Skeleton modules, ports and fakes; `ide-cli project <project.xml>`.
+  → verify: lists all modules, source roots and dependency source
+  directories of canvas-ui.
+. Spikes: atomic ARC across threads, `TThread` on all hosts, file watching
+  (kqueue, inotify), double-Shift key events on Cocoa, X11 and Wayland,
+  `pdr` debugging a `--debug-opdf` Blaise program on each host.
+  → verify: each spike is a test in CI or a recorded finding.
+. Track: HVIF port to canvas-ui begins; first icon batch converted.
+
+=== Phase 1: shell and editor (first dogfood)
+
+Scope: tool-window shell with HVIF icons, main toolbar, status bar; Open
+Project from `project.xml`; Project tool window with External Libraries;
+editor tabs; document model and editor view split; lexical highlighting;
+read-only dependency sources; sessions; file operations; find/replace in
+file; Find in Files; action registry, Hexagram and IntelliJ keymaps with a
+switcher, Find Action; Recent Files; Back/Forward; Go to File; themes;
+external file change handling; diff engine.
+
+Exit criteria: the IDE edits, saves and searches its own sources for a
+working day without data loss; every Hexagram-keymap binding
+works on macOS and Linux; golden images for the shell in light and dark
+themes.
+
+=== Phase 2: build, run, test and debug
+
+Scope: run configurations from PasBuild (compile, test, run, debug per
+module and profile); Build, Run and Problems tool windows from structured
+diagnostics; semantic squiggles from `blaise --check` on save; gutter
+run/debug icons on programs; Test Runner tool window with re-run failed;
+Debug tool window over `pdr-dap`: line, conditional and exception
+breakpoints, stepping, Run to Cursor, execution point, frames, variables,
+watches, Evaluate Expression, debug console, exception notification.
+
+Track: `pdr-dap` in the opdebugger repository (FPC), starting in Phase 0.
+
+Exit criteria: build, test, run and debug every canvas-ui example from the
+IDE on macOS arm64 and Linux x86_64 (FreeBSD x86_64 for debugging);
+clicking any compiler error navigates to the right range; the debugger
+DAP test suite passes on each host.
+
+=== Phase 3: language engine
+
+Scope: `blaise-lang` lexer, tolerant parser, lossless tree, incremental
+re-parse, scopes and resolver (single unit, then across `uses`); File
+Structure popup and Structure tool window; syntax error squiggles and
+error stripe; folding; Extend/Shrink Selection; `begin`/`end` matching;
+declaration ↔ implementation jump; comment toggling; debugger inline
+values and hover evaluation (now that identifiers are known).
+
+Exit criteria: the parity tests in "Language engine" pass on the corpus;
+re-parse of a 5,000-line unit after a keystroke within 16 ms.
+
+=== Phase 4: code graph and navigation
+
+Scope: background indexer and persisted store; library indexes for
+installed artefacts and the Blaise RTL/stdlib; Search Everywhere (all
+tabs); Go to Class/Symbol; Go to Declaration across modules and
+dependencies; Find Usages, Show Usages, Highlight Usages; Go to
+Implementation and Super Method; Type and Call Hierarchy; Recent
+Locations; breadcrumbs.
+
+Exit criteria: the performance targets in "Code graph"; Go to Declaration
+agrees with the compiler oracle on at least 99% of identifier uses in
+canvas-ui and the IDE's own sources; no "nowhere to go" result for any
+identifier the compiler resolves.  `blaise-lang` moves to the Blaise
+repository.
+
+=== Phase 5: code insight and refactoring
+
+Scope: completion (basic, then smart), Parameter Info, Quick
+Documentation, Quick Definition; Alt+Enter intentions; Class Completion;
+Generate, Override and Implement; live templates and Surround With; Rename
+with preview; multiple carets; inlay hints; Local History; Lazarus,
+Delphi and VS Code keymaps; keymap editor.
+
+Exit criteria: rename of any project symbol produces a build that compiles
+and passes tests; completion appears within 100 ms on the corpus.
+
+=== Phase 6: Git
+
+Scope: branch widget, status colours, gutter change markers with diff and
+rollback, Commit tool window with hunk staging, diff viewer, log and file
+history, blame, pull/push/fetch, stash, conflict list and three-way merge.
+
+=== Phase 7: other file types
+
+Scope: file-type registry entries for XML (with `project.xml` awareness),
+JSON, INI, AsciiDoc, Markdown, shell, diff; structure views where cheap
+(AsciiDoc sections, XML elements).
+
+=== Phase 8: AI (optional)
+
+Scope: as listed in <<ai>>, in that order; MCP server for the code graph.
+
+=== Phase 9: polish
+
+Settings dialog with search; distraction-free mode; split editors;
+bookmarks; TODO tool window; reformat and optimise `uses`; extract and
+inline refactorings; AsciiDoc preview (with the canvas-ui document view);
+terminal; attach to process; scratch files.
+
+=== Separate tracks
+
+* `pdr-dap` (Phase 0–2), then porting PDR to Blaise (from Phase 2 on).
+* HVIF in canvas-ui (Phase 0–1), then porting Vertex to Blaise and
+  canvas-ui (independent).
+* Porting PasBuild to Blaise (independent; not needed by the IDE).
+
+== Risks [[risks]]
+
+[cols="2,2,3", options="header"]
+|===
+| Risk | Impact | Mitigation
+
+| Blaise compiler defects in a large, generic-heavy code base | Stalls | Expected and welcome (G11).  Fix in Blaise with a test; pin the minimum compiler commit.
+| Reference counting not atomic across threads, or `TThread` unreliable | Crashes in the indexer | Phase 0 spike passed on macOS arm64 (spikes.adoc); to repeat on Linux and FreeBSD in CI.  Fallback: fibres on the UI thread.
+| OPDF gaps for Blaise constructs (closures, generics, nested routines) | Missing or wrong variables while debugging | DAP end-to-end tests per construct; fix in Blaise `uDebugOPDF` and PDR.
+| macOS debugging permissions (task_for_pid, entitlements, signing) | Debugger cannot attach on macOS | Resolved in Phase 0: `pdr` needs no entitlement; Blaise signs `--debug-opdf` programs with `get-task-allow` (spikes.adoc).
+| Resolver accuracy for generics, closures and overloads | Wrong navigation | Compiler oracle; report unresolved rather than guess.
+| canvas-ui performance for large trees, long files, many decorations | Sluggish UI | Virtualised views; benchmarks; Metal renderer on macOS.
+| HVIF conversion quality for the expui set | Missing or wrong icons | Convert early (Phase 0 track); list and redraw failures.
+| Scope: IntelliJ is decades of work | Never finished | Phase exit criteria; P1 features first.
+| Windows blocked on Blaise; no Linux arm64 target | Narrower audience at first | Adapters behind ports; nothing in the domain is platform-specific.
+|===
+
+== Decisions from the reviews of 2026-11-03 [[decisions]]
+
+[cols="1,3", options="header"]
+|===
+| Topic | Decision
+
+| Debugging | OPDF and PDR.  First-class and early: Phase 2, directly after the editor.
+| Name | Hexagram, "the Blaise IDE".
+| Keymaps | Switchable keymaps.  The default ("Hexagram") stays close to IntelliJ IDEA; Lazarus, Delphi and VS Code keymaps follow.
+| Debugger integration | Separate process over DAP (<<debugging>>); `pdr-dap` lives in the opdebugger repository; PDR port to Blaise accepted as a separate track.
+| Licence | Apache-2.0 WITH Swift-exception.  The runtime-library exception has little effect on an application but keeps one licence across Blaise, canvas-ui and the IDE, and lets IDE modules (`blaise-lang`) move into Blaise unchanged.
+| Upstream fixes | Fix Blaise, PasBuild, canvas-ui and PDR directly instead of working around them.
+| PasBuild | Keep calling the CLI (`resolve`, `compile`, `test`); porting PasBuild to Blaise is independent.
+| Icons | HVIF only; port fpGUI's HVIF support into `cui-graphics`; convert expui icons with `svg2hvif`.
+| Other file types | Planned: lexical highlighting for common types, AsciiDoc preview later.
+| OpenIDEA | Reuse data and behaviour (keymaps, icons, VCS and agent behaviour), not front-end code.
+|===
+
+== Open questions [[open-questions]]
+
+. *Repository location* (<<decision-repo>>): standalone (created as
+  `~/devel/hexagram`), with `blaise-lang` moving to Blaise after Phase 4.
+  Is a GitHub repository (`graemeg/hexagram`) wanted now, and public or
+  private?
+. *Pascal-specific key bindings*: confirm the proposals in <<keymaps>> in
+  Phase 1.
+. *AI default providers*: Ollama or llama.cpp first, and is a remote
+  provider wanted in the first AI release?

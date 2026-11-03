@@ -1,0 +1,45 @@
+= Implementation Progress
+:author: Graeme Geldenhuys
+:date: 2026-11-03
+:toc: left
+:sectnums:
+
+[abstract]
+State of the roadmap in link:plan.adoc[plan.adoc].  Phase 0 findings are
+in link:spikes.adoc[spikes.adoc]; upstream issues in
+link:upstream-gaps.adoc[upstream-gaps.adoc].
+
+== Phase 0: foundations
+
+[cols="1,3,3", options="header"]
+|===
+| State | Item | Notes
+
+| Done
+| Repository, aggregator `project.xml`, licence, notice
+| `~/devel/hexagram`; no remote yet.
+| Open
+| CI on macOS arm64, Linux x86_64, FreeBSD x86_64
+| Needs a remote repository and runners with Blaise.
+| Done (macOS)
+| Build against installed canvas-ui artefacts
+| `hexagram-app` renders headless from `~/.pasbuild/repository`.
+| Done
+| Skeleton modules, ports and fakes
+| `hexagram-core` (paths, `IProcessRunner`), `hexagram-project` (model,
+  resolve parser, `IBuildTool`, PasBuild adapter, JSON export),
+  `hexagram-adapters` (process runner, tool locations), `hexagram-cli`,
+  `hexagram-app`, `hexagram-spikes`.  44 tests.
+| Done
+| `hexagram-cli project <project.xml>`
+| Lists modules, roots and external libraries with source directories.
+| Done (macOS)
+| Spikes: threads and ARC, file watching, modifier keys, PDR on Blaise
+| See spikes.adoc.
+| Open
+| Track: HVIF in `cui-graphics`
+| Not started.
+| Open
+| Track: `pdr-dap`
+| Not started.
+|===

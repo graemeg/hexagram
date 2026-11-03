@@ -1,0 +1,62 @@
+{
+  "project": {
+    "name": "probe",
+    "version": "0.1.0",
+    "projectType": "application",
+    "projectDir": "/work/probe",
+    "mainSource": "Probe.pas",
+    "executableName": "probe"
+  },
+  "activeProfiles": [],
+  "availableProfiles": [],
+  "compiler": {
+    "executable": "blaise",
+    "compilerName": "Blaise",
+    "commandLine": "(elided)"
+  },
+  "defines": [],
+  "unitPaths": [
+    "src/main/pascal",
+    "/home/dev/.pasbuild/repository/cui-widgets/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-toolkit/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-core/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-graphics/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-graphics-gpu/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-text/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-platform/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-platform-default/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-platform-cocoa/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-platform-wayland/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/cui-platform-x11/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "target/units"
+  ],
+  "includePaths": [
+    "target"
+  ],
+  "dependencies": [
+    {
+      "name": "cui-widgets",
+      "version": "0.1.0-SNAPSHOT",
+      "type": "external"
+    },
+    {
+      "name": "cui-platform-default",
+      "version": "0.1.0-SNAPSHOT",
+      "type": "external"
+    }
+  ],
+  "test": {
+    "testSource": "TestRunner.pas"
+  },
+  "directories": {
+    "source": "src/main/pascal",
+    "testSource": "src/test/pascal",
+    "resources": "src/main/resources",
+    "testResources": "src/test/resources"
+  },
+  "output": {
+    "directory": "target",
+    "unitDirectory": "target/units",
+    "executable": "target/probe"
+  }
+}
