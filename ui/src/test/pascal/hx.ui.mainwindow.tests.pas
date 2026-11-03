@@ -85,6 +85,8 @@ begin
   M.Executable := '/w/app/target/app';
   M.TestRoot := '/w/app/src/test/pascal';
   Result.Modules.Add(M);
+  Result.AvailableProfiles.Add('debug');
+  Result.AvailableProfiles.Add('release');
 end;
 
 function TMainWindowTests.Driver(): TTestDriver;

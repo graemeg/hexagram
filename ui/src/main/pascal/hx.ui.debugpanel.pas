@@ -53,6 +53,7 @@ type
     FPlatform: IPlatform;
     FProjectFile, FModule: string;
     FSpec: TProcessSpec;
+    FProfiles: TArgs;
     FCallbacks: TDebugCallbacks;
     procedure PostStarted(P: IRunningProcess);
     procedure PostMessage(const ABody: string);
@@ -63,7 +64,7 @@ type
     procedure Execute; override;
   public
     constructor Create(ATool: IBuildTool; ALauncher: IProcessLauncher; APlatform: IPlatform;
-      const AProjectFile, AModule: string; const ASpec: TProcessSpec; const ACallbacks: TDebugCallbacks);
+      const AProjectFile, AModule: string; const AProfiles: TArgs; const ASpec: TProcessSpec; const ACallbacks: TDebugCallbacks);
   end;
 
   TDebugPanel = class(TVBox, IDebugView)
@@ -153,13 +154,14 @@ const
   --------------------------------------------------------------------------- }
 
 constructor TDebugJob.Create(ATool: IBuildTool; ALauncher: IProcessLauncher; APlatform: IPlatform;
-  const AProjectFile, AModule: string; const ASpec: TProcessSpec; const ACallbacks: TDebugCallbacks);
+  const AProjectFile, AModule: string; const AProfiles: TArgs; const ASpec: TProcessSpec; const ACallbacks: TDebugCallbacks);
 begin
   FTool := ATool;
   FLauncher := ALauncher;
   FPlatform := APlatform;
   FProjectFile := AProjectFile;
   FModule := AModule;
+  FProfiles := AProfiles;
   FSpec := ASpec;
   FCallbacks := ACallbacks;
   inherited Create(False);
@@ -233,7 +235,7 @@ begin
   if (FTool <> nil) and (FModule <> '') then
   begin
     try
-      R := FTool.RunGoal(FProjectFile, 'compile', FModule, Args(['debug']));
+      R := FTool.RunGoal(FProjectFile, 'compile', FModule, FProfiles);
     except
       on X: Exception do
       begin
@@ -441,7 +443,7 @@ begin
     begin
       if Self <> nil then Self.JobFinished(AJob, AStatus);
     end;
-  FJob := TDebugJob.Create(FTool, FLauncher, Window().Backend(), FProjectFile, AConfig.Module, Spec, Cb);
+  FJob := TDebugJob.Create(FTool, FLauncher, Window().Backend(), FProjectFile, AConfig.Module, AConfig.Profiles, Spec, Cb);
 end;
 
 procedure TDebugPanel.SendToAdapter(const ABody: string);

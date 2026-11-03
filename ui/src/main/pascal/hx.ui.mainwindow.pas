@@ -1009,6 +1009,7 @@ begin
   FEditors.SaveAll();
   FLastRun := AConfig.Name;
   ShowBottom(2);
+  AConfig.Profiles := BuildProfiles(AConfig, FProject, False);
   FRun.Run(AConfig);
 end;
 
@@ -1058,6 +1059,7 @@ begin
   FLastRun := AConfig.Name;
   ClearExecutionPoint();
   ShowBottom(3);
+  AConfig.Profiles := BuildProfiles(AConfig, FProject, True);
   FDebug.Debug(AConfig);
 end;
 

@@ -75,6 +75,7 @@ begin
   Result.Executable := '/w/app/target/app';
   Result.Args := Args([]);
   Result.WorkingDirectory := '/w/app';
+  Result.Profiles := Args(['debug']);
 end;
 
 procedure TDebugPanelTests.WaitFor(AState: TDebugState);

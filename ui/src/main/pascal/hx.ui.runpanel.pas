@@ -51,6 +51,7 @@ type
     FPlatform: IPlatform;
     FProjectFile, FModule: string;
     FSpec: TProcessSpec;
+    FProfiles: TArgs;
     FCallbacks: TRunCallbacks;
     FStop: Boolean;
     procedure PostStarted(P: IRunningProcess);
@@ -61,7 +62,7 @@ type
     procedure Execute; override;
   public
     constructor Create(ATool: IBuildTool; ALauncher: IProcessLauncher; APlatform: IPlatform;
-      const AProjectFile, AModule: string; const ASpec: TProcessSpec; const ACallbacks: TRunCallbacks);
+      const AProjectFile, AModule: string; const AProfiles: TArgs; const ASpec: TProcessSpec; const ACallbacks: TRunCallbacks);
     { Stop before the program starts (Stop on the process otherwise). }
     procedure RequestStop();
   end;
@@ -121,13 +122,14 @@ const
   --------------------------------------------------------------------------- }
 
 constructor TRunJob.Create(ATool: IBuildTool; ALauncher: IProcessLauncher; APlatform: IPlatform;
-  const AProjectFile, AModule: string; const ASpec: TProcessSpec; const ACallbacks: TRunCallbacks);
+  const AProjectFile, AModule: string; const AProfiles: TArgs; const ASpec: TProcessSpec; const ACallbacks: TRunCallbacks);
 begin
   FTool := ATool;
   FLauncher := ALauncher;
   FPlatform := APlatform;
   FProjectFile := AProjectFile;
   FModule := AModule;
+  FProfiles := AProfiles;
   FSpec := ASpec;
   FCallbacks := ACallbacks;
   inherited Create(False);
@@ -197,7 +199,7 @@ begin
   if (FTool <> nil) and (FModule <> '') then
   begin
     try
-      R := FTool.RunGoal(FProjectFile, 'compile', FModule, Args([]));
+      R := FTool.RunGoal(FProjectFile, 'compile', FModule, FProfiles);
     except
       on X: Exception do
       begin
@@ -327,7 +329,7 @@ begin
     begin
       if Self <> nil then Self.JobFinished(AJob, AStatus);
     end;
-  FJob := TRunJob.Create(FTool, FLauncher, Window().Backend(), FProjectFile, AConfig.Module, Spec, Cb);
+  FJob := TRunJob.Create(FTool, FLauncher, Window().Backend(), FProjectFile, AConfig.Module, AConfig.Profiles, Spec, Cb);
 end;
 
 procedure TRunPanel.Rerun();

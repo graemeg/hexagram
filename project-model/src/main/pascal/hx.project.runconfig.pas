@@ -35,6 +35,11 @@ type
     Executable: string;
     Args: TArgs;
     WorkingDirectory: string;
+    { PasBuild profiles to build with. }
+    Profiles: TArgs;
+    { Detected from the project (one per application module) rather than
+      added by the user. }
+    Derived: Boolean;
   end;
 
   TRunConfigs = TList<TRunConfig>;
@@ -46,6 +51,13 @@ function DeriveRunConfigs(AProject: TProject): TRunConfigs;
   ('' when all is well). }
 function LoadRunConfigs(AFs: IFileSystem; AProject: TProject; out AProblems: string): TRunConfigs;
 function FindRunConfig(AConfigs: TRunConfigs; const AName: string): TRunConfig;
+{ Write AConfigs as .ide/run.json, recording the derived configurations
+  that were removed. }
+procedure SaveRunConfigs(AFs: IFileSystem; AProject: TProject; AConfigs: TRunConfigs);
+{ The profiles to build AConfig with: its own, and for debugging the
+  project's "debug" profile as well (without OPDF debug information there
+  is nothing to debug). }
+function BuildProfiles(AConfig: TRunConfig; AProject: TProject; ADebug: Boolean): TArgs;
 
 implementation
 
@@ -65,6 +77,7 @@ begin
   Result.Executable := AModule.Executable;
   Result.WorkingDirectory := AModule.ProjectDir;
   SetLength(Result.Args, 0);
+  SetLength(Result.Profiles, 0);
 end;
 
 function DeriveRunConfigs(AProject: TProject): TRunConfigs;
@@ -77,7 +90,10 @@ begin
   begin
     M := AProject.Modules[I];
     if (M.Kind = mkApplication) and (M.Executable <> '') then
+    begin
       Result.Add(ConfigFor(M, M.Name));
+      Result[Result.Count - 1].Derived := True;
+    end;
   end;
 end;
 
@@ -154,6 +170,13 @@ begin
       Continue;
     end;
     C := FindRunConfig(Result, Name);
+    D := E.Find('removed');
+    if (D <> nil) and (D.JSONType = jtBoolean) and D.AsBoolean then
+    begin
+      if C <> nil then
+        Result.Delete(Result.IndexOf(C));
+      Continue;
+    end;
     if C = nil then
     begin
       ModName := StrField(E, 'module');
@@ -174,6 +197,14 @@ begin
       for K := 0 to ArgList.Count - 1 do
         C.Args[K] := ArgList[K].AsString;
     end;
+    A := E.Find('profiles');
+    if (A <> nil) and (A.JSONType = jtArray) then
+    begin
+      ArgList := TJSONArray(A);
+      SetLength(C.Profiles, ArgList.Count);
+      for K := 0 to ArgList.Count - 1 do
+        C.Profiles[K] := ArgList[K].AsString;
+    end;
     Dir := StrField(E, 'workingDirectory');
     if Dir <> '' then
     begin
@@ -182,6 +213,78 @@ begin
       else
         C.WorkingDirectory := NormalisePath(JoinPath(AProject.ProjectDir, Dir));
     end;
+  end;
+end;
+
+function StrArray(const A: TArgs): TJSONArray;
+var
+  I: Int;
+begin
+  Result := TJSONArray.Create();
+  for I := 0 to Length(A) - 1 do
+    Result.Add(A[I]);
+end;
+
+procedure SaveRunConfigs(AFs: IFileSystem; AProject: TProject; AConfigs: TRunConfigs);
+var
+  Root, E: TJSONObject;
+  List: TJSONArray;
+  Derived: TRunConfigs;
+  I: Int;
+  C: TRunConfig;
+  Dir, Base: string;
+begin
+  Root := TJSONObject.Create();
+  List := TJSONArray.Create();
+  Base := IncludeTrailingPathDelimiter(AProject.ProjectDir);
+  for I := 0 to AConfigs.Count - 1 do
+  begin
+    C := AConfigs[I];
+    E := TJSONObject.Create();
+    E.Add('name', C.Name);
+    E.Add('module', C.Module);
+    E.Add('args', StrArray(C.Args));
+    Dir := C.WorkingDirectory;
+    if Dir = AProject.ProjectDir then
+      Dir := '.'
+    else if Copy(Dir, 0, Length(Base)) = Base then
+      Dir := Copy(Dir, Length(Base), Length(Dir) - Length(Base));
+    E.Add('workingDirectory', Dir);
+    E.Add('profiles', StrArray(C.Profiles));
+    List.Add(E);
+  end;
+  { A detected configuration the user removed stays removed. }
+  Derived := DeriveRunConfigs(AProject);
+  for I := 0 to Derived.Count - 1 do
+    if FindRunConfig(AConfigs, Derived[I].Name) = nil then
+    begin
+      E := TJSONObject.Create();
+      E.Add('name', Derived[I].Name);
+      E.Add('removed', True);
+      List.Add(E);
+    end;
+  Root.Add('configurations', List);
+  AFs.WriteText(RunConfigPath(AProject.ProjectDir), Root.FormatJSON() + #10);
+end;
+
+function BuildProfiles(AConfig: TRunConfig; AProject: TProject; ADebug: Boolean): TArgs;
+var
+  I: Int;
+  Has: Boolean;
+begin
+  SetLength(Result, Length(AConfig.Profiles));
+  for I := 0 to Length(AConfig.Profiles) - 1 do
+    Result[I] := AConfig.Profiles[I];
+  if not ADebug or (AProject.AvailableProfiles.IndexOf('debug') < 0) then
+    Exit;
+  Has := False;
+  for I := 0 to Length(Result) - 1 do
+    if Result[I] = 'debug' then
+      Has := True;
+  if not Has then
+  begin
+    SetLength(Result, Length(Result) + 1);
+    Result[Length(Result) - 1] := 'debug';
   end;
 end;
 

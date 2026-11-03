@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing,
-  hx.core.memfs, hx.project.model, hx.project.resolve, hx.project.runconfig;
+  hx.core.memfs, hx.core.process, hx.project.model, hx.project.resolve, hx.project.runconfig;
 
 type
   TRunConfigTests = class(TTestCase)
@@ -27,6 +27,9 @@ type
     procedure TestMalformedFileIsReported;
     procedure TestNoFile;
     procedure TestFind;
+    procedure TestProfiles;
+    procedure TestSaveAndLoad;
+    procedure TestRemovedDetectedConfigStaysRemoved;
   end;
 
 implementation
@@ -136,6 +139,70 @@ begin
   C := DeriveRunConfigs(Aggregator());
   AssertTrue(FindRunConfig(C, 'example-ide') <> nil);
   AssertTrue(FindRunConfig(C, 'other') = nil);
+end;
+
+procedure TRunConfigTests.TestProfiles;
+var
+  C: TRunConfigs;
+  Problems: string;
+  P: TProject;
+begin
+  C := LoadRunConfigs(Fs('{"configurations": [{"name": "example-ide", "profiles": ["release"]}]}'), Aggregator(),
+    Problems);
+  AssertEquals('release', JoinArgs(C[0].Profiles));
+  AssertTrue('detected from the project', C[0].Derived);
+  P := Aggregator();
+  P.AvailableProfiles.Clear();
+  P.AvailableProfiles.Add('debug');
+  P.AvailableProfiles.Add('release');
+  AssertEquals('run builds with its profiles', 'release', JoinArgs(BuildProfiles(C[0], P, False)));
+  AssertEquals('debugging needs the debug profile too', 'release debug', JoinArgs(BuildProfiles(C[0], P, True)));
+  P.AvailableProfiles.Clear();
+  AssertEquals('only when the project has one', 'release', JoinArgs(BuildProfiles(C[0], P, True)));
+end;
+
+procedure TRunConfigTests.TestSaveAndLoad;
+var
+  F: TMemoryFileSystem;
+  C, Back: TRunConfigs;
+  Problems: string;
+  Added: TRunConfig;
+begin
+  F := Fs('');
+  C := LoadRunConfigs(F, Aggregator(), Problems);
+  C[0].Args := Args(['--demo']);
+  C[0].Profiles := Args(['debug']);
+  Added := TRunConfig.Create();
+  Added.Name := 'ide on samples';
+  Added.Module := 'example-ide';
+  Added.WorkingDirectory := '/work/ui/samples';
+  Added.Profiles := Args([]);
+  C.Add(Added);
+  SaveRunConfigs(F, Aggregator(), C);
+  AssertTrue(F.Exists('/work/ui/.ide/run.json'));
+  Back := LoadRunConfigs(F, Aggregator(), Problems);
+  AssertEquals('', Problems);
+  AssertEquals(2, Back.Count);
+  AssertEquals('--demo', JoinArgs(Back[0].Args));
+  AssertEquals('debug', JoinArgs(Back[0].Profiles));
+  AssertEquals('ide on samples', Back[1].Name);
+  AssertEquals('/work/ui/examples/ide/target/mini-ide', Back[1].Executable);
+  AssertEquals('kept relative to the project', '/work/ui/samples', Back[1].WorkingDirectory);
+  AssertTrue(Pos('"workingDirectory": "samples"', F.ReadText('/work/ui/.ide/run.json')) >= 0);
+  AssertFalse(Back[1].Derived);
+end;
+
+procedure TRunConfigTests.TestRemovedDetectedConfigStaysRemoved;
+var
+  F: TMemoryFileSystem;
+  C: TRunConfigs;
+  Problems: string;
+begin
+  F := Fs('');
+  C := LoadRunConfigs(F, Aggregator(), Problems);
+  C.Delete(0);
+  SaveRunConfigs(F, Aggregator(), C);
+  AssertEquals(0, LoadRunConfigs(F, Aggregator(), Problems).Count);
 end;
 
 initialization
