@@ -15,16 +15,35 @@ unit hx.ui.mainwindow;
 interface
 
 uses
-  Generics.Collections,
+  Classes, Generics.Collections, cui.platform,
   cui.toolkit.widget, cui.toolkit.layouts,
   cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
-  hx.project.runconfig, hx.core.breakpoints, hx.core.debugsession,
+  hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel;
 
 type
+  TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
+
+  { Checks one file on a worker thread; ADone runs on the UI thread. }
+  TCheckJob = class(TThread)
+  private
+    FChecker: ICodeChecker;
+    FProject: TProject;
+    FFiles: TList<TProjectFile>;
+    FPath: string;
+    FPlatform: IPlatform;
+    FDone: TCheckDone;
+    procedure Post(AProblems: TList<TDiagnostic>);
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AChecker: ICodeChecker; AProject: TProject; AFiles: TList<TProjectFile>;
+      const APath: string; APlatform: IPlatform; ADone: TCheckDone);
+  end;
+
   THexagramWindow = class(TWindow)
   private
     FProject: TProject;
@@ -55,6 +74,13 @@ type
     FBreakpoints: TBreakpoints;
     FExecPath: string;
     FExecLine: Int;
+    FChecker: ICodeChecker;
+    FCheckJob: TThread;
+    FCheckAgain: string;
+    FProblems: TList<TDiagnostic>;
+    procedure CheckFile(const APath: string);
+    procedure ShowProblems(const APath: string; AProblems: TList<TDiagnostic>);
+    procedure ApplyProblems(ADoc: TEditorDoc);
     procedure ToggleBreakpoint(const APath: string; ALine: Int);
     procedure RefreshDecorations(const APath: string);
     function ResolveSource(const APath: string): string;
@@ -103,6 +129,9 @@ type
     property RunPanel: TRunPanel read FRun;
     property DebugPanel: TDebugPanel read FDebug;
     property Breakpoints: TBreakpoints read FBreakpoints;
+    { Checks files as they are saved; nil for none. }
+    property Checker: ICodeChecker read FChecker write FChecker;
+    function StatusText(AIndex: Int): string;
     procedure StoreSession();
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
@@ -119,7 +148,48 @@ implementation
 uses
   SysUtils,
   cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.dialogs, cui.widgets.codeedit,
-  hx.core.paths, hx.core.keys, hx.ui.icons, hx.ui.keyboard;
+  hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
+
+constructor TCheckJob.Create(AChecker: ICodeChecker; AProject: TProject; AFiles: TList<TProjectFile>;
+  const APath: string; APlatform: IPlatform; ADone: TCheckDone);
+begin
+  FChecker := AChecker;
+  FProject := AProject;
+  FFiles := AFiles;
+  FPath := APath;
+  FPlatform := APlatform;
+  FDone := ADone;
+  inherited Create(False);
+end;
+
+procedure TCheckJob.Post(AProblems: TList<TDiagnostic>);
+var
+  Done: TCheckDone;
+  Path: string;
+begin
+  Done := FDone;
+  Path := FPath;
+  FPlatform.InvokeLater(procedure () begin Done(Path, AProblems); end);
+end;
+
+procedure TCheckJob.Execute;
+var
+  Found: TList<TDiagnostic>;
+begin
+  try
+    Found := FChecker.Check(FProject, FFiles, FPath);
+  except
+    on E: Exception do
+      Found := TList<TDiagnostic>.Create();
+  end;
+  Post(Found);
+end;
+
+function IsWordByte(B: Int): Boolean;
+begin
+  Result := ((B >= 48) and (B <= 57)) or ((B >= 65) and (B <= 90)) or ((B >= 97) and (B <= 122)) or
+    (B = 95) or (B >= 128);
+end;
 
 constructor THexagramWindow.Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem;
   ABuildTool: IBuildTool; ALauncher: IProcessLauncher; const ADebugAdapter, AKeymapId: string);
@@ -143,6 +213,7 @@ begin
   FFiles := CollectProjectFiles(AProject, AFs);
   FBreakpoints := TBreakpoints.Create();
   FExecLine := -1;
+  FProblems := TList<TDiagnostic>.Create();
 
   Root := TVBox.Create(nil);
   Bar := TMenuBar.Create(Root);
@@ -278,6 +349,10 @@ begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
         Self.RefreshDecorations(Self.FEditors.Active().Path);
     end);
+  FEditors.Saved.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if Self <> nil then Self.CheckFile(APath);
+    end);
   FEditors.OnGutter := procedure [Weak Self] (const APath: string; ALine: Int)
     begin
       if Self <> nil then Self.ToggleBreakpoint(APath, ALine);
@@ -327,6 +402,7 @@ end;
 procedure THexagramWindow.UpdateStatus();
 var
   D: TEditorDoc;
+  Msg: string;
 begin
   D := FEditors.Active();
   if D = nil then
@@ -336,10 +412,109 @@ begin
   end
   else
   begin
-    FStatus.SetField(0, OwnerOf(FProject, D.Path) + ' › ' + BaseName(D.Path));
+    if D.Editor.ProblemAt(D.Editor.Caret, Msg) then
+      FStatus.SetField(0, Msg)
+    else
+      FStatus.SetField(0, OwnerOf(FProject, D.Path) + ' › ' + BaseName(D.Path));
     FStatus.SetField(1, IntToStr(D.Editor.Caret.Line + 1) + ':' + IntToStr(D.Editor.Caret.Col + 1));
   end;
   FStatus.SetField(2, FKeymap.Name);
+end;
+
+function THexagramWindow.StatusText(AIndex: Int): string;
+begin
+  Result := FStatus.Field(AIndex);
+end;
+
+{ Check a saved Pascal file on a worker thread; a save during a check
+  checks again when it is done. }
+procedure THexagramWindow.CheckFile(const APath: string);
+begin
+  if (FChecker = nil) or not (EndsWith(LowerCase(APath), '.pas') or EndsWith(LowerCase(APath), '.pp') or
+    EndsWith(LowerCase(APath), '.inc')) then
+    Exit;
+  if FCheckJob <> nil then
+  begin
+    FCheckAgain := APath;
+    Exit;
+  end;
+  FCheckJob := TCheckJob.Create(FChecker, FProject, FFiles, APath, Backend(),
+    procedure [Weak Self] (const APath: string; AProblems: TList<TDiagnostic>)
+    begin
+      if Self <> nil then Self.ShowProblems(APath, AProblems);
+    end);
+end;
+
+procedure THexagramWindow.ShowProblems(const APath: string; AProblems: TList<TDiagnostic>);
+var
+  I, Errors: Int;
+  Again: string;
+  D: TEditorDoc;
+begin
+  if FCheckJob <> nil then
+  begin
+    FCheckJob.WaitFor();
+    FCheckJob := nil;
+  end;
+  { The problems found for APath replace those it had. }
+  for I := FProblems.Count - 1 downto 0 do
+    if FProblems[I].Path = APath then
+      FProblems.Delete(I);
+  Errors := 0;
+  for I := 0 to AProblems.Count - 1 do
+  begin
+    if AProblems[I].Path = '' then
+      Continue;
+    FProblems.Add(AProblems[I]);
+    if AProblems[I].Severity = dsError then
+      Errors := Errors + 1;
+  end;
+  for I := 0 to FEditors.DocCount() - 1 do
+    ApplyProblems(FEditors.Doc(I));
+  D := FEditors.Active();
+  if (AProblems.Count > 0) and (D <> nil) and not D.Editor.ProblemAt(D.Editor.Caret, Again) then
+  begin
+    if AProblems[0].Path <> '' then
+      FStatus.SetField(0, BaseName(AProblems[0].Path) + ':' + IntToStr(AProblems[0].Line + 1) + ': ' +
+        AProblems[0].Message)
+    else
+      FStatus.SetField(0, AProblems[0].Message);
+  end;
+  Again := FCheckAgain;
+  FCheckAgain := '';
+  if Again <> '' then
+    CheckFile(Again);
+end;
+
+procedure THexagramWindow.ApplyProblems(ADoc: TEditorDoc);
+var
+  P: TCodeProblems;
+  I, N, Len: Int;
+  Line: string;
+begin
+  N := 0;
+  SetLength(P, 0);
+  for I := 0 to FProblems.Count - 1 do
+    if FProblems[I].Path = ADoc.Path then
+    begin
+      SetLength(P, N + 1);
+      { The compiler gives a position; underline the word there. }
+      Len := 1;
+      if FProblems[I].Line < ADoc.Editor.LineCount() then
+      begin
+        Line := ADoc.Editor.Line(FProblems[I].Line);
+        while (FProblems[I].Col + Len < Length(Line)) and IsWordByte(Line[FProblems[I].Col + Len]) do
+          Len := Len + 1;
+      end;
+      if FProblems[I].Severity = dsError then
+        P[N] := CodeProblem(FProblems[I].Line, FProblems[I].Col, Len, TColor.FromHex('#db3b4b'),
+          FProblems[I].Message)
+      else
+        P[N] := CodeProblem(FProblems[I].Line, FProblems[I].Col, Len, TColor.FromHex('#e66d17'),
+          FProblems[I].Message);
+      N := N + 1;
+    end;
+  ADoc.Editor.SetProblems(P);
 end;
 
 procedure THexagramWindow.UpdateToolButtons();

@@ -14,6 +14,9 @@
     hexagram-cli build <project.xml | directory> [goal]
       Runs a PasBuild goal (compile by default) and prints each problem as
       "<severity> <file>:<line>:<col>: <message>"; exit code 1 on failure.
+    hexagram-cli check <project.xml | directory> <file>
+      Checks a file as the editor does on save (blaise --check) and prints
+      each problem as "<severity> <file>:<line>:<col>: <message>".
     hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]
       Builds the run configuration's module with the debug profile and runs
       it under the debug adapter ($HEXAGRAM_DEBUG_ADAPTER, else pdr-dap);
@@ -26,7 +29,7 @@ program HexagramCli;
 uses
   SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
-  hx.core.dap, hx.core.breakpoints, hx.core.debugsession,
+  hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files;
 
 type
@@ -58,6 +61,7 @@ procedure Usage();
 begin
   WriteLn(StdErr, 'usage: hexagram-cli project <project.xml | directory> [-p profile[,profile]] [--pasbuild <path>] [--compiler <blaise>]');
   WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
+  WriteLn(StdErr, '       hexagram-cli check <project.xml | directory> <file>');
   WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
@@ -232,6 +236,50 @@ begin
     WriteLn('  ', S.Variables[I].Scope, ' ', S.Variables[I].Name, ' = ', S.Variables[I].Value);
 end;
 
+function RunCheck(): Int;
+var
+  F, Path, Sev: string;
+  Tool: IBuildTool;
+  P: TProject;
+  Files: TList<TProjectFile>;
+  D: TList<TDiagnostic>;
+  I: Int;
+begin
+  if ParamCount() < 3 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  F := ProjectFileOf(ParamStr(2));
+  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
+  try
+    P := Tool.Resolve(F, Args([]));
+  except
+    on X: EBuildToolError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', X.Message);
+      Exit(1);
+    end;
+  end;
+  Files := CollectProjectFiles(P, TLocalFileSystem.Create());
+  Path := ResolveBreakFile(ParamStr(3), Files);
+  if Path = '' then
+  begin
+    WriteLn(StdErr, 'hexagram-cli: no such source: ', ParamStr(3));
+    Exit(2);
+  end;
+  D := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), TLocalFileSystem.Create())
+    .Check(P, Files, Path);
+  for I := 0 to D.Count - 1 do
+  begin
+    if D[I].Severity = dsError then Sev := 'error' else Sev := 'warning';
+    WriteLn(Sev, ' ', D[I].Path, ':', D[I].Line + 1, ':', D[I].Col + 1, ': ', D[I].Message);
+  end;
+  if D.Count = 0 then
+    WriteLn('no problems');
+  Result := 0;
+end;
+
 function RunDebug(): Int;
 var
   F, ConfigName, Spec, Problems, Path, O, E, Body: string;
@@ -388,6 +436,8 @@ begin
     Halt(RunBuild());
   if ParamStr(1) = 'debug' then
     Halt(RunDebug());
+  if ParamStr(1) = 'check' then
+    Halt(RunCheck());
   Usage();
   Halt(2);
 end.

@@ -23,7 +23,7 @@ uses
   cui.platform, cui.platform.headless, cui.platform.native,
   cui.toolkit.widget, cui.toolkit.testing,
   hx.core.paths, hx.core.process, hx.core.files, hx.project.model, hx.project.buildtool,
-  hx.project.pasbuild, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
+  hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.core.keymap, hx.ui.mainwindow, hx.app.startwindow;
 
 var
@@ -66,6 +66,14 @@ begin
   {$ENDIF}
 end;
 
+{ The IDE window on AProject, with the real adapters. }
+function NewMainWindow(AProject: TProject): THexagramWindow;
+begin
+  Result := THexagramWindow.Create(App, AProject, Fs, NewBuildTool(), TLocalProcessLauncher.Create(),
+    DefaultDebugAdapter(), DefaultKeymap());
+  Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
+end;
+
 procedure OpenProject(const AFile: string);
 var
   P: TProject;
@@ -80,7 +88,7 @@ begin
         OpenProject(AProjectFile);
       end)
   else
-    W := THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultDebugAdapter(), DefaultKeymap());
+    W := NewMainWindow(P);
   W.Show();
 end;
 
@@ -99,7 +107,7 @@ begin
   begin
     P := Resolve(F, Problem);
     if P <> nil then
-      Exit(THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultDebugAdapter(), DefaultKeymap()));
+      Exit(NewMainWindow(P));
   end;
   Result := TStartWindow.Create(App, Problem, GetCurrentDir(),
     procedure (const AProjectFile: string)

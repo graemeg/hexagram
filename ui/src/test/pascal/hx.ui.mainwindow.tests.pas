@@ -53,6 +53,7 @@ type
     procedure TestToggleBreakpoint;
     procedure TestGutterClickTogglesBreakpoint;
     procedure TestDebugShowsExecutionPoint;
+    procedure TestSaveChecksTheFile;
   end;
 
 implementation
@@ -415,6 +416,35 @@ begin
   AssertFalse('no arrow once it ends', HasGlyph(E, 2, ggArrow));
   AssertTrue('the breakpoint stays', HasGlyph(E, 1, ggDot));
   FWin.DebugPanel.Stop();
+end;
+
+procedure TMainWindowTests.TestSaveChecksTheFile;
+var
+  D: TTestDriver;
+  C: TFakeChecker;
+  E: TCodeEditor;
+  Tries: Int;
+begin
+  D := Driver();
+  C := TFakeChecker.Create();
+  FWin.Checker := C;
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(0, 0);
+  D.TypeText('{ x }');
+  D.PressChar('s', [mdControl]);
+  Tries := 0;
+  while (E.ProblemCount() = 0) and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertEquals('/w/app/src/main/pascal/App.pas;', C.Checked);
+  AssertEquals('a squiggle', 1, E.ProblemCount());
+  AssertEquals(1, E.Problem(0).Line);
+  { The caret on the problem shows its message. }
+  E.SetCaret(1, 1);
+  AssertTrue(FWin.StatusText(0), Pos('Undeclared variable', FWin.StatusText(0)) >= 0);
 end;
 
 initialization

@@ -66,6 +66,17 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | Fixed, `f932c743`
 | hx.ui.mainwindow.tests failed to compile.
 
+| 9
+| A unit compiled as the top-level source (`--source unit.pas`) with
+  prebuilt dependencies that use a generic signal type fails with "Unknown
+  type 'TAction<Int64>' for field in 'TSignalSlot<Int64>' at line 0 col
+  0", without the dependencies' sources on the unit path.  Builds go
+  through a program and are not affected.
+  `BUG-20261103-unit-mode-generic-instance`.
+| Open
+| The checker checks the program or bootstrap program, with the complete
+  unit path (PasBuild P6).
+
 | 6
 | A statement whose chain goes on past a call three links in
   (`W.A.Active().Sig.Emit(1)`) failed to parse ("Expected 'end' but got

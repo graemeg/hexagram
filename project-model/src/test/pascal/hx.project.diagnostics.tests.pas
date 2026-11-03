@@ -24,6 +24,8 @@ type
     procedure TestWarning;
     procedure TestDuplicatesAndNoise;
     procedure TestUnknownFileKeepsMessage;
+    procedure TestJsonDiagnostics;
+    procedure TestJsonIgnoresOtherLines;
   end;
 
 implementation
@@ -111,6 +113,35 @@ begin
   AssertEquals(1, D.Count);
   AssertEquals('', D[0].Path);
   AssertEquals('some.other.unit', D[0].Unit_);
+end;
+
+procedure TDiagnosticsTests.TestJsonDiagnostics;
+var
+  D: TList<TDiagnostic>;
+begin
+  D := ParseJsonDiagnostics(
+    '{"severity":"warning","kind":"semantic","message":"loop variable ''I'' is unsigned","line":4,"col":3,"unit":"hx.ui.mainwindow"}' + #10 +
+    '{"severity":"error","kind":"parse","message":"Expected ''end'' but got ''.''","line":9,"col":24,"file":"/w/ui/src/main/pascal/hx.ui.mainwindow.pas"}' + #10,
+    Project(), Files());
+  AssertEquals(2, D.Count);
+  AssertTrue(D[0].Severity = dsWarning);
+  AssertEquals('/w/ui/src/main/pascal/hx.ui.mainwindow.pas', D[0].Path);
+  AssertEquals(3, D[0].Line);
+  AssertEquals(2, D[0].Col);
+  AssertTrue(D[1].Severity = dsError);
+  AssertEquals('/w/ui/src/main/pascal/hx.ui.mainwindow.pas', D[1].Path);
+  AssertEquals('Expected ''end'' but got ''.''', D[1].Message);
+end;
+
+procedure TDiagnosticsTests.TestJsonIgnoresOtherLines;
+var
+  D: TList<TDiagnostic>;
+begin
+  D := ParseJsonDiagnostics('note: something' + #10 + 'not json {' + #10 +
+    '{"severity":"error","kind":"unit","message":"Unit not found: foo"}', Project(), Files());
+  AssertEquals(1, D.Count);
+  AssertEquals('no position', '', D[0].Path);
+  AssertEquals('Unit not found: foo', D[0].Message);
 end;
 
 initialization

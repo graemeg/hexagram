@@ -13,7 +13,8 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections, json.types, json.parser,
-  hx.core.process, hx.core.dap, hx.project.model, hx.project.buildtool;
+  hx.core.process, hx.core.dap, hx.project.model, hx.project.buildtool, hx.project.files,
+  hx.project.diagnostics, hx.project.checker;
 
 type
   { Records the goals it is asked for; answers with ExitCode and Output
@@ -77,6 +78,13 @@ type
     function WaitForExit(): Int;
     procedure Terminate();
     procedure Kill();
+  end;
+
+  { Reports one error on line 2 of every file it is asked about. }
+  TFakeChecker = class(ICodeChecker)
+  public
+    Checked: string;
+    function Check(AProject: TProject; AFiles: TList<TProjectFile>; const APath: string): TList<TDiagnostic>;
   end;
 
   TFakeLauncher = class(IProcessLauncher)
@@ -367,6 +375,22 @@ end;
 procedure TFakeAdapter.Kill();
 begin
   CloseInput();
+end;
+
+function TFakeChecker.Check(AProject: TProject; AFiles: TList<TProjectFile>;
+  const APath: string): TList<TDiagnostic>;
+var
+  D: TDiagnostic;
+begin
+  Checked := Checked + APath + ';';
+  Result := TList<TDiagnostic>.Create();
+  D.Severity := dsError;
+  D.Message := 'Undeclared variable ''Frob''';
+  D.Path := APath;
+  D.Unit_ := '';
+  D.Line := 1;
+  D.Col := 0;
+  Result.Add(D);
 end;
 
 end.

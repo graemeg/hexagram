@@ -35,11 +35,16 @@ type
 
 function ParseDiagnostics(const AOutput: string; AProject: TProject;
   AFiles: TList<TProjectFile>): TList<TDiagnostic>;
+{ From `blaise --check --diagnostics=json`: one JSON object per line
+  (severity, kind, message, line, col, and unit or file); other lines are
+  ignored. }
+function ParseJsonDiagnostics(const AOutput: string; AProject: TProject;
+  AFiles: TList<TProjectFile>): TList<TDiagnostic>;
 
 implementation
 
 uses
-  SysUtils, hx.core.text, hx.core.paths;
+  SysUtils, json.types, json.parser, hx.core.text, hx.core.paths;
 
 function AfterPrefix(const ALine, APrefix: string; out ARest: string): Boolean;
 var
@@ -142,6 +147,76 @@ begin
       Continue;
     Seen[Key] := True;
     Result.Add(D);
+  end;
+end;
+
+function JStr(AObj: TJSONObject; const AName: string): string;
+var
+  D: TJSONData;
+begin
+  D := AObj.Find(AName);
+  if (D = nil) or D.IsNull() then
+    Result := ''
+  else
+    Result := D.AsString;
+end;
+
+function JInt(AObj: TJSONObject; const AName: string): Int;
+var
+  D: TJSONData;
+begin
+  D := AObj.Find(AName);
+  if (D <> nil) and (D.JSONType = jtNumber) then
+    Result := Int(D.AsInt64)
+  else
+    Result := 0;
+end;
+
+function ParseJsonDiagnostics(const AOutput: string; AProject: TProject;
+  AFiles: TList<TProjectFile>): TList<TDiagnostic>;
+var
+  Lines: TList<string>;
+  I: Int;
+  L, Where: string;
+  Data: TJSONData;
+  O: TJSONObject;
+  Diag: TDiagnostic;
+begin
+  Result := TList<TDiagnostic>.Create();
+  Lines := SplitLines(AOutput);
+  for I := 0 to Lines.Count - 1 do
+  begin
+    L := Trim(Lines[I]);
+    if not StartsWith(L, '{') then
+      Continue;
+    try
+      Data := TJSONParser.Create(L).Parse();
+    except
+      on E: Exception do
+        Continue;
+    end;
+    if Data.JSONType <> jtObject then
+      Continue;
+    O := TJSONObject(Data);
+    if JStr(O, 'severity') = 'warning' then
+      Diag.Severity := dsWarning
+    else
+      Diag.Severity := dsError;
+    Diag.Message := JStr(O, 'message');
+    Where := JStr(O, 'file');
+    if Where = '' then
+      Where := JStr(O, 'unit');
+    Diag.Unit_ := Where;
+    Diag.Path := '';
+    if Where <> '' then
+      Diag.Path := FindFile(Where, AProject, AFiles);
+    Diag.Line := JInt(O, 'line') - 1;
+    if Diag.Line < 0 then
+      Diag.Line := 0;
+    Diag.Col := JInt(O, 'col') - 1;
+    if Diag.Col < 0 then
+      Diag.Col := 0;
+    Result.Add(Diag);
   end;
 end;
 

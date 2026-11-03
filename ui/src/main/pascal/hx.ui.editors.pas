@@ -54,6 +54,8 @@ type
     ActiveChanged: TNotifySignal;
     { The active editor's caret moved. }
     CaretMoved: TNotifySignal;
+    { A file was saved (its path). }
+    Saved: TSignal<string>;
     constructor Create(AParent: TWidget; AFs: IFileSystem; AReadOnly: TReadOnlyQuery);
     { Open APath (or switch to it) with the caret at ALine, ACol (0-based;
       -1 keeps the current position).  False when it cannot be read. }
@@ -108,6 +110,7 @@ begin
   FRecent := TList<string>.Create();
   ActiveChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
+  Saved := TSignal<string>.Create();
   Layout.Stretch := 1;
   FTabs := TTabControl.Create(Self);
   FTabs.Closable := True;
@@ -296,6 +299,7 @@ begin
   end;
   ADoc.Modified := False;
   UpdateTitle(ADoc);
+  Saved.Emit(ADoc.Path);
   Result := True;
 end;
 

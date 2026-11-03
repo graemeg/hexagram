@@ -32,8 +32,10 @@ owner reviews them.
 | B3
 | Check-only mode, JSON diagnostics, machine-readable test results,
   `--emit-xref`, front end as a library module.
-| Phases 2–3.
-| Planned
+| `--check` and `--diagnostics=json` done (Blaise `53289560`): squiggles on
+  save.  Test results, `--emit-xref` and the library front end remain
+  (Phases 2–3).
+| Partly done
 | B4
 | `TDictionary` could not list its keys or values.
 | hx.core.memfs.
@@ -83,6 +85,12 @@ owner reviews them.
   with `-f`.
 | Opening `examples/debug-demo` resolved the whole Hexagram project.
 | Fixed, PasBuild `hexagram` branch `5e2be88`
+| P6
+| `resolve` left out the dependency source directories a Blaise compile
+  puts on the unit path, so checking with its unit path failed on generic
+  bodies ("Unknown type 'TAction<Int64>'").
+| Squiggles on save.
+| Fixed, PasBuild `hexagram` branch `9a78a76`
 |===
 
 == blaise-canvas-ui
