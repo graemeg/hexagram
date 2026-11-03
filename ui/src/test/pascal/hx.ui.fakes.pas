@@ -12,7 +12,8 @@ unit hx.ui.fakes;
 interface
 
 uses
-  SysUtils, Classes, Generics.Collections, hx.core.process, hx.project.model, hx.project.buildtool;
+  SysUtils, Classes, Generics.Collections, json.types, json.parser,
+  hx.core.process, hx.core.dap, hx.project.model, hx.project.buildtool;
 
 type
   { Records the goals it is asked for; answers with ExitCode and Output
@@ -20,6 +21,7 @@ type
   TFakeBuildTool = class(IBuildTool)
   public
     Goals: string;
+    LastProfiles: string;
     ExitCode: Int;
     Output: string;
     constructor Create();
@@ -49,10 +51,39 @@ type
     procedure Kill();
   end;
 
+  { A debug adapter that answers like pdr-dap: the program stops at the
+    first breakpoint set (or on entry), next stops a line further on,
+    continue ends it.  Its stderr carries the program's output. }
+  TFakeAdapter = class(IRunningProcess)
+  private
+    FLock: TCriticalSection;
+    FDecoder: TDapDecoder;
+    FOut: TList<string>;
+    FErr: TList<string>;
+    FSeq: Int;
+    FClosed: Boolean;
+    FLine: Int;
+    procedure Reply(ARequest: TJSONObject; const ABody: string);
+    procedure Emit(const AEvent, ABody: string);
+    procedure Handle(const ABody: string);
+  public
+    Requests: TList<string>;
+    BreakLine: Int;
+    constructor Create();
+    function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
+    function Write(const AData: string): Boolean;
+    procedure CloseInput();
+    function Running(): Boolean;
+    function WaitForExit(): Int;
+    procedure Terminate();
+    procedure Kill();
+  end;
+
   TFakeLauncher = class(IProcessLauncher)
   public
     Launched: TList<TProcessSpec>;
     Next: TFakeProcess;
+    NextAdapter: TFakeAdapter;
     Fail: Boolean;
     constructor Create();
     function Launch(const ASpec: TProcessSpec): IRunningProcess;
@@ -77,6 +108,7 @@ begin
   if AModule <> '' then
     Goals := Goals + ' -m ' + AModule;
   Goals := Goals + ';';
+  LastProfiles := JoinArgs(AProfiles);
   Result.ExitCode := ExitCode;
   Result.Output := Output;
   Result.Error := '';
@@ -173,10 +205,168 @@ begin
   if Fail then
     raise EProcessError.Create('cannot start ' + ASpec.Executable + ': No such file or directory');
   Launched.Add(ASpec);
+  if NextAdapter <> nil then
+  begin
+    Result := NextAdapter;
+    NextAdapter := nil;
+    Exit;
+  end;
   if Next = nil then
     Next := TFakeProcess.Create(['hello' + #10], 0, False);
   Result := Next;
   Next := nil;
+end;
+
+constructor TFakeAdapter.Create();
+begin
+  FLock := TCriticalSection.Create();
+  FDecoder := TDapDecoder.Create();
+  FOut := TList<string>.Create();
+  FErr := TList<string>.Create();
+  Requests := TList<string>.Create();
+end;
+
+procedure TFakeAdapter.Reply(ARequest: TJSONObject; const ABody: string);
+begin
+  FSeq := FSeq + 1;
+  FOut.Add(DapEncode('{"seq": ' + IntToStr(FSeq) + ', "type": "response", "request_seq": ' +
+    ARequest.Find('seq').AsString + ', "success": true, "command": "' + ARequest.Find('command').AsString +
+    '", "body": ' + ABody + '}'));
+end;
+
+procedure TFakeAdapter.Emit(const AEvent, ABody: string);
+begin
+  FSeq := FSeq + 1;
+  FOut.Add(DapEncode('{"seq": ' + IntToStr(FSeq) + ', "type": "event", "event": "' + AEvent +
+    '", "body": ' + ABody + '}'));
+end;
+
+procedure TFakeAdapter.Handle(const ABody: string);
+var
+  R, A: TJSONObject;
+  Cmd: string;
+  Bps: TJSONArray;
+begin
+  R := TJSONObject(TJSONParser.Create(ABody).Parse());
+  Cmd := R.Find('command').AsString;
+  Requests.Add(Cmd);
+  A := nil;
+  if R.Find('arguments') <> nil then
+    A := TJSONObject(R.Find('arguments'));
+  if Cmd = 'launch' then
+  begin
+    Reply(R, '{}');
+    Emit('initialized', '{}');
+  end
+  else if Cmd = 'setBreakpoints' then
+  begin
+    Bps := TJSONArray(A.Find('breakpoints'));
+    if (Bps.Count > 0) and (BreakLine = 0) then
+      BreakLine := Int(TJSONObject(Bps[0]).Find('line').AsInt64);
+    Reply(R, '{"breakpoints": []}');
+  end
+  else if Cmd = 'configurationDone' then
+  begin
+    Reply(R, '{}');
+    FErr.Add('program output' + #10);
+    if BreakLine = 0 then
+      BreakLine := 1;
+    FLine := BreakLine;
+    Emit('stopped', '{"reason": "breakpoint", "threadId": 1}');
+  end
+  else if Cmd = 'stackTrace' then
+    Reply(R, '{"stackFrames": [{"id": 0, "name": "Work", "line": ' + IntToStr(FLine) +
+      ', "source": {"name": "App.pas", "path": "App.pas"}}, ' +
+      '{"id": 1, "name": "main", "line": 4, "source": {"name": "App.pas", "path": "App.pas"}}]}')
+  else if Cmd = 'scopes' then
+    Reply(R, '{"scopes": [{"name": "Locals", "variablesReference": 1}]}')
+  else if Cmd = 'variables' then
+    Reply(R, '{"variables": [{"name": "N", "value": "' + IntToStr(FLine) + '", "type": "Int64", "variablesReference": 0}]}')
+  else if Cmd = 'evaluate' then
+    Reply(R, '{"result": "42", "type": "Int64", "variablesReference": 0}')
+  else if (Cmd = 'next') or (Cmd = 'stepIn') or (Cmd = 'stepOut') then
+  begin
+    Reply(R, '{}');
+    FLine := FLine + 1;
+    Emit('stopped', '{"reason": "step", "threadId": 1}');
+  end
+  else if Cmd = 'continue' then
+  begin
+    Reply(R, '{"allThreadsContinued": true}');
+    Emit('exited', '{"exitCode": 0}');
+    Emit('terminated', '{}');
+  end
+  else if Cmd = 'disconnect' then
+  begin
+    Reply(R, '{}');
+    FClosed := True;
+  end
+  else
+    Reply(R, '{}');
+end;
+
+function TFakeAdapter.Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
+begin
+  AOutput := '';
+  AError := '';
+  FLock.Enter();
+  try
+    if FOut.Count > 0 then
+    begin
+      AOutput := FOut[0];
+      FOut.Delete(0);
+    end;
+    if FErr.Count > 0 then
+    begin
+      AError := FErr[0];
+      FErr.Delete(0);
+    end;
+    Result := (AOutput <> '') or (AError <> '') or not FClosed;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TFakeAdapter.Write(const AData: string): Boolean;
+var
+  Body: string;
+begin
+  FLock.Enter();
+  try
+    FDecoder.Feed(AData);
+    while FDecoder.Next(Body) do
+      Handle(Body);
+    Result := not FClosed;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+procedure TFakeAdapter.CloseInput();
+begin
+  FLock.Enter();
+  FClosed := True;
+  FLock.Leave();
+end;
+
+function TFakeAdapter.Running(): Boolean;
+begin
+  Result := not FClosed;
+end;
+
+function TFakeAdapter.WaitForExit(): Int;
+begin
+  Result := 0;
+end;
+
+procedure TFakeAdapter.Terminate();
+begin
+  CloseInput();
+end;
+
+procedure TFakeAdapter.Kill();
+begin
+  CloseInput();
 end;
 
 end.

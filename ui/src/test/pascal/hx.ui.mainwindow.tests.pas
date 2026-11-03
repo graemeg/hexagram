@@ -17,7 +17,8 @@ uses
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
-  hx.ui.editors, hx.ui.findbar, hx.ui.fakes;
+  hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
+  hx.core.debugsession;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -30,6 +31,8 @@ type
     FLauncher: TFakeLauncher;
     function Project(): TProject;
     procedure WaitForRun();
+    procedure WaitForPause(ALine: Int);
+    function HasGlyph(AEditor: TCodeEditor; ALine: Int; AGlyph: TGutterGlyph): Boolean;
     function Driver(): TTestDriver;
     function TopChooser(): TChooserPopup;
   published
@@ -47,6 +50,9 @@ type
     procedure TestRunBuildsAndRuns;
     procedure TestRunAfterFailedBuildShowsProblems;
     procedure TestChooseRunConfiguration;
+    procedure TestToggleBreakpoint;
+    procedure TestGutterClickTogglesBreakpoint;
+    procedure TestDebugShowsExecutionPoint;
   end;
 
 implementation
@@ -77,7 +83,7 @@ begin
   FApp := TApplication.Create(FPlatform);
   FTool := TFakeBuildTool.Create();
   FLauncher := TFakeLauncher.Create();
-  FWin := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'hexagram-windows');
+  FWin := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
 end;
@@ -233,7 +239,7 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
   FWin.StoreSession();
   AssertTrue(FFs.Exists('/w/app/.ide/session.json'));
-  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'hexagram-windows');
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
   AssertEquals(2, W2.Editors.DocCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
@@ -322,6 +328,93 @@ begin
   WaitForRun();
   AssertEquals(2, FLauncher.Launched.Count);
   AssertEquals('data.txt', FLauncher.Launched[1].Args[0]);
+end;
+
+function TMainWindowTests.HasGlyph(AEditor: TCodeEditor; ALine: Int; AGlyph: TGutterGlyph): Boolean;
+var
+  I: Int;
+begin
+  for I := 0 to AEditor.DecorationCount() - 1 do
+    if (AEditor.Decoration(I).Line = ALine) and (AEditor.Decoration(I).Glyph = AGlyph) then
+      Exit(True);
+  Result := False;
+end;
+
+procedure TMainWindowTests.WaitForPause(ALine: Int);
+var
+  Tries: Int;
+  S: TDebugSession;
+begin
+  Tries := 0;
+  repeat
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+    S := FWin.DebugPanel.Session();
+  until ((S <> nil) and (S.State = dbsPaused) and (S.Frames.Count > 0) and (S.Frames[0].Line = ALine)) or
+    (Tries > 200000);
+  for Tries := 1 to 1000 do
+    FPlatform.ProcessPending();
+  AssertTrue('paused at line ' + IntToStr(ALine), (S <> nil) and (S.State = dbsPaused));
+end;
+
+procedure TMainWindowTests.TestToggleBreakpoint;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 2, 0);
+  E := FWin.Editors.Active().Editor;
+  D.PressKey(kcF8, [mdControl]);
+  AssertTrue(FWin.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 2));
+  AssertTrue('a dot in the gutter', HasGlyph(E, 2, ggDot));
+  D.PressKey(kcF8, [mdControl]);
+  AssertEquals(0, FWin.Breakpoints.Count());
+  AssertFalse(HasGlyph(E, 2, ggDot));
+end;
+
+procedure TMainWindowTests.TestGutterClickTogglesBreakpoint;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.Editors.Active().Editor.GutterClicked.Emit(1);
+  AssertTrue(FWin.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 1));
+end;
+
+procedure TMainWindowTests.TestDebugShowsExecutionPoint;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Tries: Int;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  FLauncher.NextAdapter := TFakeAdapter.Create();
+  FWin.Breakpoints.Toggle('/w/app/src/main/pascal/App.pas', 1);
+  D.PressKey(kcF9, [mdShift]);
+  AssertTrue('Debug tool window shown', ssChecked in D.Find(srButton, 'Debug').States);
+  WaitForPause(1);
+  AssertEquals('built with the debug profile', 'debug', FTool.LastProfiles);
+  { The frame's relative path is found among the project's files. }
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals(1, E.Caret.Line);
+  AssertTrue('execution arrow', HasGlyph(E, 1, ggArrow));
+  D.PressKey(kcF8, []);
+  WaitForPause(2);
+  AssertTrue('arrow moved', HasGlyph(E, 2, ggArrow) and not HasGlyph(E, 1, ggArrow));
+  D.PressKey(kcF9, []);
+  Tries := 0;
+  while (FWin.DebugPanel.Session().State <> dbsEnded) and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertFalse('no arrow once it ends', HasGlyph(E, 2, ggArrow));
+  AssertTrue('the breakpoint stays', HasGlyph(E, 1, ggDot));
+  FWin.DebugPanel.Stop();
 end;
 
 initialization

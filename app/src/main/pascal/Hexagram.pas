@@ -80,7 +80,7 @@ begin
         OpenProject(AProjectFile);
       end)
   else
-    W := THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultKeymap());
+    W := THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultDebugAdapter(), DefaultKeymap());
   W.Show();
 end;
 
@@ -99,7 +99,7 @@ begin
   begin
     P := Resolve(F, Problem);
     if P <> nil then
-      Exit(THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultKeymap()));
+      Exit(THexagramWindow.Create(App, P, Fs, NewBuildTool(), TLocalProcessLauncher.Create(), DefaultDebugAdapter(), DefaultKeymap()));
   end;
   Result := TStartWindow.Create(App, Problem, GetCurrentDir(),
     procedure (const AProjectFile: string)

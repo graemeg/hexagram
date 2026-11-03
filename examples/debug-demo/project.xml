@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>debug-demo</name>
+  <version>0.1.0</version>
+  <author>Graeme Geldenhuys</author>
+  <license>Apache-2.0 WITH Swift-exception</license>
+  <description>A small program for trying Hexagram's debugger</description>
+
+  <build>
+    <packaging>application</packaging>
+    <mainSource>DebugDemo.pas</mainSource>
+    <executableName>debug-demo</executableName>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>debug</id>
+      <compilerOptions>
+        <option>--debug</option>
+        <option>--debug-opdf</option>
+      </compilerOptions>
+    </profile>
+  </profiles>
+</project>

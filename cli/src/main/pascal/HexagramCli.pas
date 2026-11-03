@@ -14,6 +14,10 @@
     hexagram-cli build <project.xml | directory> [goal]
       Runs a PasBuild goal (compile by default) and prints each problem as
       "<severity> <file>:<line>:<col>: <message>"; exit code 1 on failure.
+    hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]
+      Builds the run configuration's module with the debug profile and runs
+      it under the debug adapter ($HEXAGRAM_DEBUG_ADAPTER, else pdr-dap);
+      at each stop prints the frames and variables, then resumes.
 
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
@@ -21,8 +25,31 @@ program HexagramCli;
 
 uses
   SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
-  hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics,
+  hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
+  hx.core.dap, hx.core.breakpoints, hx.core.debugsession,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files;
+
+type
+  TCliDebugView = class(IDebugView)
+  public
+    procedure StateChanged();
+    procedure Output(const AText: string; AError: Boolean);
+    procedure Evaluated(const AExpression, AResult: string; AOk: Boolean);
+  end;
+
+procedure TCliDebugView.StateChanged();
+begin
+end;
+
+procedure TCliDebugView.Output(const AText: string; AError: Boolean);
+begin
+  Write('| ', AText);
+end;
+
+procedure TCliDebugView.Evaluated(const AExpression, AResult: string; AOk: Boolean);
+begin
+  WriteLn('  ', AExpression, ' = ', AResult);
+end;
 
 const
   Version = '0.1.0-SNAPSHOT';
@@ -31,6 +58,7 @@ procedure Usage();
 begin
   WriteLn(StdErr, 'usage: hexagram-cli project <project.xml | directory> [-p profile[,profile]] [--pasbuild <path>] [--compiler <blaise>]');
   WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
+  WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--config <name>]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -177,6 +205,172 @@ begin
   Result := Ord(R.ExitCode <> 0);
 end;
 
+{ APath as given when it exists, else the project file it names. }
+function ResolveBreakFile(const APath: string; AFiles: TList<TProjectFile>): string;
+var
+  I: Int;
+begin
+  if FileExists(APath) then
+    Exit(NormalisePath(JoinPath(GetCurrentDir(), APath)));
+  for I := 0 to AFiles.Count - 1 do
+    if (AFiles[I].RelativePath = APath) or (BaseName(AFiles[I].Path) = APath) then
+      Exit(AFiles[I].Path);
+  Result := '';
+end;
+
+procedure PrintStop(S: TDebugSession);
+var
+  I: Int;
+begin
+  WriteLn('stopped (', S.StopReason, ')', ' ', S.StopText);
+  for I := 0 to S.Frames.Count - 1 do
+    if S.Frames[I].Path <> '' then
+      WriteLn('  #', I, ' ', S.Frames[I].Name, ' at ', BaseName(S.Frames[I].Path), ':', S.Frames[I].Line + 1)
+    else
+      WriteLn('  #', I, ' ', S.Frames[I].Name);
+  for I := 0 to S.Variables.Count - 1 do
+    WriteLn('  ', S.Variables[I].Scope, ' ', S.Variables[I].Name, ' = ', S.Variables[I].Value);
+end;
+
+function RunDebug(): Int;
+var
+  F, ConfigName, Spec, Problems, Path, O, E, Body: string;
+  I, Colon, Line: Int;
+  Tool: IBuildTool;
+  P: TProject;
+  Configs: TRunConfigs;
+  C: TRunConfig;
+  Files: TList<TProjectFile>;
+  Bps: TBreakpoints;
+  R: TProcessResult;
+  PSpec: TProcessSpec;
+  Adapter: IRunningProcess;
+  L: TDebugLaunch;
+  Session: TDebugSession;
+  Decoder: TDapDecoder;
+  Shown: Boolean;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  F := ProjectFileOf(ParamStr(2));
+  ConfigName := '';
+  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
+  try
+    P := Tool.Resolve(F, Args([]));
+  except
+    on X: EBuildToolError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', X.Message);
+      Exit(1);
+    end;
+  end;
+  Files := CollectProjectFiles(P, TLocalFileSystem.Create());
+  Bps := TBreakpoints.Create();
+  I := 3;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--break') and (I < ParamCount()) then
+    begin
+      Spec := ParamStr(I + 1);
+      Colon := -1;
+      for Line := Length(Spec) - 1 downto 0 do
+        if Spec[Line] = 58 then  // ':'
+        begin
+          Colon := Line;
+          Break;
+        end;
+      Path := '';
+      if Colon > 0 then
+        Path := ResolveBreakFile(Copy(Spec, 0, Colon), Files);
+      if Path = '' then
+      begin
+        WriteLn(StdErr, 'hexagram-cli: no such source: ', Spec);
+        Exit(2);
+      end;
+      Bps.Toggle(Path, StrToIntDef(Copy(Spec, Colon + 1, Length(Spec) - Colon - 1), 1) - 1);
+      I := I + 2;
+    end
+    else if (ParamStr(I) = '--config') and (I < ParamCount()) then
+    begin
+      ConfigName := ParamStr(I + 1);
+      I := I + 2;
+    end
+    else
+    begin
+      Usage();
+      Exit(2);
+    end;
+  end;
+  Configs := LoadRunConfigs(TLocalFileSystem.Create(), P, Problems);
+  if Problems <> '' then
+    WriteLn(StdErr, Problems);
+  C := nil;
+  if ConfigName <> '' then
+    C := FindRunConfig(Configs, ConfigName)
+  else if Configs.Count > 0 then
+    C := Configs[0];
+  if C = nil then
+  begin
+    WriteLn(StdErr, 'hexagram-cli: no run configuration to debug');
+    Exit(1);
+  end;
+  R := Tool.RunGoal(F, 'compile', C.Module, Args(['debug']));
+  if R.ExitCode <> 0 then
+  begin
+    WriteLn(AllOutput(R));
+    WriteLn('build failed');
+    Exit(1);
+  end;
+  PSpec.Executable := DefaultDebugAdapter();
+  PSpec.Args := Args([]);
+  PSpec.WorkingDirectory := C.WorkingDirectory;
+  try
+    Adapter := TLocalProcessLauncher.Create().Launch(PSpec);
+  except
+    on X: EProcessError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', X.Message);
+      Exit(1);
+    end;
+  end;
+  L.Program_ := C.Executable;
+  L.Args := C.Args;
+  L.WorkingDirectory := C.WorkingDirectory;
+  L.StopOnEntry := False;
+  Session := TDebugSession.Create(
+    procedure (const ABody: string)
+    begin
+      Adapter.Write(DapEncode(ABody));
+    end, TCliDebugView.Create(), Bps, L);
+  Decoder := TDapDecoder.Create();
+  Session.Start();
+  Shown := False;
+  while Adapter.Read(200, O, E) do
+  begin
+    if E <> '' then
+      Write('| ', E);
+    Decoder.Feed(O);
+    while Decoder.Next(Body) do
+      Session.Receive(Body);
+    if (Session.State = dbsPaused) and not Session.Waiting() and not Shown then
+    begin
+      PrintStop(Session);
+      Shown := True;
+      Session.Resume();
+    end
+    else if Session.State <> dbsPaused then
+      Shown := False;
+    if Session.State = dbsEnded then
+      Adapter.CloseInput();
+  end;
+  Adapter.WaitForExit();
+  WriteLn('exited with code ', Session.ExitCode);
+  Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -192,6 +386,8 @@ begin
     Halt(RunProject());
   if ParamStr(1) = 'build' then
     Halt(RunBuild());
+  if ParamStr(1) = 'debug' then
+    Halt(RunDebug());
   Usage();
   Halt(2);
 end.

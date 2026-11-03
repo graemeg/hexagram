@@ -34,6 +34,8 @@ type
 
   { Whether a path is read-only, and the banner to show when it is. }
   TReadOnlyQuery = reference to function(const APath: string; out ABanner: string): Boolean;
+  { A press in an editor's gutter (where breakpoints go). }
+  TGutterHandler = reference to procedure(const APath: string; ALine: Int);
 
   TEditorArea = class(TVBox)
   private
@@ -41,6 +43,7 @@ type
     FDocs: TList<TEditorDoc>;
     FFs: IFileSystem;
     FReadOnly: TReadOnlyQuery;
+    FOnGutter: TGutterHandler;
     FRecent: TList<string>;
     function IndexOfPath(const APath: string): Int;
     procedure UpdateTitle(ADoc: TEditorDoc);
@@ -71,7 +74,10 @@ type
     function OverlayText(const APath: string; out AText: string): Boolean;
     { Most recently used first. }
     function RecentFiles(): TList<string>;
+    { Find the open editor of APath, or nil. }
+    function DocOf(const APath: string): TEditorDoc;
     property Tabs: TTabControl read FTabs;
+    property OnGutter: TGutterHandler read FOnGutter write FOnGutter;
   end;
 
 implementation
@@ -215,6 +221,11 @@ begin
         if (Self <> nil) and (Doc <> nil) then
           Self.DocChanged(Doc);
       end);
+    D.Editor.GutterClicked.Connect(procedure [Weak Self] (ALine: Int)
+      begin
+        if (Self <> nil) and (Doc <> nil) and (Self.FOnGutter <> nil) then
+          Self.FOnGutter(Doc.Path, ALine);
+      end);
     D.Editor.CaretMoved.Connect(procedure [Weak Self] ()
       begin
         if Self <> nil then
@@ -234,6 +245,17 @@ begin
   if Window() <> nil then
     Window().FocusWidget(D.Editor, False);
   Result := True;
+end;
+
+function TEditorArea.DocOf(const APath: string): TEditorDoc;
+var
+  I: Int;
+begin
+  I := IndexOfPath(APath);
+  if I >= 0 then
+    Result := FDocs[I]
+  else
+    Result := nil;
 end;
 
 function TEditorArea.Active(): TEditorDoc;

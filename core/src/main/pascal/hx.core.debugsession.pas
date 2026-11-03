@@ -104,6 +104,8 @@ type
     procedure Evaluate(const AExpression: string);
     { APath's breakpoints changed; a live session tells the adapter. }
     procedure BreakpointsChanged(const APath: string);
+    { Requests are awaiting their responses. }
+    function Waiting(): Boolean;
     property State: TDebugState read FState;
     property Frames: TList<TDebugFrame> read FFrames;
     property Variables: TList<TDebugVariable> read FVariables;
@@ -496,6 +498,11 @@ begin
   A.Add('frameId', Int64(FSelected));
   A.Add('context', 'watch');
   Send('evaluate', A, AExpression);
+end;
+
+function TDebugSession.Waiting(): Boolean;
+begin
+  Result := FPending.Count > 0;
 end;
 
 procedure TDebugSession.BreakpointsChanged(const APath: string);

@@ -20,9 +20,9 @@ uses
   cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
-  hx.project.runconfig,
+  hx.project.runconfig, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel;
+  hx.ui.runpanel, hx.ui.debugpanel;
 
 type
   THexagramWindow = class(TWindow)
@@ -44,13 +44,25 @@ type
     FEditors: TEditorArea;
     FFind: TFindPanel;
     FStatus: TStatusBar;
-    FProjectButton, FFindButton, FBuildButton, FRunButton: TToolButton;
+    FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
     FBuildJob: TBuildJob;
     FRun: TRunPanel;
     FLastRun: string;
+    FDebug: TDebugPanel;
+    FBreakpoints: TBreakpoints;
+    FExecPath: string;
+    FExecLine: Int;
+    procedure ToggleBreakpoint(const APath: string; ALine: Int);
+    procedure RefreshDecorations(const APath: string);
+    function ResolveSource(const APath: string): string;
+    procedure DebugConfig(AConfig: TRunConfig);
+    procedure DebugLast();
+    procedure ChooseDebugConfig();
+    procedure ShowFrame(AIndex: Int);
+    procedure ClearExecutionPoint();
     procedure ShowBottom(APage: Int);
     function RunConfigs(): TRunConfigs;
     procedure RunConfig(AConfig: TRunConfig);
@@ -82,12 +94,15 @@ type
     procedure RestoreSession();
   public
     { ABuildTool may be nil (no builds), ALauncher nil (nothing runs). }
+    { ADebugAdapter: the debug adapter program (pdr-dap). }
     constructor Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem; ABuildTool: IBuildTool;
-      ALauncher: IProcessLauncher; const AKeymapId: string);
+      ALauncher: IProcessLauncher; const ADebugAdapter, AKeymapId: string);
     { True while a build goal runs. }
     function BuildRunning(): Boolean;
     property BuildPanel: TBuildPanel read FBuild;
     property RunPanel: TRunPanel read FRun;
+    property DebugPanel: TDebugPanel read FDebug;
+    property Breakpoints: TBreakpoints read FBreakpoints;
     procedure StoreSession();
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
@@ -103,11 +118,11 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.toolkit.types, cui.widgets.dialogs, cui.widgets.codeedit,
+  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.dialogs, cui.widgets.codeedit,
   hx.core.paths, hx.core.keys, hx.ui.icons, hx.ui.keyboard;
 
 constructor THexagramWindow.Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem;
-  ABuildTool: IBuildTool; ALauncher: IProcessLauncher; const AKeymapId: string);
+  ABuildTool: IBuildTool; ALauncher: IProcessLauncher; const ADebugAdapter, AKeymapId: string);
 var
   Root, Left: TVBox;
   Body: THBox;
@@ -126,6 +141,8 @@ begin
   FMenuActions := TList<string>.Create();
   FKeymapItems := TList<TMenuItem>.Create();
   FFiles := CollectProjectFiles(AProject, AFs);
+  FBreakpoints := TBreakpoints.Create();
+  FExecLine := -1;
 
   Root := TVBox.Create(nil);
   Bar := TMenuBar.Create(Root);
@@ -153,6 +170,10 @@ begin
   FRunButton.Icon := Icon('run');
   FRunButton.IconOnly := True;
   FRunButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(2); end);
+  FDebugButton := TToolButton.Create(Stripe, 'Debug');
+  FDebugButton.Icon := Icon('debug');
+  FDebugButton.IconOnly := True;
+  FDebugButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(3); end);
 
   FSide := TSplitter.Create(Body, orHorizontal);
   FSide.AccessibleName := 'Project divider';
@@ -208,6 +229,20 @@ begin
     begin
       if Self <> nil then Self.ShowBuildFailure(AResult);
     end);
+  FDebug := TDebugPanel.Create(nil, ABuildTool, ALauncher, AProject.ProjectFile, ADebugAdapter, FBreakpoints);
+  FBottom.AddTab('Debug', FDebug);
+  FDebug.BuildFailed.Connect(procedure [Weak Self] (AResult: TProcessResult)
+    begin
+      if Self <> nil then Self.ShowBuildFailure(AResult);
+    end);
+  FDebug.FrameSelected.Connect(procedure [Weak Self] (AIndex: Int)
+    begin
+      if Self <> nil then Self.ShowFrame(AIndex);
+    end);
+  FDebug.Resumed.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ClearExecutionPoint();
+    end);
   FBottom.CurrentChanged.Connect(procedure [Weak Self] (AIndex: Int)
     begin
       if Self <> nil then Self.UpdateToolButtons();
@@ -238,6 +273,15 @@ begin
     end);
   FEditors.CaretMoved.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
+  FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+        Self.RefreshDecorations(Self.FEditors.Active().Path);
+    end);
+  FEditors.OnGutter := procedure [Weak Self] (const APath: string; ALine: Int)
+    begin
+      if Self <> nil then Self.ToggleBreakpoint(APath, ALine);
+    end;
 
   RegisterActions();
   FDispatcher := TKeyDispatcher.Create(nil);
@@ -304,6 +348,7 @@ begin
   FFindButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 0);
   FBuildButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 1);
   FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
+  FDebugButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 3);
 end;
 
 procedure THexagramWindow.ToggleProject();
@@ -403,6 +448,137 @@ begin
     end);
 end;
 
+procedure THexagramWindow.DebugConfig(AConfig: TRunConfig);
+begin
+  if AConfig = nil then
+    Exit;
+  FEditors.SaveAll();
+  FLastRun := AConfig.Name;
+  ClearExecutionPoint();
+  ShowBottom(3);
+  FDebug.Debug(AConfig);
+end;
+
+{ Shift+F9: as Shift+F10, under the debugger. }
+procedure THexagramWindow.DebugLast();
+var
+  C: TRunConfigs;
+begin
+  C := RunConfigs();
+  if (FLastRun <> '') and (FindRunConfig(C, FLastRun) <> nil) then
+    DebugConfig(FindRunConfig(C, FLastRun))
+  else if C.Count = 1 then
+    DebugConfig(C[0])
+  else
+    ChooseDebugConfig();
+end;
+
+procedure THexagramWindow.ChooseDebugConfig();
+begin
+  if RunConfigs().Count = 0 then
+  begin
+    FStatus.SetField(0, 'No application module to debug');
+    Exit;
+  end;
+  ShowChooser('Debug', 'Run configuration',
+    function [Weak Self] (const APattern: string): TChooserItems
+    var
+      C: TRunConfigs;
+      It: TChooserItem;
+      I, S: Int;
+    begin
+      Result := TChooserItems.Create();
+      if Self = nil then
+        Exit;
+      C := Self.RunConfigs();
+      for I := 0 to C.Count - 1 do
+        if MatchItem(APattern, C[I].Name, JoinArgs(C[I].Args), 'debug:' + C[I].Name, Icon('debug'), It, S) then
+          Result.Add(It);
+    end);
+end;
+
+procedure THexagramWindow.ToggleBreakpoint(const APath: string; ALine: Int);
+begin
+  FBreakpoints.Toggle(APath, ALine);
+  RefreshDecorations(APath);
+  FDebug.BreakpointsChanged(APath);
+end;
+
+{ Breakpoint dots, and the execution point's arrow and line. }
+procedure THexagramWindow.RefreshDecorations(const APath: string);
+var
+  Doc: TEditorDoc;
+  Lines: TList<Int>;
+  A: TLineDecorations;
+  I, N: Int;
+  Red, Blue: TColor;
+begin
+  Doc := FEditors.DocOf(APath);
+  if Doc = nil then
+    Exit;
+  Red := TColor.FromHex('#db3b4b');
+  Blue := TColor.FromHex('#3574f0');
+  Lines := FBreakpoints.Lines(APath);
+  N := Lines.Count;
+  if (FExecPath = APath) and (FExecLine >= 0) then
+    N := N + 1;
+  SetLength(A, N);
+  for I := 0 to Lines.Count - 1 do
+    A[I] := LineDecoration(Lines[I], ggDot, Red, TColor.FromHex('#00000000'));
+  if N > Lines.Count then
+    A[N - 1] := LineDecoration(FExecLine, ggArrow, Blue, Blue.WithAlpha(48));
+  Doc.Editor.SetDecorations(A);
+end;
+
+{ A frame's file in the project: as given when it exists, else the
+  project file of the same name (the compiler may record a bare name). }
+function THexagramWindow.ResolveSource(const APath: string): string;
+var
+  I: Int;
+  Name: string;
+begin
+  Result := '';
+  if APath = '' then
+    Exit;
+  if IsAbsolutePath(APath) and FFs.Exists(APath) then
+    Exit(APath);
+  Name := BaseName(APath);
+  for I := 0 to FFiles.Count - 1 do
+    if BaseName(FFiles[I].Path) = Name then
+      Exit(FFiles[I].Path);
+end;
+
+procedure THexagramWindow.ShowFrame(AIndex: Int);
+var
+  S: TDebugSession;
+  Path, Old: string;
+begin
+  S := FDebug.Session();
+  if (S = nil) or (AIndex < 0) or (AIndex >= S.Frames.Count) then
+    Exit;
+  Path := ResolveSource(S.Frames[AIndex].Path);
+  Old := FExecPath;
+  FExecPath := Path;
+  FExecLine := S.Frames[AIndex].Line;
+  if (Old <> '') and (Old <> Path) then
+    RefreshDecorations(Old);
+  if Path = '' then
+    Exit;
+  Jump(Path, FExecLine, 0);
+  RefreshDecorations(Path);
+end;
+
+procedure THexagramWindow.ClearExecutionPoint();
+var
+  Old: string;
+begin
+  Old := FExecPath;
+  FExecPath := '';
+  FExecLine := -1;
+  if Old <> '' then
+    RefreshDecorations(Old);
+end;
+
 procedure THexagramWindow.ShowBuildFailure(const AResult: TProcessResult);
 begin
   FBuild.ShowResult('Build', AResult, ParseDiagnostics(AllOutput(AResult), FProject, FFiles));
@@ -494,6 +670,8 @@ begin
         Exit;
       if Pos('action:', AItem.Key) = 0 then
         Self.RunAction(Copy(AItem.Key, 7, Length(AItem.Key) - 7))
+      else if Pos('debug:', AItem.Key) = 0 then
+        Self.DebugConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 6, Length(AItem.Key) - 6)))
       else if Pos('run:', AItem.Key) = 0 then
         Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
       else
@@ -752,7 +930,54 @@ begin
     end);
   FActions.Add('run.stop', 'Stop', procedure [Weak Self] ()
     begin
-      if Self <> nil then Self.FRun.Stop();
+      if Self = nil then
+        Exit;
+      if Self.FDebug.Active() then
+        Self.FDebug.Stop()
+      else
+        Self.FRun.Stop();
+    end);
+  FActions.Add('run.debug', 'Debug', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.DebugLast();
+    end);
+  FActions.Add('run.chooseDebugConfig', 'Debug…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ChooseDebugConfig();
+    end);
+  FActions.Add('toolwindow.debug', 'Debug Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleBottom(3);
+    end);
+  FActions.Add('debug.toggleBreakpoint', 'Toggle Breakpoint', procedure [Weak Self] ()
+    var
+      D: TEditorDoc;
+    begin
+      if Self = nil then
+        Exit;
+      D := Self.FEditors.Active();
+      if D <> nil then
+        Self.ToggleBreakpoint(D.Path, D.Editor.Caret.Line);
+    end);
+  FActions.Add('debug.resume', 'Resume Program', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FDebug.Resume();
+    end);
+  FActions.Add('debug.stepOver', 'Step Over', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FDebug.StepOver();
+    end);
+  FActions.Add('debug.stepInto', 'Step Into', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FDebug.StepIn();
+    end);
+  FActions.Add('debug.stepOut', 'Step Out', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FDebug.StepOut();
+    end);
+  FActions.Add('debug.evaluate', 'Evaluate Expression…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowBottom(3);
     end);
   FActions.Add('navigate.selectIn', 'Select in Project View', procedure [Weak Self] ()
     begin
@@ -816,6 +1041,7 @@ begin
   MenuAction(Sub, 'toolwindow.find');
   MenuAction(Sub, 'toolwindow.build');
   MenuAction(Sub, 'toolwindow.run');
+  MenuAction(Sub, 'toolwindow.debug');
   MenuAction(Sub, 'toolwindow.hideAll');
   Sub := M.AddSubMenu('Keymap');
   Ids := BundledKeymapIds();
@@ -848,6 +1074,14 @@ begin
   MenuAction(M, 'run.chooseConfig');
   MenuAction(M, 'run.rerun');
   MenuAction(M, 'run.stop');
+  M.AddSeparator();
+  MenuAction(M, 'run.debug');
+  MenuAction(M, 'run.chooseDebugConfig');
+  MenuAction(M, 'debug.toggleBreakpoint');
+  MenuAction(M, 'debug.resume');
+  MenuAction(M, 'debug.stepOver');
+  MenuAction(M, 'debug.stepInto');
+  MenuAction(M, 'debug.stepOut');
   M := ABar.AddMenu('&Help');
   MenuAction(M, 'hexagram.about');
 end;

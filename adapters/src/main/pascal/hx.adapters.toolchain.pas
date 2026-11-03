@@ -7,7 +7,8 @@
 }
 { Where the external tools are, until the settings store (Phase 1) holds
   them: $HEXAGRAM_PASBUILD, else 'pasbuild' on PATH; $HEXAGRAM_BLAISE,
-  else $PASBUILD_COMPILER, else 'blaise' on PATH. }
+  else $PASBUILD_COMPILER, else 'blaise' on PATH; $HEXAGRAM_DEBUG_ADAPTER,
+  else 'pdr-dap' on PATH. }
 
 unit hx.adapters.toolchain;
 
@@ -15,6 +16,7 @@ interface
 
 function DefaultPasBuild(): string;
 function DefaultBlaiseCompiler(): string;
+function DefaultDebugAdapter(): string;
 
 implementation
 
@@ -35,6 +37,13 @@ begin
     Result := GetEnvironmentVariable('PASBUILD_COMPILER');
   if Result = '' then
     Result := 'blaise';
+end;
+
+function DefaultDebugAdapter(): string;
+begin
+  Result := GetEnvironmentVariable('HEXAGRAM_DEBUG_ADAPTER');
+  if Result = '' then
+    Result := 'pdr-dap';
 end;
 
 end.
