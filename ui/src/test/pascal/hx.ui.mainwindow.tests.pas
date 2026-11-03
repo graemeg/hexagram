@@ -38,6 +38,7 @@ type
   published
     procedure TestShell;
     procedure TestGoToFileByShortcut;
+    procedure TestFileStructure;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -126,6 +127,27 @@ begin
   AssertEquals('app.util.pas', TopChooser().Item(0).Text);
   D.PressKey(kcEnter, []);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+end;
+
+procedure TMainWindowTests.TestFileStructure;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', 'unit shapes;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TShape = class' + #10 + '    function Area(): Float64;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'function TShape.Area(): Float64;' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 0, 0);
+  D.PressKey(kcF12, [mdControl]);
+  AssertTrue('File Structure open', TopChooser() <> nil);
+  AssertEquals('in file order', 'TShape', TopChooser().Item(0).Text);
+  AssertEquals('Area', TopChooser().Item(1).Text);
+  AssertEquals('TShape.Area', TopChooser().Item(2).Text);
+  D.TypeText('tshape.a');
+  AssertEquals('TShape.Area', TopChooser().Item(0).Text);
+  D.PressKey(kcEnter, []);
+  AssertEquals('at the implementation', 7, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals(9, FWin.Editors.Active().Editor.Caret.Col);
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

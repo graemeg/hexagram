@@ -12,7 +12,8 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   hx.lang.lexer.tests,
-  hx.lang.parser.tests;
+  hx.lang.parser.tests,
+  hx.lang.outline.tests;
 
 begin
   Halt(RunAll());

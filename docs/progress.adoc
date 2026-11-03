@@ -66,3 +66,20 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Debugger: conditions, watches, Run to Cursor, pause, stop on exceptions | Breakpoint Condition (Ctrl+Shift+F8; conditional breakpoints are amber), New Watch and Add to Watches (watches are evaluated in the selected frame at each stop and kept between sessions), Run to Cursor (Alt+F9, a breakpoint that lasts until the next stop), Pause Program, and Run > Stop on Raised Exceptions (the adapter's `raised` filter).  `pdr-dap` reads requests on its own thread so a pause interrupts a running program.  Conditions, watches and Run to Cursor verified against the real adapter with `hexagram-cli debug --condition / --watch / --run-to`.
 | Open | Debugger: exception stops in Blaise programs | The engine breaks on `FPC_RAISEEXCEPTION` and reads x86-64 registers; Blaise raises through `_Raise`, so the filter has no effect on Blaise programs yet (opdebugger).
 |===
+
+== Phase 3: language engine
+
+[cols="1,3,3", options="header"]
+|===
+| State | Item | Notes
+
+| Done | Lexer | `hexagram-lang`: lossless (every byte in one token, trivia included), uPasTokeniser's token boundaries, Blaise's reserved words; never fails on malformed input.
+| Done | Conditional compilation | `$IFDEF`, `$IFNDEF`, `$ELSE`, `$ENDIF`, `$DEFINE`, `$UNDEF` as the compiler evaluates them, with its predefined symbols; inactive branches are trivia.
+| Done | Lossless tree | Immutable green elements, red nodes with offsets and parents on demand.
+| Done | Tolerant parser, structure | Headers, uses, sections, types with their members, routines with directives; bodies as matched blocks.  Error nodes and resynchronisation; every input round-trips.
+| Done | Corpus check | `hexagram-cli parse-check`: Hexagram, canvas-ui and Blaise's stdlib, compiler and tests (672 files, 14.5 MB) parse without error nodes and round-trip, in about 1.5 s.
+| Done | File Structure popup | Ctrl+F12: the active file's declarations (members under their types, with signatures), filtered as typed; choosing one goes there.
+| Open | Statements and expressions | Bodies are token runs for now.
+| Open | Incremental re-parse, resolver, Structure tool window, folding, Extend Selection, `begin`/`end` matching, declaration ↔ implementation |
+| Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
+|===

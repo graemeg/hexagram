@@ -22,7 +22,8 @@ uses
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch;
+  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
+  hx.lang.tree, hx.lang.parser, hx.lang.outline;
 
 type
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
@@ -119,6 +120,8 @@ type
     procedure Jump(const APath: string; ALine, ACol: Int);
     function FilePaths(): TList<string>;
     function FileItems(const APattern: string): TChooserItems;
+    function StructureItems(const APattern: string): TChooserItems;
+    procedure JumpToOffset(AOffset: Int);
     function ActionItems(const APattern: string): TChooserItems;
     procedure ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider);
     procedure ToggleProject();
@@ -898,6 +901,79 @@ begin
     Result.Delete(Result.Count - 1);
 end;
 
+{ The active file's declarations, in file order while nothing is typed. }
+function THexagramWindow.StructureItems(const APattern: string): TChooserItems;
+var
+  Scores: TList<Int>;
+  It: TChooserItem;
+  S, I: Int;
+  D: TEditorDoc;
+  Items: TList<TOutlineItem>;
+  Owner, IconName: string;
+begin
+  Result := TChooserItems.Create();
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  Items := Outline(Parse(D.Editor.Text));
+  Scores := TList<Int>.Create();
+  Owner := '';
+  for I := 0 to Items.Count - 1 do
+  begin
+    if Items[I].Depth = 0 then
+      Owner := Items[I].Name;
+    case Items[I].Kind of
+      okClass: IconName := 'class';
+      okRecord: IconName := 'record';
+      okInterface: IconName := 'interface';
+      okType: IconName := 'type';
+      okProperty: IconName := 'property';
+      okField: IconName := 'field';
+      okConst: IconName := 'constant';
+      okVar: IconName := 'variable';
+    else
+      if Items[I].Depth > 0 then IconName := 'method' else IconName := 'function';
+    end;
+    if Items[I].Depth > 0 then
+      It.Detail := Owner + Items[I].Detail
+    else
+      It.Detail := Items[I].Detail;
+    if MatchItem(APattern, Items[I].Name, It.Detail, 'offset:' + IntToStr(Items[I].Offset), Icon(IconName), It, S) then
+    begin
+      Result.Add(It);
+      Scores.Add(S);
+    end;
+  end;
+  if APattern <> '' then
+    SortByScore(Result, Scores);
+end;
+
+{ Put the caret at AOffset of the active file, as a navigation. }
+procedure THexagramWindow.JumpToOffset(AOffset: Int);
+var
+  D: TEditorDoc;
+  Text: string;
+  I, Line, Col: Int;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  Text := D.Editor.Text;
+  Line := 0;
+  Col := 0;
+  for I := 0 to AOffset - 1 do
+    if I >= Length(Text) then
+      Break
+    else if Text[I] = 10 then
+    begin
+      Line := Line + 1;
+      Col := 0;
+    end
+    else
+      Col := Col + 1;
+  Jump(D.Path, Line, Col);
+end;
+
 function THexagramWindow.ActionItems(const APattern: string): TChooserItems;
 var
   Scores: TList<Int>;
@@ -938,6 +1014,8 @@ begin
         Self.RunAction(Copy(AItem.Key, 7, Length(AItem.Key) - 7))
       else if Pos('debug:', AItem.Key) = 0 then
         Self.DebugConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 6, Length(AItem.Key) - 6)))
+      else if Pos('offset:', AItem.Key) = 0 then
+        Self.JumpToOffset(StrToIntDef(Copy(AItem.Key, 7, Length(AItem.Key) - 7), 0))
       else if Pos('run:', AItem.Key) = 0 then
         Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
       else
@@ -1094,6 +1172,15 @@ begin
           function (const APattern: string): TChooserItems
           begin
             Result := Self.FileItems(APattern);
+          end);
+    end);
+  FActions.Add('navigate.fileStructure', 'File Structure', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+        Self.ShowChooser('File Structure', 'Type a name',
+          function (const APattern: string): TChooserItems
+          begin
+            Result := Self.StructureItems(APattern);
           end);
     end);
   FActions.Add('navigate.findAction', 'Find Action…', procedure [Weak Self] ()
@@ -1407,6 +1494,7 @@ begin
   M := ABar.AddMenu('&Navigate');
   MenuAction(M, 'navigate.searchEverywhere');
   MenuAction(M, 'navigate.gotoFile');
+  MenuAction(M, 'navigate.fileStructure');
   MenuAction(M, 'navigate.findAction');
   MenuAction(M, 'navigate.recentFiles');
   M.AddSeparator();

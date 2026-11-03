@@ -11,6 +11,7 @@
 
   <moduleDependencies>
     <module>../project-model</module>
+    <module>../lang</module>
   </moduleDependencies>
 
   <dependencies>
