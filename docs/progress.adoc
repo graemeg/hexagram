@@ -86,6 +86,7 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Resolver, first slice; Go to Declaration | Ctrl+B: names through the enclosing routines (parameters, locals, nested routines, Result, inline vars), a method's class and its ancestors, the unit, and the used units' interfaces (last in uses wins); member chains through declared types, Self, type names and unit names.  Unresolved names are reported, never guessed.  Ctrl+Shift+Up/Down (Hexagram keymap) also jumps between declaration and implementation.
 | Open | Resolver: expression types (call results, indexing, generics), overloads, with-less record/class nesting beyond declared types; Find Usages |
 | Done | Structure tool window | Alt+7: the active file's declarations beside the editor, refreshed as it is edited and when another tab is chosen; activating one goes there.
-| Open | Incremental re-parse, folding, `begin`/`end` matching |
+| Done | `begin`/`end` matching | With the caret on begin, try, case, repeat, record, class, asm, end, until or a bracket, it and its partner are highlighted (canvas-ui pair marks).  Each editor's tree is cached until its text changes.
+| Open | Incremental re-parse, folding |
 | Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
 |===

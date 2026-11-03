@@ -30,6 +30,10 @@ function ExtendSelection(ARoot: TGreen; AStart, AEnd: Int; out ANewStart, ANewEn
   interface section), the offset of its implementation's name, and the
   other way round; -1 when there is none. }
 function Counterpart(ARoot: TGreen; AOffset: Int): Int;
+{ At a block keyword (begin, try, case, repeat, record, class, asm, end,
+  until) or a bracket, the opener's and closer's offsets; ALength is the
+  closer's length (the opener's is its token's). }
+function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, ALength: Int): Boolean;
 
 implementation
 
@@ -132,6 +136,49 @@ begin
       ANewEnd := Ends[I];
       Exit(True);
     end;
+end;
+
+function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, ALength: Int): Boolean;
+const
+  Openers = [skKwBegin, skKwTry, skKwCase, skKwRepeat, skKwRecord, skKwClass, skKwAsm, skKwInterface,
+    skLParen, skLBracket];
+  Closers = [skKwEnd, skKwUntil, skRParen, skRBracket];
+var
+  Root, Tok, P, C, First, Last: TSyntaxNode;
+begin
+  Result := False;
+  AOpen := -1;
+  AClose := -1;
+  ALength := 0;
+  Root := TSyntaxNode.Create(ARoot, 0, nil);
+  Tok := Root.TokenAt(AOffset);
+  if ((Tok = nil) or not ((Tok.Kind() in Openers) or (Tok.Kind() in Closers))) and (AOffset > 0) then
+    Tok := Root.TokenAt(AOffset - 1);
+  if (Tok = nil) or not ((Tok.Kind() in Openers) or (Tok.Kind() in Closers)) then
+    Exit;
+  P := Tok.Parent();
+  if P = nil then
+    Exit;
+  { The node's first opener and last closer among its own tokens. }
+  First := nil;
+  Last := nil;
+  for C in P.Children() do
+    if C.IsToken() and (C.Width() > 0) then
+    begin
+      if (First = nil) and (C.Kind() in Openers) then
+        First := C;
+      if C.Kind() in Closers then
+        Last := C;
+    end;
+  if (First = nil) or (Last = nil) or ((Tok <> First) and (Tok <> Last)) then
+    Exit;
+  { Brackets pair with brackets, keywords with end or until. }
+  if (First.Kind() in [skLParen, skLBracket]) <> (Last.Kind() in [skRParen, skRBracket]) then
+    Exit;
+  AOpen := First.Start();
+  AClose := Last.Start();
+  ALength := Last.Width();
+  Result := True;
 end;
 
 function Counterpart(ARoot: TGreen; AOffset: Int): Int;

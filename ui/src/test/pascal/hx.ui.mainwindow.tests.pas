@@ -45,6 +45,7 @@ type
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
     procedure TestStructureToolWindow;
+    procedure TestMatchingBeginEnd;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -275,6 +276,23 @@ begin
   AssertEquals('goes to the member', 4, FWin.Editors.Active().Editor.Caret.Line);
   D.PressChar('7', [mdAlt]);
   AssertFalse('hidden again', FWin.StructureVisible());
+end;
+
+procedure TMainWindowTests.TestMatchingBeginEnd;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 8, 1);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals('begin and its end', 2, E.PairMarkCount());
+  AssertEquals(8, E.PairMark(0).Line);
+  AssertEquals(5, E.PairMark(0).Length);
+  AssertEquals(10, E.PairMark(1).Line);
+  E.SetCaret(9, 4);
+  AssertEquals('none elsewhere', 0, E.PairMarkCount());
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

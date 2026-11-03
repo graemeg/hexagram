@@ -108,6 +108,11 @@ type
     FSelSteps: TList<Int>;
     FSelPath: string;
     FSelLastStart, FSelLastEnd: Int;
+    { Each Pascal editor's tree, kept until its text changes. }
+    FTrees: TDictionary<string, TGreen>;
+    FTreeVersions: TDictionary<string, Int64>;
+    function TreeOf(ADoc: TEditorDoc): TGreen;
+    procedure UpdatePairMarks();
     procedure ScheduleSyntaxCheck(const APath: string);
     procedure CheckSyntax(const APath: string);
     procedure GrowSelection();
@@ -440,7 +445,14 @@ begin
       if D <> nil then
         D.Editor.SetSelection(CodePos(AHit.Line, AHit.Col), CodePos(AHit.Line, AHit.Col + AHit.Length));
     end);
-  FEditors.CaretMoved.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
+  FEditors.CaretMoved.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.UpdateStatus();
+        Self.UpdatePairMarks();
+      end;
+    end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then begin Self.UpdateStatus(); Self.RefreshStructure(); end; end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
@@ -448,6 +460,8 @@ begin
         Self.RefreshDecorations(Self.FEditors.Active().Path);
     end);
   FSyntaxErrors := TDictionary<string, TList<TSyntaxError>>.Create();
+  FTrees := TDictionary<string, TGreen>.Create();
+  FTreeVersions := TDictionary<string, Int64>.Create();
   FSelSteps := TList<Int>.Create();
   FEditors.Edited.Connect(procedure [Weak Self] (APath: string)
     begin
@@ -631,6 +645,48 @@ begin
   Result := EndsWith(L, '.pas') or EndsWith(L, '.pp') or EndsWith(L, '.lpr') or EndsWith(L, '.inc');
 end;
 
+function THexagramWindow.TreeOf(ADoc: TEditorDoc): TGreen;
+var
+  V: Int64;
+begin
+  if FTrees.TryGetValue(ADoc.Path, Result) and FTreeVersions.TryGetValue(ADoc.Path, V) and
+    (V = ADoc.Editor.Document.Version) then
+    Exit;
+  Result := Parse(ADoc.Editor.Text);
+  FTrees[ADoc.Path] := Result;
+  FTreeVersions[ADoc.Path] := ADoc.Editor.Document.Version;
+end;
+
+{ Highlight the partner of the block keyword or bracket at the caret. }
+procedure THexagramWindow.UpdatePairMarks();
+var
+  D: TEditorDoc;
+  A, B, L, N: Int;
+  M: TCodeMarks;
+  PA, PB: TCodePos;
+  Line: string;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  SetLength(M, 0);
+  if IsPascalPath(D.Path) and
+    MatchingPair(TreeOf(D), OffsetOfPos(D.Editor, D.Editor.Caret), A, B, L) then
+  begin
+    PA := PosOfOffset(D.Editor.Text, A);
+    PB := PosOfOffset(D.Editor.Text, B);
+    { The opener's length: a bracket, or the keyword's letters. }
+    Line := D.Editor.Line(PA.Line);
+    N := 1;
+    while (PA.Col + N < Length(Line)) and IsWordByte(Line[PA.Col + N]) do
+      N := N + 1;
+    SetLength(M, 2);
+    M[0] := CodeMark(PA.Line, PA.Col, N);
+    M[1] := CodeMark(PB.Line, PB.Col, L);
+  end;
+  D.Editor.SetPairMarks(M);
+end;
+
 procedure THexagramWindow.ScheduleSyntaxCheck(const APath: string);
 begin
   if not IsPascalPath(APath) then
@@ -657,7 +713,7 @@ begin
   D := FEditors.DocOf(APath);
   if D = nil then
     Exit;
-  FSyntaxErrors[APath] := SyntaxErrors(Parse(D.Editor.Text));
+  FSyntaxErrors[APath] := SyntaxErrors(TreeOf(D));
   ApplyProblems(D);
   UpdateStatus();
   if FEditors.Active() = D then
@@ -683,7 +739,7 @@ begin
   { A selection made some other way starts the steps afresh. }
   if (FSelPath <> D.Path) or (S <> FSelLastStart) or (E <> FSelLastEnd) then
     FSelSteps.Clear();
-  if not ExtendSelection(Parse(D.Editor.Text), S, E, NS, NE) then
+  if not ExtendSelection(TreeOf(D), S, E, NS, NE) then
     Exit;
   FSelSteps.Add(S);
   FSelSteps.Add(E);
@@ -776,7 +832,7 @@ begin
   D := FEditors.Active();
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
-  At := Counterpart(Parse(D.Editor.Text), OffsetOfPos(D.Editor, D.Editor.Caret));
+  At := Counterpart(TreeOf(D), OffsetOfPos(D.Editor, D.Editor.Caret));
   if At < 0 then
     Exit;
   P := PosOfOffset(D.Editor.Text, At);
@@ -898,7 +954,7 @@ begin
   D := FEditors.Active();
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
-  Items := Outline(Parse(D.Editor.Text));
+  Items := Outline(TreeOf(D));
   for I := 0 to Items.Count - 1 do
   begin
     T := Items[I].Name + Items[I].Detail;
@@ -1244,7 +1300,7 @@ begin
   D := FEditors.Active();
   if D = nil then
     Exit;
-  Items := Outline(Parse(D.Editor.Text));
+  Items := Outline(TreeOf(D));
   Scores := TList<Int>.Create();
   Owner := '';
   for I := 0 to Items.Count - 1 do

@@ -18,6 +18,7 @@ type
     procedure TestSyntaxErrors;
     procedure TestExtendSelection;
     procedure TestCounterpart;
+    procedure TestMatchingPair;
   end;
 
 implementation
@@ -105,6 +106,27 @@ begin
   At := Counterpart(G, Pos('Make(): TShape;' + #10 + 'implementation', Src));
   AssertEquals('a unit routine', Pos('Make(): TShape; begin', Src), At);
   AssertEquals('nothing to go to', -1, Counterpart(G, 2));
+end;
+
+procedure TQueryTests.TestMatchingPair;
+var
+  G: TGreen;
+  A, B, L: Int;
+  S: string;
+begin
+  S := 'program p;' + #10 + 'begin' + #10 + '  try X(1) finally Y end;' + #10 + 'end.';
+  G := Parse(S);
+  AssertTrue('on begin', MatchingPair(G, Pos('begin', S) + 2, A, B, L));
+  AssertEquals(Pos('begin', S), A);
+  AssertEquals('its end', Pos('end.', S), B);
+  AssertTrue('on that end', MatchingPair(G, Pos('end.', S), A, B, L));
+  AssertEquals(Pos('begin', S), A);
+  AssertTrue('try and its end', MatchingPair(G, Pos('try', S), A, B, L));
+  AssertEquals(Pos('end;', S), B);
+  AssertTrue('a bracket', MatchingPair(G, Pos('(1)', S), A, B, L));
+  AssertEquals(Pos(')', S), B);
+  AssertEquals('one byte each', 1, L);
+  AssertFalse('not on a pair', MatchingPair(G, Pos('X(', S), A, B, L));
 end;
 
 initialization
