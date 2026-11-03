@@ -17,7 +17,8 @@ uses
   hx.core.keymap.tests,
   hx.core.fuzzy.tests,
   hx.core.history.tests,
-  hx.core.search.tests;
+  hx.core.search.tests,
+  hx.core.text.tests;
 
 begin
   Halt(RunAll());

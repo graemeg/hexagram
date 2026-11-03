@@ -10,6 +10,7 @@
   <moduleDependencies>
     <module>../project-model</module>
     <module>../adapters</module>
+    <module>../ui</module>
   </moduleDependencies>
 
   <!-- blaise-canvas-ui, installed with `pasbuild install` from its

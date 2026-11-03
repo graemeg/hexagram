@@ -17,6 +17,7 @@
     <module>core</module>
     <module>project-model</module>
     <module>adapters</module>
+    <module>ui</module>
     <module>cli</module>
     <module>app</module>
     <!-- Phase 0 feasibility checks (docs/spikes.adoc). -->

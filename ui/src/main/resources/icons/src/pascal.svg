@@ -1,0 +1,5 @@
+<!-- Hexagram's Pascal source file icon, drawn in the style of the IntelliJ Platform New UI file-type icons. Apache-2.0 WITH Swift-exception. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="1" y="1" width="14" height="14" rx="3" fill="#3574F0"/>
+<path fill-rule="evenodd" d="M5 4H8.5C10.433 4 12 5.343 12 7C12 8.657 10.433 10 8.5 10H6.5V12H5V4ZM6.5 5.4V8.6H8.5C9.6 8.6 10.5 7.884 10.5 7C10.5 6.116 9.6 5.4 8.5 5.4H6.5Z" fill="white"/>
+</svg>
