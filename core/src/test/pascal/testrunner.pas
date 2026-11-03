@@ -19,7 +19,10 @@ uses
   hx.core.history.tests,
   hx.core.search.tests,
   hx.core.text.tests,
-  hx.core.findinfile.tests;
+  hx.core.findinfile.tests,
+  hx.core.dap.tests,
+  hx.core.breakpoints.tests,
+  hx.core.debugsession.tests;
 
 begin
   Halt(RunAll());
