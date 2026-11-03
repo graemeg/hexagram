@@ -22,7 +22,8 @@ uses
   hx.core.findinfile.tests,
   hx.core.dap.tests,
   hx.core.breakpoints.tests,
-  hx.core.debugsession.tests;
+  hx.core.debugsession.tests,
+  hx.core.diff.tests;
 
 begin
   Halt(RunAll());

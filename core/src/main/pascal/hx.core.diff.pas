@@ -1,0 +1,421 @@
+{
+  Hexagram — the Blaise IDE
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+{ The diff engine (docs/plan.adoc, "Git integration": used by the "file
+  changed on disk" dialog, Local History, AI edit proposals and Git).
+
+  Myers' O(ND) difference algorithm in linear space (the middle-snake
+  bisection), over lines or words.  Elements are interned to integers, and
+  a common prefix and suffix are trimmed before the search.  The result is
+  a list of runs: equal, deleted from the old sequence, inserted from the
+  new one; a replacement is a deletion followed by an insertion. }
+
+unit hx.core.diff;
+
+interface
+
+uses
+  Generics.Collections;
+
+type
+  TDiffKind = (dkEqual, dkDelete, dkInsert);
+
+  { A run of one kind.  Starts are 0-based element indices (lines, or bytes
+    for DiffWords); a deletion has NewCount 0 and an insertion OldCount 0,
+    each with the position where it applies in the other sequence. }
+  TDiffRun = record
+    Kind: TDiffKind;
+    OldStart, OldCount: Int;
+    NewStart, NewCount: Int;
+  end;
+
+{ The lines of AText without their terminators (LF or CR LF); a final line
+  break ends the last line rather than starting an empty one. }
+function SplitLines(const AText: string): TList<string>;
+function DiffLines(AOld, ANew: TList<string>): TList<TDiffRun>;
+{ A diff of words, runs of white space and single punctuation characters;
+  the runs' starts and counts are byte offsets into the two texts. }
+function DiffWords(const AOld, ANew: string): TList<TDiffRun>;
+{ A unified diff (as `diff -u`) with AContext lines around each change;
+  '' when the sequences are equal. }
+function UnifiedDiff(const AOldName, ANewName: string; AOld, ANew: TList<string>; AContext: Int): string;
+
+implementation
+
+uses
+  SysUtils;
+
+type
+  TIntArray = array of Int;
+
+  TDiffer = class
+  private
+    FA, FB: TIntArray;
+    FRuns: TList<TDiffRun>;
+    procedure Emit(AKind: TDiffKind; AOldStart, AOldCount, ANewStart, ANewCount: Int);
+    procedure Compare(AALo, AAHi, ABLo, ABHi: Int);
+    procedure Bisect(AALo, AAHi, ABLo, ABHi: Int);
+  public
+    constructor Create(const A, B: TIntArray);
+    function Run(): TList<TDiffRun>;
+  end;
+
+constructor TDiffer.Create(const A, B: TIntArray);
+begin
+  FA := A;
+  FB := B;
+  FRuns := TList<TDiffRun>.Create();
+end;
+
+{ Append a run, merging it into the previous one of the same kind. }
+procedure TDiffer.Emit(AKind: TDiffKind; AOldStart, AOldCount, ANewStart, ANewCount: Int);
+var
+  R: TDiffRun;
+begin
+  if AOldCount + ANewCount = 0 then
+    Exit;
+  if FRuns.Count > 0 then
+  begin
+    R := FRuns[FRuns.Count - 1];
+    if R.Kind = AKind then
+    begin
+      R.OldCount := R.OldCount + AOldCount;
+      R.NewCount := R.NewCount + ANewCount;
+      FRuns[FRuns.Count - 1] := R;
+      Exit;
+    end;
+  end;
+  R.Kind := AKind;
+  R.OldStart := AOldStart;
+  R.OldCount := AOldCount;
+  R.NewStart := ANewStart;
+  R.NewCount := ANewCount;
+  FRuns.Add(R);
+end;
+
+{ Diff FA[AALo..AAHi) against FB[ABLo..ABHi), emitting runs in order. }
+procedure TDiffer.Compare(AALo, AAHi, ABLo, ABHi: Int);
+var
+  Pre, Suf: Int;
+begin
+  Pre := 0;
+  while (AALo + Pre < AAHi) and (ABLo + Pre < ABHi) and (FA[AALo + Pre] = FB[ABLo + Pre]) do
+    Pre := Pre + 1;
+  Emit(dkEqual, AALo, Pre, ABLo, Pre);
+  AALo := AALo + Pre;
+  ABLo := ABLo + Pre;
+  Suf := 0;
+  while (AAHi - Suf > AALo) and (ABHi - Suf > ABLo) and (FA[AAHi - Suf - 1] = FB[ABHi - Suf - 1]) do
+    Suf := Suf + 1;
+  AAHi := AAHi - Suf;
+  ABHi := ABHi - Suf;
+  if AALo = AAHi then
+    Emit(dkInsert, AALo, 0, ABLo, ABHi - ABLo)
+  else if ABLo = ABHi then
+    Emit(dkDelete, AALo, AAHi - AALo, ABLo, 0)
+  else
+    Bisect(AALo, AAHi, ABLo, ABHi);
+  Emit(dkEqual, AAHi, Suf, ABHi, Suf);
+end;
+
+{ Find the middle snake of a shortest edit script and split the problem
+  there (Myers 1986, section 4b).  The forward search runs from the start,
+  the reverse one from the end; when they overlap, the forward path's end
+  is a point on a shortest script. }
+procedure TDiffer.Bisect(AALo, AAHi, ABLo, ABHi: Int);
+var
+  N, M, MaxD, VOff, VLen, Delta: Int;
+  V1, V2: TIntArray;
+  Front: Boolean;
+  K1Start, K1End, K2Start, K2End: Int;
+  D, K1, K2, K1Off, K2Off, X1, Y1, X2, Y2, I: Int;
+begin
+  N := AAHi - AALo;
+  M := ABHi - ABLo;
+  MaxD := (N + M + 1) div 2;
+  VOff := MaxD;
+  VLen := 2 * MaxD + 2;
+  SetLength(V1, VLen);
+  SetLength(V2, VLen);
+  for I := 0 to VLen - 1 do
+  begin
+    V1[I] := -1;
+    V2[I] := -1;
+  end;
+  V1[VOff + 1] := 0;
+  V2[VOff + 1] := 0;
+  Delta := N - M;
+  Front := (Delta mod 2) <> 0;
+  K1Start := 0;
+  K1End := 0;
+  K2Start := 0;
+  K2End := 0;
+  for D := 0 to MaxD - 1 do
+  begin
+    { Forward. }
+    K1 := -D + K1Start;
+    while K1 <= D - K1End do
+    begin
+      K1Off := VOff + K1;
+      if (K1 = -D) or ((K1 <> D) and (V1[K1Off - 1] < V1[K1Off + 1])) then
+        X1 := V1[K1Off + 1]
+      else
+        X1 := V1[K1Off - 1] + 1;
+      Y1 := X1 - K1;
+      while (X1 < N) and (Y1 < M) and (FA[AALo + X1] = FB[ABLo + Y1]) do
+      begin
+        X1 := X1 + 1;
+        Y1 := Y1 + 1;
+      end;
+      V1[K1Off] := X1;
+      if X1 > N then
+        K1End := K1End + 2
+      else if Y1 > M then
+        K1Start := K1Start + 2
+      else if Front then
+      begin
+        K2Off := VOff + Delta - K1;
+        if (K2Off >= 0) and (K2Off < VLen) and (V2[K2Off] <> -1) then
+        begin
+          X2 := N - V2[K2Off];
+          if X1 >= X2 then
+          begin
+            Compare(AALo, AALo + X1, ABLo, ABLo + Y1);
+            Compare(AALo + X1, AAHi, ABLo + Y1, ABHi);
+            Exit;
+          end;
+        end;
+      end;
+      K1 := K1 + 2;
+    end;
+    { Reverse. }
+    K2 := -D + K2Start;
+    while K2 <= D - K2End do
+    begin
+      K2Off := VOff + K2;
+      if (K2 = -D) or ((K2 <> D) and (V2[K2Off - 1] < V2[K2Off + 1])) then
+        X2 := V2[K2Off + 1]
+      else
+        X2 := V2[K2Off - 1] + 1;
+      Y2 := X2 - K2;
+      while (X2 < N) and (Y2 < M) and (FA[AALo + N - X2 - 1] = FB[ABLo + M - Y2 - 1]) do
+      begin
+        X2 := X2 + 1;
+        Y2 := Y2 + 1;
+      end;
+      V2[K2Off] := X2;
+      if X2 > N then
+        K2End := K2End + 2
+      else if Y2 > M then
+        K2Start := K2Start + 2
+      else if not Front then
+      begin
+        K1Off := VOff + Delta - K2;
+        if (K1Off >= 0) and (K1Off < VLen) and (V1[K1Off] <> -1) then
+        begin
+          X1 := V1[K1Off];
+          Y1 := VOff + X1 - K1Off;
+          if X1 >= N - X2 then
+          begin
+            Compare(AALo, AALo + X1, ABLo, ABLo + Y1);
+            Compare(AALo + X1, AAHi, ABLo + Y1, ABHi);
+            Exit;
+          end;
+        end;
+      end;
+      K2 := K2 + 2;
+    end;
+  end;
+  { Nothing in common. }
+  Emit(dkDelete, AALo, N, ABLo, 0);
+  Emit(dkInsert, AAHi, 0, ABLo, M);
+end;
+
+function TDiffer.Run(): TList<TDiffRun>;
+begin
+  Compare(0, Length(FA), 0, Length(FB));
+  Result := FRuns;
+end;
+
+{ Intern each string to an integer; equal strings share one. }
+function Intern(AItems: TList<string>; ATable: TDictionary<string, Int>): TIntArray;
+var
+  I, Id: Int;
+begin
+  SetLength(Result, AItems.Count);
+  for I := 0 to AItems.Count - 1 do
+  begin
+    if not ATable.TryGetValue(AItems[I], Id) then
+    begin
+      Id := ATable.Count;
+      ATable[AItems[I]] := Id;
+    end;
+    Result[I] := Id;
+  end;
+end;
+
+function DiffLines(AOld, ANew: TList<string>): TList<TDiffRun>;
+var
+  Table: TDictionary<string, Int>;
+begin
+  Table := TDictionary<string, Int>.Create();
+  Result := TDiffer.Create(Intern(AOld, Table), Intern(ANew, Table)).Run();
+end;
+
+function SplitLines(const AText: string): TList<string>;
+var
+  I, Start, Stop: Int;
+begin
+  Result := TList<string>.Create();
+  Start := 0;
+  for I := 0 to Length(AText) - 1 do
+    if AText[I] = 10 then
+    begin
+      Stop := I;
+      if (Stop > Start) and (AText[Stop - 1] = 13) then
+        Stop := Stop - 1;
+      Result.Add(Copy(AText, Start, Stop - Start));
+      Start := I + 1;
+    end;
+  if Start < Length(AText) then
+    Result.Add(Copy(AText, Start, Length(AText) - Start));
+end;
+
+function IsWordByte(B: Byte): Boolean;
+begin
+  Result := ((B >= Ord('a')) and (B <= Ord('z'))) or ((B >= Ord('A')) and (B <= Ord('Z'))) or
+    ((B >= Ord('0')) and (B <= Ord('9'))) or (B = Ord('_')) or (B >= 128);
+end;
+
+function IsSpaceByte(B: Byte): Boolean;
+begin
+  Result := (B = 32) or (B = 9) or (B = 10) or (B = 13);
+end;
+
+{ Words, runs of white space, and single other characters; AStarts gets
+  each token's byte offset, with Length(AText) appended. }
+function Tokens(const AText: string; AStarts: TList<Int>): TList<string>;
+var
+  I, J: Int;
+begin
+  Result := TList<string>.Create();
+  I := 0;
+  while I < Length(AText) do
+  begin
+    J := I + 1;
+    if IsWordByte(AText[I]) then
+    begin
+      while (J < Length(AText)) and IsWordByte(AText[J]) do
+        J := J + 1;
+    end
+    else if IsSpaceByte(AText[I]) then
+    begin
+      while (J < Length(AText)) and IsSpaceByte(AText[J]) do
+        J := J + 1;
+    end;
+    AStarts.Add(I);
+    Result.Add(Copy(AText, I, J - I));
+    I := J;
+  end;
+  AStarts.Add(Length(AText));
+end;
+
+function DiffWords(const AOld, ANew: string): TList<TDiffRun>;
+var
+  OldStarts, NewStarts: TList<Int>;
+  OldTokens, NewTokens: TList<string>;
+  Table: TDictionary<string, Int>;
+  Runs: TList<TDiffRun>;
+  R, B: TDiffRun;
+  I: Int;
+begin
+  OldStarts := TList<Int>.Create();
+  NewStarts := TList<Int>.Create();
+  OldTokens := Tokens(AOld, OldStarts);
+  NewTokens := Tokens(ANew, NewStarts);
+  Table := TDictionary<string, Int>.Create();
+  Runs := TDiffer.Create(Intern(OldTokens, Table), Intern(NewTokens, Table)).Run();
+  Result := TList<TDiffRun>.Create();
+  for I := 0 to Runs.Count - 1 do
+  begin
+    R := Runs[I];
+    B.Kind := R.Kind;
+    B.OldStart := OldStarts[R.OldStart];
+    B.OldCount := OldStarts[R.OldStart + R.OldCount] - B.OldStart;
+    B.NewStart := NewStarts[R.NewStart];
+    B.NewCount := NewStarts[R.NewStart + R.NewCount] - B.NewStart;
+    Result.Add(B);
+  end;
+end;
+
+function UnifiedDiff(const AOldName, ANewName: string; AOld, ANew: TList<string>; AContext: Int): string;
+var
+  Runs: TList<TDiffRun>;
+  First, Last, I, J, K, OldFrom, OldTo, NewFrom, NewTo: Int;
+  R: TDiffRun;
+  Body: string;
+begin
+  Result := '';
+  Runs := DiffLines(AOld, ANew);
+  I := 0;
+  while I < Runs.Count do
+  begin
+    if Runs[I].Kind = dkEqual then
+    begin
+      I := I + 1;
+      Continue;
+    end;
+    { A hunk: changes from run I, joined while the equal run between two
+      changes is short enough for their contexts to meet. }
+    First := I;
+    Last := I;
+    J := I + 1;
+    while J < Runs.Count do
+    begin
+      if Runs[J].Kind <> dkEqual then
+        Last := J
+      else if (J + 1 >= Runs.Count) or (Runs[J].OldCount > 2 * AContext) then
+        Break;
+      J := J + 1;
+    end;
+    OldFrom := Runs[First].OldStart - AContext;
+    if OldFrom < 0 then
+      OldFrom := 0;
+    NewFrom := Runs[First].NewStart - (Runs[First].OldStart - OldFrom);
+    OldTo := Runs[Last].OldStart + Runs[Last].OldCount + AContext;
+    if OldTo > AOld.Count then
+      OldTo := AOld.Count;
+    NewTo := Runs[Last].NewStart + Runs[Last].NewCount + (OldTo - Runs[Last].OldStart - Runs[Last].OldCount);
+    Body := '';
+    for K := OldFrom to Runs[First].OldStart - 1 do
+      Body := Body + ' ' + AOld[K] + #10;
+    for J := First to Last do
+    begin
+      R := Runs[J];
+      case R.Kind of
+        dkEqual:
+          for K := R.OldStart to R.OldStart + R.OldCount - 1 do
+            Body := Body + ' ' + AOld[K] + #10;
+        dkDelete:
+          for K := R.OldStart to R.OldStart + R.OldCount - 1 do
+            Body := Body + '-' + AOld[K] + #10;
+        dkInsert:
+          for K := R.NewStart to R.NewStart + R.NewCount - 1 do
+            Body := Body + '+' + ANew[K] + #10;
+      end;
+    end;
+    for K := Runs[Last].OldStart + Runs[Last].OldCount to OldTo - 1 do
+      Body := Body + ' ' + AOld[K] + #10;
+    if Result = '' then
+      Result := '--- ' + AOldName + #10 + '+++ ' + ANewName + #10;
+    Result := Result + '@@ -' + IntToStr(OldFrom + 1) + ',' + IntToStr(OldTo - OldFrom) +
+      ' +' + IntToStr(NewFrom + 1) + ',' + IntToStr(NewTo - NewFrom) + ' @@' + #10 + Body;
+    I := Last + 1;
+  end;
+end;
+
+end.

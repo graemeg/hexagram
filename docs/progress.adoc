@@ -45,7 +45,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Done | Search Everywhere, Go to File, Recent Files, Back/Forward, Go to Line |
 | Done | Themes | canvas-ui light/dark; icons have dark variants.
 | Open | External file change handling | Needs stdlib file watching (B2).
-| Open | Diff engine | Not started.
+| Done | Diff engine | `hx.core.diff`: Myers' O(ND) algorithm in linear space over interned lines or words (byte offsets), runs of equal, deleted and inserted elements, and unified diffs.  Tests check that every script rebuilds the new text and is as short as a dynamic-programming LCS finds.
 |===
 
 Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
