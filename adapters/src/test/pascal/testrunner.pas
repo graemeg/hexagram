@@ -14,6 +14,7 @@ uses
   blaise.testing.runner.text,
   hx.adapters.process.tests,
   hx.adapters.watch.tests,
+  hx.adapters.toolchain.tests,
   hx.adapters.files.tests;
 
 begin

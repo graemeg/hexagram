@@ -67,6 +67,8 @@ begin
   {$ENDIF}
 end;
 
+procedure OpenProject(const AFile: string); forward;
+
 { The IDE window on AProject, with the real adapters. }
 function NewMainWindow(AProject: TProject): THexagramWindow;
 begin
@@ -74,6 +76,10 @@ begin
     DefaultDebugAdapter(), DefaultKeymap());
   Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
   Result.Watcher := TNativeFileWatcher.Create();
+  Result.OnOpenProject := procedure (const AProjectFile: string)
+    begin
+      OpenProject(AProjectFile);
+    end;
 end;
 
 procedure OpenProject(const AFile: string);

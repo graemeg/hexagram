@@ -254,7 +254,8 @@ begin
   except
     on X: Exception do
     begin
-      PostFinished(X.Message);
+      PostFinished(X.Message + '.  Put pdr-dap on the PATH (or beside Hexagram), or set ' +
+        'HEXAGRAM_DEBUG_ADAPTER to its full path.');
       Exit;
     end;
   end;

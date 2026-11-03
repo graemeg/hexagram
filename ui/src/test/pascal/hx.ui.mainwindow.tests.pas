@@ -39,6 +39,7 @@ type
     procedure TestShell;
     procedure TestGoToFileByShortcut;
     procedure TestFileStructure;
+    procedure TestOpenProject;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -148,6 +149,22 @@ begin
   D.PressKey(kcEnter, []);
   AssertEquals('at the implementation', 7, FWin.Editors.Active().Editor.Caret.Line);
   AssertEquals(9, FWin.Editors.Active().Editor.Caret.Col);
+end;
+
+procedure TMainWindowTests.TestOpenProject;
+var
+  D: TTestDriver;
+  Opened: string;
+begin
+  D := Driver();
+  Opened := '';
+  FWin.OnOpenProject := procedure (const AProjectFile: string) begin Opened := AProjectFile; end;
+  AssertTrue('the action exists', FWin.RunAction('file.openProject'));
+  AssertTrue('asks for the project file', FWin.PopupCount() > 0);
+  FWin.OpenProject('/w/other/project.xml');
+  AssertEquals('/w/other/project.xml', Opened);
+  FWin.OpenProject('/w/other');
+  AssertEquals('a directory means its project.xml', '/w/other/project.xml', Opened);
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

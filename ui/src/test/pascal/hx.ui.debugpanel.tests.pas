@@ -228,6 +228,7 @@ begin
   FPanel.Debug(Config());
   WaitUntilDone();
   AssertTrue(FPanel.Status(), Pos('cannot start pdr-dap', FPanel.Status()) >= 0);
+  AssertTrue('says what to do', Pos('HEXAGRAM_DEBUG_ADAPTER', FPanel.Status()) >= 0);
 end;
 
 procedure TDebugPanelTests.TestWatches;

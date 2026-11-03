@@ -26,6 +26,9 @@ uses
   hx.lang.tree, hx.lang.parser, hx.lang.outline;
 
 type
+  { Open a project in a window of its own (the composition root's job). }
+  TOpenProjectProc = reference to procedure(const AProjectFile: string);
+
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
 
   { Checks one file on a worker thread; ADone runs on the UI thread. }
@@ -79,6 +82,7 @@ type
     procedure OpenTest(const AOutcome: TRunnerOutcome);
     FExecPath: string;
     FExecLine: Int;
+    FOnOpenProject: TOpenProjectProc;
     FChecker: ICodeChecker;
     FWatcher: IFileWatcher;
     FDiskWatch: TDiskWatch;
@@ -143,6 +147,13 @@ type
     property Breakpoints: TBreakpoints read FBreakpoints;
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
+    { Called with the project file the user chose (File > Open Project). }
+    property OnOpenProject: TOpenProjectProc read FOnOpenProject write FOnOpenProject;
+    { Open AFile (a project.xml, or a directory holding one) through
+      OnOpenProject. }
+    procedure OpenProject(const AFile: string);
+    { Ask for a project file, then open it. }
+    procedure ChooseProject();
     { Watch open files for changes made outside the IDE (a worker thread;
       stopped when the window closes). }
     property Watcher: IFileWatcher read FWatcher write SetWatcher;
@@ -1024,6 +1035,27 @@ begin
   C.ShowIn(Self, Initial);
 end;
 
+procedure THexagramWindow.OpenProject(const AFile: string);
+var
+  F: string;
+begin
+  F := AFile;
+  if not EndsWith(LowerCase(F), '.xml') then
+    F := JoinPath(F, 'project.xml');
+  if FOnOpenProject <> nil then
+    FOnOpenProject(F);
+end;
+
+procedure THexagramWindow.ChooseProject();
+begin
+  ShowFileDialog(Self, fdOpen, 'Open Project', ParentDir(FProject.ProjectDir), '*.xml',
+    procedure [Weak Self] (AOk: Boolean; const APath: string)
+    begin
+      if (Self <> nil) and AOk then
+        Self.OpenProject(APath);
+    end);
+end;
+
 procedure THexagramWindow.RunToCursor();
 var
   D: TEditorDoc;
@@ -1423,6 +1455,11 @@ begin
         Self.FTree.Reveal(Self.FEditors.Active().Path);
       end;
     end);
+  FActions.Add('file.openProject', 'Open Project…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ChooseProject();
+    end);
   FActions.Add('hexagram.exit', 'Exit', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.Close();
@@ -1459,6 +1496,8 @@ var
   KeyId: string;
 begin
   M := ABar.AddMenu('&File');
+  MenuAction(M, 'file.openProject');
+  M.AddSeparator();
   MenuAction(M, 'file.save');
   MenuAction(M, 'editor.closeTab');
   M.AddSeparator();
