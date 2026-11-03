@@ -44,6 +44,7 @@ type
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
+    procedure TestStructureToolWindow;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -258,6 +259,22 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 3);
   D.PressChar('b', [mdControl]);
   AssertEquals('a local variable', 3, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+procedure TMainWindowTests.TestStructureToolWindow;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 0, 0);
+  D.PressChar('7', [mdAlt]);
+  AssertTrue('shown', FWin.StructureVisible());
+  AssertEquals('TShape' + #10 + '  Area(): Float64' + #10 + 'TShape.Area(): Float64' + #10, FWin.StructureText());
+  FWin.Structure.Activated.Emit(1);
+  AssertEquals('goes to the member', 4, FWin.Editors.Active().Editor.Caret.Line);
+  D.PressChar('7', [mdAlt]);
+  AssertFalse('hidden again', FWin.StructureVisible());
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;

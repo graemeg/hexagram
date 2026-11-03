@@ -17,7 +17,7 @@ interface
 uses
   Classes, Generics.Collections, cui.platform,
   cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus, cui.widgets.dialogs,
+  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus, cui.widgets.dialogs, cui.widgets.views,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
@@ -63,6 +63,14 @@ type
     FKeymapItems: TList<TMenuItem>;
     FCatchItem: TMenuItem;
     FSide: TSplitter;
+    FProjectPage, FStructurePage: TVBox;
+    FStructure: TListView;
+    FStructureModel: TStringListModel;
+    FStructureOffsets: TList<Int>;
+    FStructureButton: TToolButton;
+    procedure ShowSidePage(APage: Int);
+    procedure ToggleStructure();
+    procedure RefreshStructure();
     FWork: TSplitter;
     FTree: TProjectTree;
     FEditors: TEditorArea;
@@ -165,6 +173,10 @@ type
     property Breakpoints: TBreakpoints read FBreakpoints;
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
+    { The Structure tool window (Alt+7): the active file's declarations. }
+    property Structure: TListView read FStructure;
+    function StructureVisible(): Boolean;
+    function StructureText(): string;
     { Called with the project file the user chose (File > Open Project). }
     property OnOpenProject: TOpenProjectProc read FOnOpenProject write FOnOpenProject;
     { Open AFile (a project.xml, or a directory holding one) through
@@ -276,6 +288,10 @@ begin
   FProjectButton.Icon := Icon('project');
   FProjectButton.IconOnly := True;
   FProjectButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleProject(); end);
+  FStructureButton := TToolButton.Create(Stripe, 'Structure');
+  FStructureButton.Icon := Icon('structure');
+  FStructureButton.IconOnly := True;
+  FStructureButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleStructure(); end);
   Spacer := TWidget.Create(Stripe);
   Spacer.Layout.Stretch := 1;
   FFindButton := TToolButton.Create(Stripe, 'Find');
@@ -304,11 +320,30 @@ begin
   FSide.Position := 280;
   FSide.Layout.Stretch := 1;
   Left := TVBox.Create(FSide);
-  Head := TLabel.Create(Left, 'Project');
+  FProjectPage := TVBox.Create(Left);
+  FProjectPage.Layout.Stretch := 1;
+  Head := TLabel.Create(FProjectPage, 'Project');
   Head.TextStyle := tsBodyStrong;
   Head.Layout.HAlign := alStart;
-  FTree := TProjectTree.Create(Left, AProject, AFs);
+  FTree := TProjectTree.Create(FProjectPage, AProject, AFs);
   FTree.Layout.Stretch := 1;
+  FStructurePage := TVBox.Create(Left);
+  FStructurePage.Layout.Stretch := 1;
+  FStructurePage.Visible := False;
+  Head := TLabel.Create(FStructurePage, 'Structure');
+  Head.TextStyle := tsBodyStrong;
+  Head.Layout.HAlign := alStart;
+  FStructureModel := TStringListModel.Create();
+  FStructureOffsets := TList<Int>.Create();
+  FStructure := TListView.Create(FStructurePage);
+  FStructure.Model := FStructureModel;
+  FStructure.AccessibleName := 'Structure';
+  FStructure.Layout.Stretch := 1;
+  FStructure.Activated.Connect(procedure [Weak Self] (ARow: Int)
+    begin
+      if (Self <> nil) and (ARow >= 0) and (ARow < Self.FStructureOffsets.Count) then
+        Self.JumpToOffset(Self.FStructureOffsets[ARow]);
+    end);
 
   FWork := TSplitter.Create(FSide, orVertical);
   FWork.AccessibleName := 'Tool window divider';
@@ -406,7 +441,7 @@ begin
         D.Editor.SetSelection(CodePos(AHit.Line, AHit.Col), CodePos(AHit.Line, AHit.Col + AHit.Length));
     end);
   FEditors.CaretMoved.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
-  FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
+  FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then begin Self.UpdateStatus(); Self.RefreshStructure(); end; end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
@@ -625,6 +660,8 @@ begin
   FSyntaxErrors[APath] := SyntaxErrors(Parse(D.Editor.Text));
   ApplyProblems(D);
   UpdateStatus();
+  if FEditors.Active() = D then
+    RefreshStructure();
 end;
 
 procedure THexagramWindow.GrowSelection();
@@ -792,7 +829,8 @@ end;
 
 procedure THexagramWindow.UpdateToolButtons();
 begin
-  FProjectButton.Checked := FSide.Collapsed = scNone;
+  FProjectButton.Checked := (FSide.Collapsed = scNone) and FProjectPage.Visible;
+  FStructureButton.Checked := (FSide.Collapsed = scNone) and FStructurePage.Visible;
   FFindButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 0);
   FBuildButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 1);
   FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
@@ -800,16 +838,75 @@ begin
   FTestsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 4);
 end;
 
+procedure THexagramWindow.ShowSidePage(APage: Int);
+begin
+  FProjectPage.Visible := APage = 0;
+  FStructurePage.Visible := APage = 1;
+  FSide.Collapsed := scNone;
+  if APage = 1 then
+    RefreshStructure();
+  UpdateToolButtons();
+end;
+
 procedure THexagramWindow.ToggleProject();
 begin
-  if FSide.Collapsed = scNone then
+  if (FSide.Collapsed = scNone) and FProjectPage.Visible then
     FSide.Collapsed := scFirst
   else
   begin
-    FSide.Collapsed := scNone;
+    ShowSidePage(0);
     FocusWidget(FTree, True);
   end;
   UpdateToolButtons();
+end;
+
+procedure THexagramWindow.ToggleStructure();
+begin
+  if (FSide.Collapsed = scNone) and FStructurePage.Visible then
+    FSide.Collapsed := scFirst
+  else
+    ShowSidePage(1);
+  UpdateToolButtons();
+end;
+
+function THexagramWindow.StructureVisible(): Boolean;
+begin
+  Result := (FSide.Collapsed = scNone) and FStructurePage.Visible;
+end;
+
+function THexagramWindow.StructureText(): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to FStructureModel.RowCount() - 1 do
+    Result := Result + FStructureModel.Text(I) + #10;
+end;
+
+{ The active file's declarations, members indented under their types. }
+procedure THexagramWindow.RefreshStructure();
+var
+  D: TEditorDoc;
+  Items: TList<TOutlineItem>;
+  I: Int;
+  T: string;
+begin
+  if not StructureVisible() then
+    Exit;
+  FStructureModel.Clear();
+  FStructureOffsets.Clear();
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Items := Outline(Parse(D.Editor.Text));
+  for I := 0 to Items.Count - 1 do
+  begin
+    T := Items[I].Name + Items[I].Detail;
+    if Items[I].Depth > 0 then
+      T := '  ' + T;
+    FStructureModel.Add(T);
+    FStructureOffsets.Add(Items[I].Offset);
+  end;
 end;
 
 procedure THexagramWindow.ShowBottom(APage: Int);
@@ -1447,6 +1544,10 @@ begin
     begin
       if Self <> nil then Self.GoToCounterpart();
     end);
+  FActions.Add('toolwindow.structure', 'Structure Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleStructure();
+    end);
   FActions.Add('navigate.fileStructure', 'File Structure', procedure [Weak Self] ()
     begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
@@ -1756,6 +1857,7 @@ begin
   M := ABar.AddMenu('&View');
   Sub := M.AddSubMenu('Tool Windows');
   MenuAction(Sub, 'toolwindow.project');
+  MenuAction(Sub, 'toolwindow.structure');
   MenuAction(Sub, 'toolwindow.find');
   MenuAction(Sub, 'toolwindow.build');
   MenuAction(Sub, 'toolwindow.run');
