@@ -6,14 +6,14 @@
   See LICENSE file in the project root for full license terms.
 }
 { Hexagram, the Blaise IDE: the composition root (docs/plan.adoc,
-  "Hexagonal structure").  It wires the adapters into the domain's ports and
-  opens the main window.
+  "Hexagonal structure").  It creates the adapters, hands their ports to
+  the domain and the UI, and opens the window.
 
     hexagram [project.xml | directory]
 
-  With no display (or CUI_BACKEND=headless) it renders one frame headless,
-  writes hexagram.png and exits: the Phase 0 check that the application
-  builds and draws from installed canvas-ui artefacts. }
+  With no argument it opens the current directory when it holds a
+  project.xml, else a start window.  CUI_BACKEND=headless renders one frame
+  of the IDE to hexagram.png instead of opening a window. }
 
 program Hexagram;
 
@@ -22,50 +22,98 @@ uses
   cui.graphics.png,
   cui.platform, cui.platform.headless, cui.platform.native,
   cui.toolkit.widget, cui.toolkit.testing,
-  hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
-  hx.project.pasbuild, hx.adapters.process, hx.adapters.toolchain,
-  hx.app.mainwindow;
+  hx.core.paths, hx.core.process, hx.core.files, hx.project.model, hx.project.buildtool,
+  hx.project.pasbuild, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
+  hx.core.keymap, hx.ui.mainwindow, hx.app.startwindow;
 
 var
-  Project: TProject;
-  Problem: string;
+  Fs: IFileSystem;
+  App: TApplication;
 
-procedure LoadProject();
+function ProjectFileOf(const AArg: string): string;
+begin
+  Result := AArg;
+  if not IsAbsolutePath(Result) then
+    Result := JoinPath(GetCurrentDir(), Result);
+  Result := NormalisePath(Result);
+  if DirectoryExists(Result) then
+    Result := JoinPath(Result, 'project.xml');
+end;
+
+function Resolve(const AFile: string; out AProblem: string): TProject;
 var
-  F: string;
   Tool: IBuildTool;
 begin
-  Project := nil;
-  Problem := '';
-  if ParamCount() < 1 then
-    Exit;
-  F := ParamStr(1);
-  if not IsAbsolutePath(F) then
-    F := JoinPath(GetCurrentDir(), F);
-  F := NormalisePath(F);
-  if DirectoryExists(F) then
-    F := JoinPath(F, 'project.xml');
-  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(),
-    DefaultBlaiseCompiler());
+  Result := nil;
+  AProblem := '';
+  Tool := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
   try
-    Project := Tool.Resolve(F, Args([]));
+    Result := Tool.Resolve(AFile, Args([]));
   except
     on E: EBuildToolError do
-      Problem := E.Message;
+      AProblem := E.Message;
   end;
+end;
+
+function DefaultKeymap(): string;
+begin
+  {$IFDEF DARWIN}
+  Result := BundledKeymapNameFor(True);
+  {$ELSE}
+  Result := BundledKeymapNameFor(False);
+  {$ENDIF}
+end;
+
+procedure OpenProject(const AFile: string);
+var
+  P: TProject;
+  Problem: string;
+  W: TWindow;
+begin
+  P := Resolve(AFile, Problem);
+  if P = nil then
+    W := TStartWindow.Create(App, Problem, ParentDir(AFile),
+      procedure (const AProjectFile: string)
+      begin
+        OpenProject(AProjectFile);
+      end)
+  else
+    W := THexagramWindow.Create(App, P, Fs, DefaultKeymap());
+  W.Show();
+end;
+
+function StartingWindow(): TWindow;
+var
+  F, Problem: string;
+  P: TProject;
+begin
+  F := '';
+  if ParamCount() >= 1 then
+    F := ProjectFileOf(ParamStr(1))
+  else if FileExists(JoinPath(GetCurrentDir(), 'project.xml')) then
+    F := JoinPath(GetCurrentDir(), 'project.xml');
+  Problem := '';
+  if F <> '' then
+  begin
+    P := Resolve(F, Problem);
+    if P <> nil then
+      Exit(THexagramWindow.Create(App, P, Fs, DefaultKeymap()));
+  end;
+  Result := TStartWindow.Create(App, Problem, GetCurrentDir(),
+    procedure (const AProjectFile: string)
+    begin
+      OpenProject(AProjectFile);
+    end);
 end;
 
 procedure RunHeadless();
 var
   P: THeadlessPlatform;
-  App: TApplication;
-  W: THexagramWindow;
   D: TTestDriver;
 begin
   P := THeadlessPlatform.Create(1);
   App := TApplication.Create(P);
-  W := THexagramWindow.Create(App, Project, Problem);
-  D := TTestDriver.Create(W, P);
+  D := TTestDriver.Create(StartingWindow(), P);
   D.Show();
   D.RunFrames(2);
   SavePng(D.Screenshot(), 'hexagram.png');
@@ -75,17 +123,8 @@ end;
 var
   Native: IPlatform;
   Reason: string;
-  App: TApplication;
-  Window: THexagramWindow;
 begin
-  LoadProject();
-  { cui.platform.native honours CUI_BACKEND=headless on Linux and FreeBSD;
-    honour it on macOS too, for CI and scripted checks. }
-  if LowerCase(GetEnvironmentVariable('CUI_BACKEND')) = 'headless' then
-  begin
-    RunHeadless();
-    Exit;
-  end;
+  Fs := TLocalFileSystem.Create();
   Native := TryCreateNativePlatform(Reason);
   if (Native = nil) or (Native.Name() = 'headless') then
   begin
@@ -95,7 +134,6 @@ begin
     Exit;
   end;
   App := TApplication.Create(Native);
-  Window := THexagramWindow.Create(App, Project, Problem);
-  Window.Show();
+  StartingWindow().Show();
   App.Run();
 end.

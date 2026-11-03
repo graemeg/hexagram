@@ -1,0 +1,647 @@
+{
+  Hexagram — the Blaise IDE
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+{ Hexagram's main window (docs/plan.adoc, Phase 1): menu bar, a stripe of
+  tool-window buttons, the Project tool window, the editor area, the Find
+  tool window under it, and a status bar.  Every command is an action in
+  the registry, bound by the active keymap and listed by Find Action. }
+
+unit hx.ui.mainwindow;
+
+interface
+
+uses
+  Generics.Collections,
+  cui.toolkit.widget, cui.toolkit.layouts,
+  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus,
+  hx.core.files, hx.core.keymap, hx.core.history, hx.core.search,
+  hx.project.model, hx.project.files, hx.project.session,
+  hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel;
+
+type
+  THexagramWindow = class(TWindow)
+  private
+    FProject: TProject;
+    FFs: IFileSystem;
+    FActions: TActionRegistry;
+    FKeymap: TKeymap;
+    FKeymapId: string;
+    FDispatcher: TKeyDispatcher;
+    FHistory: TNavigationHistory;
+    FFiles: TList<TProjectFile>;
+    FMenuItems: TList<TMenuItem>;
+    FMenuActions: TList<string>;
+    FKeymapItems: TList<TMenuItem>;
+    FSide: TSplitter;
+    FWork: TSplitter;
+    FTree: TProjectTree;
+    FEditors: TEditorArea;
+    FFind: TFindPanel;
+    FStatus: TStatusBar;
+    FProjectButton, FFindButton: TToolButton;
+    procedure RegisterActions();
+    procedure BuildMenus(ABar: TMenuBar);
+    function MenuAction(AMenu: TMenu; const AId: string): TMenuItem;
+    procedure RefreshShortcuts();
+    procedure UseKeymap(const AId: string);
+    procedure UpdateStatus();
+    procedure UpdateToolButtons();
+    function CurrentLocation(out ALocation: TLocation): Boolean;
+    procedure Jump(const APath: string; ALine, ACol: Int);
+    function FilePaths(): TList<string>;
+    function FileItems(const APattern: string): TChooserItems;
+    function ActionItems(const APattern: string): TChooserItems;
+    procedure ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider);
+    procedure ToggleProject();
+    procedure ToggleFind();
+    procedure GoToLine();
+    procedure RestoreSession();
+  public
+    constructor Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem; const AKeymapId: string);
+    procedure StoreSession();
+    { Run action AId as its key or menu item would; False when unknown. }
+    function RunAction(const AId: string): Boolean;
+    property Actions: TActionRegistry read FActions;
+    property Editors: TEditorArea read FEditors;
+    property Tree: TProjectTree read FTree;
+    property FindPanel: TFindPanel read FFind;
+    property History: TNavigationHistory read FHistory;
+    property KeymapId: string read FKeymapId;
+  end;
+
+implementation
+
+uses
+  SysUtils,
+  cui.core.geometry, cui.toolkit.types, cui.widgets.dialogs, cui.widgets.codeedit,
+  hx.core.paths, hx.core.keys, hx.ui.icons, hx.ui.keyboard;
+
+constructor THexagramWindow.Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem;
+  const AKeymapId: string);
+var
+  Root, Left, Bottom: TVBox;
+  Body: THBox;
+  Stripe: TVBox;
+  Bar: TMenuBar;
+  Head: TLabel;
+  Spacer: TWidget;
+begin
+  inherited Create(AApp, AProject.Name + ' — Hexagram', 1280, 800);
+  FProject := AProject;
+  FFs := AFs;
+  FActions := TActionRegistry.Create();
+  FHistory := TNavigationHistory.Create();
+  FMenuItems := TList<TMenuItem>.Create();
+  FMenuActions := TList<string>.Create();
+  FKeymapItems := TList<TMenuItem>.Create();
+  FFiles := CollectProjectFiles(AProject, AFs);
+
+  Root := TVBox.Create(nil);
+  Bar := TMenuBar.Create(Root);
+
+  Body := THBox.Create(Root);
+  Body.Layout.Stretch := 1;
+  Stripe := TVBox.Create(Body);
+  Stripe.Padding := TInsets.Uniform(4);
+  Stripe.Spacing := 4;
+  FProjectButton := TToolButton.Create(Stripe, 'Project');
+  FProjectButton.Icon := Icon('project');
+  FProjectButton.IconOnly := True;
+  FProjectButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleProject(); end);
+  Spacer := TWidget.Create(Stripe);
+  Spacer.Layout.Stretch := 1;
+  FFindButton := TToolButton.Create(Stripe, 'Find');
+  FFindButton.Icon := Icon('find');
+  FFindButton.IconOnly := True;
+  FFindButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleFind(); end);
+
+  FSide := TSplitter.Create(Body, orHorizontal);
+  FSide.AccessibleName := 'Project divider';
+  FSide.Position := 280;
+  FSide.Layout.Stretch := 1;
+  Left := TVBox.Create(FSide);
+  Head := TLabel.Create(Left, 'Project');
+  Head.TextStyle := tsBodyStrong;
+  Head.Layout.HAlign := alStart;
+  FTree := TProjectTree.Create(Left, AProject, AFs);
+  FTree.Layout.Stretch := 1;
+
+  FWork := TSplitter.Create(FSide, orVertical);
+  FWork.AccessibleName := 'Tool window divider';
+  FWork.KeepSecondPaneSize := True;
+  FWork.Position := 520;
+  FEditors := TEditorArea.Create(FWork, AFs,
+    function [Weak Self] (const APath: string; out ABanner: string): Boolean
+    var
+      Owner: string;
+      I: Int;
+    begin
+      Result := IsLibraryPath(AProject, APath);
+      ABanner := '';
+      if Result then
+      begin
+        Owner := OwnerOf(AProject, APath);
+        ABanner := Owner + ' (library sources, read-only)';
+        for I := 0 to AProject.Libraries.Count - 1 do
+          if AProject.Libraries[I].Name = Owner then
+            ABanner := Owner + ' ' + AProject.Libraries[I].Version + ' (library sources, read-only)';
+      end;
+    end);
+  Bottom := TVBox.Create(FWork);
+  Head := TLabel.Create(Bottom, 'Find');
+  Head.TextStyle := tsBodyStrong;
+  Head.Layout.HAlign := alStart;
+  FFind := TFindPanel.Create(Bottom, AFs,
+    function [Weak Self] (): TList<string>
+    begin
+      if Self = nil then
+        Result := TList<string>.Create()
+      else
+        Result := Self.FilePaths();
+    end,
+    function [Weak Self] (const APath: string; out AText: string): Boolean
+    begin
+      Result := (Self <> nil) and Self.FEditors.OverlayText(APath, AText);
+    end);
+  FFind.Layout.Stretch := 1;
+  FWork.Collapsed := scSecond;
+
+  FStatus := TStatusBar.Create(Root, 3);
+
+  FTree.FileActivated.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if Self <> nil then Self.Jump(APath, -1, 0);
+    end);
+  FFind.HitActivated.Connect(procedure [Weak Self] (AHit: TSearchHit)
+    var
+      D: TEditorDoc;
+    begin
+      if Self = nil then
+        Exit;
+      Self.Jump(AHit.Path, AHit.Line, AHit.Col);
+      D := Self.FEditors.Active();
+      if D <> nil then
+        D.Editor.SetSelection(CodePos(AHit.Line, AHit.Col), CodePos(AHit.Line, AHit.Col + AHit.Length));
+    end);
+  FEditors.CaretMoved.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
+  FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UpdateStatus(); end);
+
+  RegisterActions();
+  FDispatcher := TKeyDispatcher.Create(nil);
+  UseKeymap(AKeymapId);
+  BuildMenus(Bar);
+  RefreshShortcuts();
+  InstallKeymap(Self, FDispatcher, FActions);
+  SetRoot(Root);
+  Closed.Connect(procedure [Weak Self] () begin if Self <> nil then Self.StoreSession(); end);
+  RestoreSession();
+  UpdateToolButtons();
+  UpdateStatus();
+end;
+
+function THexagramWindow.FilePaths(): TList<string>;
+var
+  I: Int;
+begin
+  Result := TList<string>.Create();
+  for I := 0 to FFiles.Count - 1 do
+    Result.Add(FFiles[I].Path);
+end;
+
+function THexagramWindow.CurrentLocation(out ALocation: TLocation): Boolean;
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  Result := D <> nil;
+  if Result then
+    ALocation := Location(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col);
+end;
+
+procedure THexagramWindow.Jump(const APath: string; ALine, ACol: Int);
+var
+  L: TLocation;
+begin
+  if CurrentLocation(L) then
+    FHistory.Remember(L);
+  FEditors.Open(APath, ALine, ACol);
+end;
+
+procedure THexagramWindow.UpdateStatus();
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  if D = nil then
+  begin
+    FStatus.SetField(0, FProject.Name);
+    FStatus.SetField(1, '');
+  end
+  else
+  begin
+    FStatus.SetField(0, OwnerOf(FProject, D.Path) + ' › ' + BaseName(D.Path));
+    FStatus.SetField(1, IntToStr(D.Editor.Caret.Line + 1) + ':' + IntToStr(D.Editor.Caret.Col + 1));
+  end;
+  FStatus.SetField(2, FKeymap.Name);
+end;
+
+procedure THexagramWindow.UpdateToolButtons();
+begin
+  FProjectButton.Checked := FSide.Collapsed = scNone;
+  FFindButton.Checked := FWork.Collapsed = scNone;
+end;
+
+procedure THexagramWindow.ToggleProject();
+begin
+  if FSide.Collapsed = scNone then
+    FSide.Collapsed := scFirst
+  else
+  begin
+    FSide.Collapsed := scNone;
+    FocusWidget(FTree, True);
+  end;
+  UpdateToolButtons();
+end;
+
+procedure THexagramWindow.ToggleFind();
+begin
+  if FWork.Collapsed = scNone then
+    FWork.Collapsed := scSecond
+  else
+    FWork.Collapsed := scNone;
+  UpdateToolButtons();
+end;
+
+function THexagramWindow.FileItems(const APattern: string): TChooserItems;
+var
+  Scores: TList<Int>;
+  It: TChooserItem;
+  S, I: Int;
+begin
+  Result := TChooserItems.Create();
+  Scores := TList<Int>.Create();
+  for I := 0 to FFiles.Count - 1 do
+    if MatchItem(APattern, BaseName(FFiles[I].Path), FFiles[I].Owner + '/' + ParentDir(FFiles[I].RelativePath),
+      FFiles[I].Path, FileIcon(FFiles[I].Path), It, S) then
+    begin
+      { Project files before library sources of equal rank. }
+      if not FFiles[I].ReadOnly then
+        S := S + 1;
+      Result.Add(It);
+      Scores.Add(S);
+    end;
+  SortByScore(Result, Scores);
+  while Result.Count > 200 do
+    Result.Delete(Result.Count - 1);
+end;
+
+function THexagramWindow.ActionItems(const APattern: string): TChooserItems;
+var
+  Scores: TList<Int>;
+  It: TChooserItem;
+  S, I: Int;
+  A: TUiAction;
+begin
+  Result := TChooserItems.Create();
+  Scores := TList<Int>.Create();
+  for I := 0 to FActions.Count() - 1 do
+  begin
+    A := FActions.Item(I);
+    if MatchItem(APattern, A.Text, BindingText(FKeymap, A.Id, IsMacStyle()), 'action:' + A.Id, nil, It, S) then
+    begin
+      Result.Add(It);
+      Scores.Add(S);
+    end;
+  end;
+  SortByScore(Result, Scores);
+end;
+
+procedure THexagramWindow.ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider);
+var
+  C: TChooserPopup;
+  Initial: string;
+  D: TEditorDoc;
+begin
+  Initial := '';
+  D := FEditors.Active();
+  if (D <> nil) and (Pos(#10, D.Editor.SelectedText()) < 0) then
+    Initial := D.Editor.SelectedText();
+  C := TChooserPopup.Create(ATitle, APlaceholder, AProvider,
+    procedure [Weak Self] (const AItem: TChooserItem)
+    begin
+      if Self = nil then
+        Exit;
+      if Pos('action:', AItem.Key) = 0 then
+        Self.RunAction(Copy(AItem.Key, 7, Length(AItem.Key) - 7))
+      else
+        Self.Jump(AItem.Key, -1, 0);
+    end);
+  C.ShowIn(Self, Initial);
+end;
+
+procedure THexagramWindow.GoToLine();
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  InputQuery(Self, 'Go to Line', 'Line', IntToStr(D.Editor.Caret.Line + 1),
+    procedure [Weak Self] (AOk: Boolean; const AText: string)
+    var
+      N: Int;
+    begin
+      if (Self = nil) or not AOk or (Self.FEditors.Active() = nil) then
+        Exit;
+      N := StrToIntDef(Trim(AText), 0);
+      if N > 0 then
+        Self.Jump(Self.FEditors.Active().Path, N - 1, 0);
+    end);
+end;
+
+function THexagramWindow.RunAction(const AId: string): Boolean;
+begin
+  Result := FActions.Execute(AId);
+end;
+
+procedure THexagramWindow.RegisterActions();
+begin
+  FActions.Add('navigate.searchEverywhere', 'Search Everywhere', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Search Everywhere', 'Files and actions',
+          function (const APattern: string): TChooserItems
+          var
+            A: TChooserItems;
+            I: Int;
+          begin
+            Result := Self.FileItems(APattern);
+            A := Self.ActionItems(APattern);
+            for I := 0 to A.Count - 1 do
+              Result.Add(A[I]);
+          end);
+    end);
+  FActions.Add('navigate.gotoFile', 'Go to File…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Files', 'Type a file name',
+          function (const APattern: string): TChooserItems
+          begin
+            Result := Self.FileItems(APattern);
+          end);
+    end);
+  FActions.Add('navigate.findAction', 'Find Action…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Actions', 'Type an action name',
+          function (const APattern: string): TChooserItems
+          begin
+            Result := Self.ActionItems(APattern);
+          end);
+    end);
+  FActions.Add('navigate.recentFiles', 'Recent Files', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Recent Files', '',
+          function (const APattern: string): TChooserItems
+          var
+            R: TList<string>;
+            It: TChooserItem;
+            I, S: Int;
+          begin
+            Result := TChooserItems.Create();
+            R := Self.FEditors.RecentFiles();
+            for I := 0 to R.Count - 1 do
+              if MatchItem(APattern, BaseName(R[I]), ParentDir(R[I]), R[I], FileIcon(R[I]), It, S) then
+                Result.Add(It);
+          end);
+    end);
+  FActions.Add('navigate.back', 'Back', procedure [Weak Self] ()
+    var
+      Cur, T: TLocation;
+    begin
+      if (Self <> nil) and Self.CurrentLocation(Cur) and Self.FHistory.Back(Cur, T) then
+        Self.FEditors.Open(T.Path, T.Line, T.Col);
+    end);
+  FActions.Add('navigate.forward', 'Forward', procedure [Weak Self] ()
+    var
+      Cur, T: TLocation;
+    begin
+      if (Self <> nil) and Self.CurrentLocation(Cur) and Self.FHistory.Forward(Cur, T) then
+        Self.FEditors.Open(T.Path, T.Line, T.Col);
+    end);
+  FActions.Add('navigate.gotoLine', 'Go to Line…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToLine();
+    end);
+  FActions.Add('file.save', 'Save', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FEditors.SaveAll();
+    end);
+  FActions.Add('editor.closeTab', 'Close Tab', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.ActiveIndex() >= 0) then
+        Self.FEditors.CloseDoc(Self.FEditors.ActiveIndex());
+    end);
+  FActions.Add('editor.nextTab', 'Next Tab', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FEditors.NextTab();
+    end);
+  FActions.Add('editor.prevTab', 'Previous Tab', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FEditors.PreviousTab();
+    end);
+  FActions.Add('find.inPath', 'Find in Files…', procedure [Weak Self] ()
+    var
+      Sel: string;
+    begin
+      if Self = nil then
+        Exit;
+      Sel := '';
+      if (Self.FEditors.Active() <> nil) and (Pos(#10, Self.FEditors.Active().Editor.SelectedText()) < 0) then
+        Sel := Self.FEditors.Active().Editor.SelectedText();
+      if Self.FWork.Collapsed <> scNone then
+        Self.ToggleFind();
+      Self.FFind.Start(Sel);
+    end);
+  FActions.Add('toolwindow.project', 'Project Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleProject();
+    end);
+  FActions.Add('toolwindow.find', 'Find Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleFind();
+    end);
+  FActions.Add('toolwindow.hideAll', 'Hide All Tool Windows', procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      if (Self.FSide.Collapsed = scNone) or (Self.FWork.Collapsed = scNone) then
+      begin
+        Self.FSide.Collapsed := scFirst;
+        Self.FWork.Collapsed := scSecond;
+      end
+      else
+      begin
+        Self.FSide.Collapsed := scNone;
+        Self.FWork.Collapsed := scNone;
+      end;
+      Self.UpdateToolButtons();
+    end);
+  FActions.Add('navigate.selectIn', 'Select in Project View', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+      begin
+        if Self.FSide.Collapsed <> scNone then
+          Self.ToggleProject();
+        Self.FTree.Reveal(Self.FEditors.Active().Path);
+      end;
+    end);
+  FActions.Add('hexagram.exit', 'Exit', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.Close();
+    end);
+  FActions.Add('hexagram.about', 'About Hexagram', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        ShowMessage(Self, 'About Hexagram', 'Hexagram — the Blaise IDE' + #10 +
+          'Version 0.1.0-SNAPSHOT', [dbOK], nil);
+    end);
+end;
+
+function THexagramWindow.MenuAction(AMenu: TMenu; const AId: string): TMenuItem;
+var
+  A: TUiAction;
+  Id: string;
+begin
+  A := FActions.Find(AId);
+  Id := AId;
+  Result := AMenu.Add(A.Text, procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FActions.Execute(Id);
+    end);
+  FMenuItems.Add(Result);
+  FMenuActions.Add(AId);
+end;
+
+procedure THexagramWindow.BuildMenus(ABar: TMenuBar);
+var
+  M, Sub: TMenu;
+  Ids: TList<string>;
+  I: Int;
+  It: TMenuItem;
+  KeyId: string;
+begin
+  M := ABar.AddMenu('&File');
+  MenuAction(M, 'file.save');
+  MenuAction(M, 'editor.closeTab');
+  M.AddSeparator();
+  MenuAction(M, 'hexagram.exit');
+  M := ABar.AddMenu('&Edit');
+  MenuAction(M, 'find.inPath');
+  M := ABar.AddMenu('&View');
+  Sub := M.AddSubMenu('Tool Windows');
+  MenuAction(Sub, 'toolwindow.project');
+  MenuAction(Sub, 'toolwindow.find');
+  MenuAction(Sub, 'toolwindow.hideAll');
+  Sub := M.AddSubMenu('Keymap');
+  Ids := BundledKeymapIds();
+  for I := 0 to Ids.Count - 1 do
+  begin
+    KeyId := Ids[I];
+    It := Sub.Add(BundledKeymap(KeyId).Name, procedure [Weak Self] ()
+      begin
+        if Self <> nil then Self.UseKeymap(KeyId);
+      end);
+    It.Checkable := True;
+    FKeymapItems.Add(It);
+  end;
+  M := ABar.AddMenu('&Navigate');
+  MenuAction(M, 'navigate.searchEverywhere');
+  MenuAction(M, 'navigate.gotoFile');
+  MenuAction(M, 'navigate.findAction');
+  MenuAction(M, 'navigate.recentFiles');
+  M.AddSeparator();
+  MenuAction(M, 'navigate.back');
+  MenuAction(M, 'navigate.forward');
+  MenuAction(M, 'navigate.gotoLine');
+  MenuAction(M, 'navigate.selectIn');
+  M := ABar.AddMenu('&Help');
+  MenuAction(M, 'hexagram.about');
+end;
+
+procedure THexagramWindow.RefreshShortcuts();
+var
+  I: Int;
+  Ids: TList<string>;
+begin
+  for I := 0 to FMenuItems.Count - 1 do
+    FMenuItems[I].SetShortcutText(BindingText(FKeymap, FMenuActions[I], IsMacStyle()));
+  Ids := BundledKeymapIds();
+  for I := 0 to FKeymapItems.Count - 1 do
+    FKeymapItems[I].Checked := Ids[I] = FKeymapId;
+end;
+
+procedure THexagramWindow.UseKeymap(const AId: string);
+var
+  K: TKeymap;
+begin
+  K := BundledKeymap(AId);
+  if K = nil then
+  begin
+    K := BundledKeymap(BundledKeymapNameFor(IsMacStyle()));
+    FKeymapId := BundledKeymapNameFor(IsMacStyle());
+  end
+  else
+    FKeymapId := AId;
+  FKeymap := K;
+  FDispatcher.Keymap := K;
+  FDispatcher.Reset();
+  if FMenuItems.Count > 0 then
+    RefreshShortcuts();
+  if FStatus <> nil then
+    UpdateStatus();
+end;
+
+procedure THexagramWindow.StoreSession();
+var
+  S: TSession;
+  I: Int;
+  D: TEditorDoc;
+begin
+  S := TSession.Create();
+  S.Keymap := FKeymapId;
+  S.Active := FEditors.ActiveIndex();
+  for I := 0 to FEditors.DocCount() - 1 do
+  begin
+    D := FEditors.Doc(I);
+    S.AddFile(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col);
+  end;
+  try
+    SaveSession(FFs, FProject.ProjectDir, S);
+  except
+    on E: EFileError do
+      ;
+  end;
+end;
+
+procedure THexagramWindow.RestoreSession();
+var
+  S: TSession;
+  I: Int;
+begin
+  S := LoadSession(FFs, FProject.ProjectDir);
+  if (S.Keymap <> '') and (S.Keymap <> FKeymapId) then
+    UseKeymap(S.Keymap);
+  for I := 0 to S.Files.Count - 1 do
+    if FFs.Exists(S.Files[I].Path) then
+      FEditors.Open(S.Files[I].Path, S.Files[I].Line, S.Files[I].Col);
+  if (S.Active >= 0) and (S.Active < FEditors.DocCount()) then
+    FEditors.Tabs.Current := S.Active;
+end;
+
+end.

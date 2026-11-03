@@ -14,7 +14,8 @@ uses
   blaise.testing.runner.text,
   hx.ui.chooser.tests,
   hx.ui.projecttree.tests,
-  hx.ui.editors.tests;
+  hx.ui.editors.tests,
+  hx.ui.mainwindow.tests;
 
 begin
   Halt(RunAll());
