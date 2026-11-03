@@ -10,3 +10,4 @@ pascal.classCompletion = Meta+Shift+C
 editor.copyPath = Meta+Alt+Shift+C
 project.copyAbsolutePath = Meta+Alt+Shift+C
 editor.copyReference =
+db.goToDdl =

@@ -23,7 +23,7 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries;
+  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve;
 
 type
   { Open a project in a window of its own (the composition root's job). }
@@ -105,6 +105,9 @@ type
     procedure GrowSelection();
     procedure NarrowSelection();
     procedure GoToCounterpart();
+    procedure GoToDeclaration();
+    { A used unit's source, by unit name: an open editor's text, else the file. }
+    function UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
     procedure CheckFile(const APath: string);
     procedure ShowProblems(const APath: string; AProblems: TList<TDiagnostic>);
     procedure ApplyProblems(ADoc: TEditorDoc);
@@ -668,6 +671,62 @@ begin
   FSelLastStart := S;
   FSelLastEnd := E;
   D.Editor.SetSelection(PosOfOffset(D.Editor.Text, S), PosOfOffset(D.Editor.Text, E));
+end;
+
+function THexagramWindow.UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
+var
+  I: Int;
+  B, N: string;
+begin
+  Result := False;
+  N := LowerCase(AUnitName);
+  for I := 0 to FFiles.Count - 1 do
+  begin
+    B := LowerCase(BaseName(FFiles[I].Path));
+    if (B = N + '.pas') or (B = N + '.pp') then
+    begin
+      APath := FFiles[I].Path;
+      if FEditors.DocOf(APath) <> nil then
+        AText := FEditors.DocOf(APath).Editor.Text
+      else
+        try
+          AText := FFs.ReadText(APath);
+        except
+          on E: EFileError do
+            Continue;
+        end;
+      Exit(True);
+    end;
+  end;
+end;
+
+{ The declaration of the name at the caret, in this file or a used unit. }
+procedure THexagramWindow.GoToDeclaration();
+var
+  D: TEditorDoc;
+  T: TDeclTarget;
+  Text: string;
+  P: TCodePos;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  T := FindDeclaration(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  if not T.Found then
+  begin
+    FStatus.SetField(0, 'Cannot find the declaration');
+    Exit;
+  end;
+  if T.Path = D.Path then
+    Text := D.Editor.Text
+  else if not UnitSource(ChangeFileExt(BaseName(T.Path), ''), T.Path, Text) then
+    Exit;
+  P := PosOfOffset(Text, T.Offset);
+  Jump(T.Path, P.Line, P.Col);
 end;
 
 { From a routine's declaration to its implementation, and back. }
@@ -1376,6 +1435,14 @@ begin
     begin
       if Self <> nil then Self.NarrowSelection();
     end);
+  FActions.Add('pascal.declarationImplementation', 'Jump between Declaration and Implementation', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToCounterpart();
+    end);
+  FActions.Add('navigate.declaration', 'Go to Declaration', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToDeclaration();
+    end);
   FActions.Add('navigate.implementation', 'Go to Declaration or Implementation', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GoToCounterpart();
@@ -1711,6 +1778,7 @@ begin
   MenuAction(M, 'navigate.searchEverywhere');
   MenuAction(M, 'navigate.gotoFile');
   MenuAction(M, 'navigate.fileStructure');
+  MenuAction(M, 'navigate.declaration');
   MenuAction(M, 'navigate.implementation');
   MenuAction(M, 'navigate.findAction');
   MenuAction(M, 'navigate.recentFiles');

@@ -43,6 +43,7 @@ type
     procedure TestSyntaxErrorsAsYouType;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
+    procedure TestGoToDeclaration;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
@@ -235,6 +236,28 @@ begin
   AssertEquals(13, E.Caret.Col);
   D.PressChar('b', [mdControl, mdAlt]);
   AssertEquals('and back', 7, E.Caret.Line);
+end;
+
+procedure TMainWindowTests.TestGoToDeclaration;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 +
+    'function Helper(): Int;' + #10 + 'implementation' + #10 + 'function Helper(): Int; begin Result := 1; end;' +
+    #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main2.pas', 'program main2;' + #10 + 'uses app.util;' + #10 +
+    'var' + #10 + '  N: Int;' + #10 + 'begin' + #10 + '  N := Helper();' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 8);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('into the used unit', '/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals(2, E.Caret.Line);
+  AssertEquals(9, E.Caret.Col);
+  FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 3);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('a local variable', 3, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 procedure TMainWindowTests.TestDoubleShiftSearchesEverywhere;
