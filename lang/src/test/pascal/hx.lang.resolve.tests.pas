@@ -36,6 +36,7 @@ type
     procedure TestInferredVariables;
     procedure TestOverloads;
     procedure TestForwardClassAndVisibility;
+    procedure TestGenericInstances;
   end;
 
 implementation
@@ -225,6 +226,7 @@ const
     '  public' + #10 +
     '    function Get(I: Int): T;' + #10 +
     '    function First(): T;' + #10 +
+    '    constructor Create();' + #10 +
     '    property Items[I: Int]: T read Get; default;' + #10 +
     '  end;' + #10 +
     '  TDict<K, V> = class' + #10 +
@@ -294,6 +296,10 @@ const
     '  Pick(1).Size := 3;' + #10 +
     '  Pick().Name := ''overloaded'';' + #10 +
     '  L[0].FHidden := 0;' + #10 +
+    '  var G := TList<TItem>.Create();' + #10 +
+    '  G[0].Name := ''generic create'';' + #10 +
+    '  var H := TDict<string, TItem>.Create();' + #10 +
+    '  H.Value(''k'').Name := ''inherited create'';' + #10 +
     'end;' + #10 +
     'end.';
 
@@ -379,6 +385,18 @@ begin
   AssertEquals('a unit routine', Pos('Pick(A: Int)', Items), T.Offset);
   T := InItems('Pick().');
   AssertEquals(Pos('Pick(): TItem', Items), T.Offset);
+end;
+
+procedure TResolveTests.TestGenericInstances;
+var
+  T: TDeclTarget;
+begin
+  AssertName('var G := TList<TItem>.Create()', 'Name := ''generic create''');
+  AssertName('a constructor from an ancestor not at hand', 'Name := ''inherited create''');
+  T := InItems('Create();' + #10 + '  G[0]');
+  AssertTrue('the generic type''s constructor', T.Found);
+  AssertEquals('coll.pas', T.Path);
+  AssertEquals(Pos('constructor Create', Coll) + Length('constructor '), T.Offset);
 end;
 
 procedure TResolveTests.TestForwardClassAndVisibility;

@@ -1127,6 +1127,7 @@ var
   R, Owner: TFound;
   OwnerTy: TTy;
   Toks: TList<TSyntaxNode>;
+  I: Int;
 begin
   Result := nil;
   if (AExpr = nil) or (FDepth > 48) then
@@ -1137,6 +1138,13 @@ begin
       skNameRef, skMemberExpr:
         if OfExpr(F, AExpr, -1, R) then
           Result := ValueTy(R);
+      skGenericRef:
+        begin
+          { TList<TItem> written in an expression. }
+          Toks := Tokens(AExpr);
+          I := 0;
+          Result := ParseTy(Toks, I, F, AExpr.Start(), nil);
+        end;
       skCallExpr:
         begin
           Callee := FirstNode(AExpr);
@@ -1150,7 +1158,7 @@ begin
               whose source is not at hand: a TFoo all the same. }
             Inner := FirstNode(Callee);
             if (Inner <> nil) and OfExpr(F, Inner, -1, Owner) and Owner.IsType then
-              Result := ValueTy(Owner);
+              Result := TypeOfExpr(F, Inner);
           end;
         end;
       skIndexExpr:
@@ -1316,6 +1324,8 @@ begin
   case AExpr.Kind() of
     skNameRef:
       Exit(Plain(F, AExpr, FirstIdent(AExpr).Text(), AArgs, R));
+    skGenericRef:
+      Exit((FirstIdent(AExpr) <> nil) and Plain(F, AExpr, FirstIdent(AExpr).Text(), -1, R));
     skCallExpr:
       begin
         Inner := FirstNode(AExpr);
