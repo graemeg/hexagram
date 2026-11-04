@@ -31,7 +31,7 @@ run/pause run/rerun run/runToCursor run/evaluateExpression
 general/search general/settings general/add general/close general/refresh
 general/collapseAll general/expandAll general/locate general/chevronDown
 general/chevronRight general/filter general/history general/moreVertical
-general/locked general/hide general/up general/down
+general/locked general/hide general/up general/down general/remove general/copy
 "
 for I in $ICONS; do
   NAME=$(basename "$I")

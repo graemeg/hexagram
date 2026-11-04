@@ -61,6 +61,8 @@ const
   I_config: array of Byte = {$EMBED '../resources/icons/config.hvif'};
   I_constant_dark: array of Byte = {$EMBED '../resources/icons/constant_dark.hvif'};
   I_constant: array of Byte = {$EMBED '../resources/icons/constant.hvif'};
+  I_copy_dark: array of Byte = {$EMBED '../resources/icons/copy_dark.hvif'};
+  I_copy: array of Byte = {$EMBED '../resources/icons/copy.hvif'};
   I_debug_dark: array of Byte = {$EMBED '../resources/icons/debug_dark.hvif'};
   I_debug: array of Byte = {$EMBED '../resources/icons/debug.hvif'};
   I_down_dark: array of Byte = {$EMBED '../resources/icons/down_dark.hvif'};
@@ -132,6 +134,8 @@ const
   I_record: array of Byte = {$EMBED '../resources/icons/record.hvif'};
   I_refresh_dark: array of Byte = {$EMBED '../resources/icons/refresh_dark.hvif'};
   I_refresh: array of Byte = {$EMBED '../resources/icons/refresh.hvif'};
+  I_remove_dark: array of Byte = {$EMBED '../resources/icons/remove_dark.hvif'};
+  I_remove: array of Byte = {$EMBED '../resources/icons/remove.hvif'};
   I_rerun_dark: array of Byte = {$EMBED '../resources/icons/rerun_dark.hvif'};
   I_rerun: array of Byte = {$EMBED '../resources/icons/rerun.hvif'};
   I_resume_dark: array of Byte = {$EMBED '../resources/icons/resume_dark.hvif'};
@@ -191,6 +195,7 @@ begin
   if AName = 'commit' then begin if ADark then Exit(Bytes(I_commit_dark)) else Exit(Bytes(I_commit)); end;
   if AName = 'config' then begin if ADark then Exit(Bytes(I_config_dark)) else Exit(Bytes(I_config)); end;
   if AName = 'constant' then begin if ADark then Exit(Bytes(I_constant_dark)) else Exit(Bytes(I_constant)); end;
+  if AName = 'copy' then begin if ADark then Exit(Bytes(I_copy_dark)) else Exit(Bytes(I_copy)); end;
   if AName = 'debug' then begin if ADark then Exit(Bytes(I_debug_dark)) else Exit(Bytes(I_debug)); end;
   if AName = 'down' then begin if ADark then Exit(Bytes(I_down_dark)) else Exit(Bytes(I_down)); end;
   if AName = 'enum' then begin if ADark then Exit(Bytes(I_enum_dark)) else Exit(Bytes(I_enum)); end;
@@ -227,6 +232,7 @@ begin
   if AName = 'property' then begin if ADark then Exit(Bytes(I_property_dark)) else Exit(Bytes(I_property)); end;
   if AName = 'record' then begin if ADark then Exit(Bytes(I_record_dark)) else Exit(Bytes(I_record)); end;
   if AName = 'refresh' then begin if ADark then Exit(Bytes(I_refresh_dark)) else Exit(Bytes(I_refresh)); end;
+  if AName = 'remove' then begin if ADark then Exit(Bytes(I_remove_dark)) else Exit(Bytes(I_remove)); end;
   if AName = 'rerun' then begin if ADark then Exit(Bytes(I_rerun_dark)) else Exit(Bytes(I_rerun)); end;
   if AName = 'resume' then begin if ADark then Exit(Bytes(I_resume_dark)) else Exit(Bytes(I_resume)); end;
   if AName = 'run' then begin if ADark then Exit(Bytes(I_run_dark)) else Exit(Bytes(I_run)); end;
@@ -252,7 +258,7 @@ end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant debug down enum evaluateExpression excludeRoot expandAll field filter find folder function hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable ';
+  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable ';
 end;
 
 end.

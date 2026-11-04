@@ -118,14 +118,16 @@ var
   D: TTestDriver;
 begin
   D := Driver();
-  FDlg.CopyConfig();
+  AssertEquals('icon buttons name themselves in a tooltip', 'Remove Configuration',
+    D.Find(srButton, 'Remove Configuration').Description);
+  D.Perform(srButton, 'Copy Configuration', saPress);
   AssertEquals(2, FDlg.ConfigCount());
   AssertEquals('the copy is selected', 'app (copy)', FDlg.NameEdit.Text);
   AssertTrue('and is the user''s own', Pos('Detected', FDlg.Banner()) < 0);
-  FDlg.AddConfig();
+  D.Perform(srButton, 'Add Configuration', saPress);
   AssertEquals(3, FDlg.ConfigCount());
   AssertEquals('Unnamed', FDlg.NameEdit.Text);
-  FDlg.RemoveConfig();
+  D.Perform(srButton, 'Remove Configuration', saPress);
   AssertEquals(2, FDlg.ConfigCount());
   FDlg.Done(drApply);
   AssertEquals('Apply saves without closing', 2, FSaved.Count);

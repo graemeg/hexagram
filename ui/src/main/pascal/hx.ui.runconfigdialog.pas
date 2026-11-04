@@ -76,7 +76,15 @@ function FormatArgList(const AArgs: TArgs): string;
 implementation
 
 uses
-  cui.core.geometry;
+  cui.core.geometry, cui.widgets.containers, hx.ui.icons;
+
+{ An icon-only tool button; AText is its accessible name and tooltip. }
+function IconButton(AParent: TWidget; const AText, AIcon: string): TToolButton;
+begin
+  Result := TToolButton.Create(AParent, AText);
+  Result.Icon := Icon(AIcon);
+  Result.IconOnly := True;
+end;
 
 function ParseArgList(const AText: string): TArgs;
 var
@@ -162,6 +170,7 @@ var
   Left, Right: TVBox;
   G: TGrid;
   B: TButton;
+  Tool: TToolButton;
   L: TLabel;
   CB: TCheckBox;
   I, Sel: Int;
@@ -181,12 +190,12 @@ begin
   Left.Layout.MinSize := SizeF(220, 320);
   Bar := THBox.Create(Left);
   Bar.Spacing := 4;
-  B := TButton.Create(Bar, '+');
-  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.AddConfig(); end);
-  B := TButton.Create(Bar, '−');
-  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RemoveConfig(); end);
-  B := TButton.Create(Bar, 'Copy');
-  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.CopyConfig(); end);
+  Tool := IconButton(Bar, 'Add Configuration', 'add');
+  Tool.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.AddConfig(); end);
+  Tool := IconButton(Bar, 'Remove Configuration', 'remove');
+  Tool.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RemoveConfig(); end);
+  Tool := IconButton(Bar, 'Copy Configuration', 'copy');
+  Tool.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.CopyConfig(); end);
   L := Label_(Left, 'PasBuild');
   L.TextStyle := tsBodyStrong;
   FModel := TStringListModel.Create();
