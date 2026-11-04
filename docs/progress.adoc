@@ -38,7 +38,7 @@ link:blaise-patches/README.adoc[blaise-patches].
 | Done | Main toolbar | Below the menu bar, as IntelliJ IDEA's: a project switcher (recent projects, Open Project…), Build Project, the run configuration drop-down (configurations under a PasBuild heading, Edit Configurations…), Run, Debug and Stop with their shortcuts in the tooltips, and a settings cog (Settings…, Keymap).
 | Done | IDE settings | `~/.config/hexagram/settings.json` (`$XDG_CONFIG_HOME` honoured): opening another project replaces this window (the default), opens a new one, or asks each time (with Remember my choice); recent projects; the appearance.  Settings dialog (File > Settings…, Ctrl+Alt+S / Cmd+,): Appearance (light or dark theme, applied to every window and icon at once), System Settings and Keymap pages, Cancel, Apply, OK.
 | Done | Project tool window with External Libraries | Lazy loading; module, source and test roots marked; build output hidden.
-| Done | Editor tabs | Closable, modified marker, save prompt, read-only library sources with a banner.
+| Done | Editor tabs | Closable, modified marker, save prompt, read-only library sources under a tinted banner (lock, artefact and version, path).
 | Done | Document/view split in `TCodeEditor` | canvas-ui `TTextDocument`: versioned edits with change ranges, operation-based undo (typing merged, explicit groups), shared by several editor views that keep their carets through each other's edits.  Lines are still a list behind a private storage; a piece table can replace it when large files need one.
 | Done | Lexical highlighting | canvas-ui's Pascal highlighter.
 | Done | Sessions | Open editors, carets, active tab, keymap.

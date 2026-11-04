@@ -19,7 +19,7 @@ uses
   cui.core.signals, cui.toolkit.widget, cui.toolkit.layouts,
   cui.widgets.basic, cui.widgets.containers, cui.widgets.codeedit,
   cui.widgets.dialogs,
-  hx.core.files, hx.ui.findbar, hx.ui.diskwatch;
+  hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner;
 
 type
   TEditorDoc = class
@@ -35,7 +35,8 @@ type
     function Name(): string;
   end;
 
-  { Whether a path is read-only, and the banner to show when it is. }
+  { Whether a path is read-only, and what it belongs to (the artefact and
+    version), for the banner shown when it is. }
   TReadOnlyQuery = reference to function(const APath: string; out ABanner: string): Boolean;
   { A press in an editor's gutter (where breakpoints go). }
   TGutterHandler = reference to procedure(const APath: string; ALine: Int);
@@ -200,7 +201,7 @@ var
   I: Int;
   D: TEditorDoc;
   Text, Banner: string;
-  B: TLabel;
+  B: TReadOnlyBanner;
   [Weak] Doc: TEditorDoc;
 begin
   I := IndexOfPath(APath);
@@ -224,9 +225,7 @@ begin
     D.ReadOnly := (FReadOnly <> nil) and FReadOnly(APath, Banner);
     if D.ReadOnly then
     begin
-      B := TLabel.Create(D.Page, Banner);
-      B.ColorRole := crTextSecondary;
-      B.Layout.HAlign := alStart;
+      B := TReadOnlyBanner.Create(D.Page, 'Library source (read-only).', Banner + '  ' + APath);
     end;
     { The find bar sits between the banner and the text. }
     D.Editor := TCodeEditor.Create(nil);

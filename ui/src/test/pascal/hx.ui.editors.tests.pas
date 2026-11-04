@@ -14,8 +14,8 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit,
-  cui.widgets.dialogs,
-  hx.core.memfs, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
+  cui.widgets.dialogs, cui.toolkit.theme, cui.graphics.golden,
+  hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
 
 type
   TEditorAreaTests = class(TTestCase)
@@ -39,6 +39,7 @@ type
     procedure TestTypingMarksModifiedAndSaveClears;
     procedure TestOpenAtLine;
     procedure TestLibrarySourcesAreReadOnly;
+    procedure TestGoldenReadOnlyBanner;
     procedure TestCloseUnmodified;
     procedure TestCloseModifiedAsks;
     procedure TestOverlayAndRecent;
@@ -67,7 +68,7 @@ begin
     function (const APath: string; out ABanner: string): Boolean
     begin
       Result := Copy(APath, 0, 5) = '/lib/';
-      ABanner := 'Library x 1.0 (read-only)';
+      ABanner := 'x 1.0';
     end);
   FWin.SetRoot(FArea);
   Result := TTestDriver.Create(FWin, FPlatform);
@@ -133,10 +134,35 @@ begin
   D.RunFrames(1);
   AssertTrue(FArea.Active().ReadOnly);
   AssertTrue(FArea.Active().Editor.ReadOnly);
-  AssertTrue('banner', D.Exists(srLabel, 'Library x 1.0 (read-only)'));
+  AssertTrue('banner', D.Exists(srLabel, 'Library source (read-only). x 1.0  /lib/x.pas'));
   D.TypeText('zzz');
   AssertFalse('cannot modify', FArea.Active().Modified);
   AssertFalse(FArea.Save(FArea.Active()));
+end;
+
+{ A tinted strip above the text, in both appearances. }
+procedure TEditorAreaTests.TestGoldenReadOnlyBanner;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FArea.Open('/lib/x.pas');
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'read-only-banner', Msg);
+  AssertTrue(Msg, Ok);
+  CurrentTheme().Dark := True;
+  UseDarkIcons(True);
+  try
+    FWin.InvalidateAll();
+    D.RunFrames(1);
+    Ok := D.MatchesGolden(ModuleTestResource('golden'), 'read-only-banner-dark', Msg);
+    AssertTrue(Msg, Ok);
+  finally
+    CurrentTheme().Dark := False;
+    UseDarkIcons(False);
+  end;
 end;
 
 procedure TEditorAreaTests.TestCloseUnmodified;

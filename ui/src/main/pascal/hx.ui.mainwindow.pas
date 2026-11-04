@@ -428,10 +428,10 @@ begin
       if Result then
       begin
         Owner := OwnerOf(AProject, APath);
-        ABanner := Owner + ' (library sources, read-only)';
+        ABanner := Owner;
         for I := 0 to AProject.Libraries.Count - 1 do
           if AProject.Libraries[I].Name = Owner then
-            ABanner := Owner + ' ' + AProject.Libraries[I].Version + ' (library sources, read-only)';
+            ABanner := Owner + ' ' + AProject.Libraries[I].Version;
       end;
     end);
   FBottom := TTabControl.Create(FWork);
