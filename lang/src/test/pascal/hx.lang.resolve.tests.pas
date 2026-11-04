@@ -41,6 +41,7 @@ type
     procedure TestLambdasAndAnonymousMethods;
     procedure TestFinderReusesUnits;
     procedure TestHandlersLocalTypesAndOperators;
+    procedure TestADeclaredNameIsItsOwnDeclaration;
   end;
 
 implementation
@@ -485,6 +486,26 @@ begin
   AssertEquals('the handler''s name', Pos('E: EOops', Src), T.Offset);
   T := Find(Src, 'Note);');
   AssertEquals('a member through it', Pos('Note: string', Src), T.Offset);
+end;
+
+{ The name a field, variable, constant or type declares is that
+  declaration, whatever else shares its spelling. }
+procedure TResolveTests.TestADeclaredNameIsItsOwnDeclaration;
+const
+  Src = 'unit u;' + #10 + 'interface' + #10 + 'function Helper(): Int;' + #10 +
+    'type' + #10 + '  TX = class' + #10 + '    Helper: Int;' + #10 + '  end;' + #10 +
+    'var' + #10 + '  Count, Helper2: Int;' + #10 + 'implementation' + #10 +
+    'function Helper(): Int; begin Result := 1; end;' + #10 + 'end.';
+var
+  T: TDeclTarget;
+begin
+  T := Find(Src, 'Helper: Int');
+  AssertTrue(T.Found);
+  AssertEquals('the field itself', Pos('Helper: Int', Src), T.Offset);
+  T := Find(Src, 'Helper2');
+  AssertEquals('a variable', Pos('Helper2', Src), T.Offset);
+  T := Find(Src, 'TX = class');
+  AssertEquals('a type', Pos('TX = class', Src), T.Offset);
 end;
 
 procedure TResolveTests.TestFinderReusesUnits;

@@ -57,6 +57,7 @@ type
     procedure TestGoToDeclarationInTheToolchain;
     procedure TestGoToClassAndSymbol;
     procedure TestFindUsages;
+    procedure TestUsagesHighlightedAtTheCaret;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -622,6 +623,37 @@ begin
   FWin.FindPanel.Results.Activated.Emit(0);
   AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
   AssertEquals(3, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ A moment after the caret rests on a name, its declaration's uses in the
+  file are marked (the declaration and its implementation too); a name
+  that only shares the spelling is not. }
+procedure TMainWindowTests.TestUsagesHighlightedAtTheCaret;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 +
+    'function Helper(): Int;' + #10 + 'implementation' + #10 +
+    'function Helper(): Int; begin Result := 1; end;' + #10 +
+    'function Twice(): Int; begin Result := Helper() * 2; end;' + #10 +
+    'type TX = class Helper: Int; end;' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 5, 40);
+  E := FWin.Editors.Active().Editor;
+  D.AdvanceTime(300);
+  D.RunFrames(1);
+  AssertEquals('the declaration, its implementation and the call', 3, E.UsageMarkCount());
+  AssertEquals(2, E.UsageMark(0).Line);
+  AssertEquals(9, E.UsageMark(0).Col);
+  AssertEquals(6, E.UsageMark(0).Length);
+  AssertEquals(5, E.UsageMark(2).Line);
+  { Off the name: gone. }
+  E.SetCaret(5, 0);
+  AssertEquals(0, E.UsageMarkCount());
+  D.AdvanceTime(300);
+  D.RunFrames(1);
+  AssertEquals('a keyword has none', 0, E.UsageMarkCount());
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

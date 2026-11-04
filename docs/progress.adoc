@@ -113,7 +113,8 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Go to Class, Go to Symbol | Ctrl+N / Cmd+O and Ctrl+Alt+Shift+N / Cmd+Alt+O (Navigate menu), and the symbols in Search Everywhere: the project, its PasBuild libraries and the compiler's own units (`--print-unit-paths`), indexed on a worker thread when the window opens ("Indexing…" in the status bar); a file is re-indexed with each re-parse as it is edited.
 | Open | Persisted index | `<project>/.ide/index/` and a shared cache for library artefacts, keyed by content hash; warm start under 1 s.
 | Done | Find Usages | Alt+F7 (Edit > Find): the files that write the name, from the occurrence index, then each occurrence confirmed by the resolver (a same-named declaration elsewhere, a comment or a string is not a usage); a routine's implementation counts, and so does a call that resolves to it.  The results go to the Find tool window ("Usages of Helper: 3 in 2 files"); activating one goes there.
-| Open | Show Usages, Highlight Usages in File | The same search, in a popup and as marks in the editor.
+| Done | Highlight Usages in File | A quarter of a second after the caret rests on a name, every name in the file that resolves to its declaration is tinted (canvas-ui usage marks, apart from the search marks and the pair), the declaration and a routine's implementation included; they go as soon as the caret leaves them.  Ctrl+Shift+F7 / Cmd+Shift+F7 does it at once.  A name a declaration declares resolves to that declaration, so a same-named field is not a use.
+| Open | Show Usages | The Find Usages search in a popup at the caret.
 | Open | Go to Implementation and Super Method; Type and Call Hierarchy; Recent Locations; breadcrumbs |
 | Open | Re-index on external changes | File watcher events and new or deleted files.
 |===

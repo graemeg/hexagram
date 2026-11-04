@@ -1488,6 +1488,15 @@ begin
       Args := ArgCount(Up);
     Ok := Rs.OfExpr(F, P, Args, R);
   end
+  else if (P.Kind() in [skFieldDecl, skVarDecl, skConstDecl, skTypeDecl, skPropertyDecl, skVarStatement]) and
+    (DeclaredNames(P).IndexOf(Tok) >= 0) then
+  begin
+    { The name a declaration declares is that declaration. }
+    Result.Found := True;
+    Result.Path := F.Path;
+    Result.Offset := Tok.Start();
+    Exit;
+  end
   else
     { A name in a declaration, a type reference, a uses clause. }
     Ok := Rs.Plain(F, Tok, Tok.Text(), -1, R);

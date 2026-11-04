@@ -23,7 +23,7 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
+  hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.usages, hx.core.fuzzy;
 
 type
@@ -147,6 +147,10 @@ type
     FSyntaxErrors: TDictionary<string, TList<TSyntaxError>>;
     FSyntaxTimer: TTimerId;
     FSyntaxPending: Boolean;
+    FUsageTimer: TTimerId;
+    FUsagePending: Boolean;
+    procedure ScheduleUsageMarks();
+    procedure UpdateUsageMarks();
     FSyntaxPath: string;
     { Extend Selection's steps, to shrink back along: start/end pairs, and
       the selection the last step made. }
@@ -602,6 +606,7 @@ begin
       begin
         Self.UpdateStatus();
         Self.UpdatePairMarks();
+        Self.ScheduleUsageMarks();
       end;
     end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
@@ -924,6 +929,106 @@ begin
     M[1] := CodeMark(PB.Line, PB.Col, LB);
   end;
   D.Editor.SetPairMarks(M);
+end;
+
+{ The marks of the uses at the caret go as soon as it leaves them, and are
+  worked out again once it rests. }
+procedure THexagramWindow.ScheduleUsageMarks();
+var
+  D: TEditorDoc;
+  I: Int;
+  C: TCodePos;
+  Inside: Boolean;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  C := D.Editor.Caret;
+  Inside := False;
+  for I := 0 to D.Editor.UsageMarkCount() - 1 do
+    if (D.Editor.UsageMark(I).Line = C.Line) and (C.Col >= D.Editor.UsageMark(I).Col) and
+      (C.Col <= D.Editor.UsageMark(I).Col + D.Editor.UsageMark(I).Length) then
+      Inside := True;
+  if not Inside then
+    D.Editor.SetUsageMarks(nil);
+  if not IsPascalPath(D.Path) then
+    Exit;
+  if FUsagePending then
+    Backend().StopTimer(FUsageTimer);
+  FUsagePending := True;
+  FUsageTimer := Backend().StartTimer(250, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.FUsagePending := False;
+        Self.UpdateUsageMarks();
+      end;
+    end);
+end;
+
+{ Highlight Usages in File: every name in the active file that resolves to
+  the declaration of the one at the caret (that declaration and a
+  routine's implementation included). }
+procedure THexagramWindow.UpdateUsageMarks();
+var
+  D: TEditorDoc;
+  Text: string;
+  At, Impl: Int;
+  T, U: TDeclTarget;
+  Finder: TDeclFinder;
+  Toks: TList<TLexToken>;
+  Tok: TLexToken;
+  Name: string;
+  M: TCodeMarks;
+  P: TCodePos;
+  N: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  if ((At >= Length(Text)) or not IsWordByte(Text[At])) and ((At = 0) or not IsWordByte(Text[At - 1])) then
+  begin
+    D.Editor.SetUsageMarks(nil);
+    Exit;
+  end;
+  Finder := TDeclFinder.Create(
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  T := Finder.Find(D.Path, Text, At);
+  SetLength(M, 0);
+  if T.Found then
+  begin
+    Impl := -1;
+    if T.Path = D.Path then
+      Impl := Counterpart(TreeOf(D), T.Offset);
+    Toks := Lex(Text);
+    N := 0;
+    while (At > 0) and IsWordByte(Text[At - 1]) do
+      At := At - 1;
+    Name := '';
+    while (At + Length(Name) < Length(Text)) and IsWordByte(Text[At + Length(Name)]) do
+      Name := Name + Copy(Text, At + Length(Name), 1);
+    for Tok in Toks do
+    begin
+      if (Tok.Kind <> skIdent) or not SameText(Copy(Text, Tok.Start, Tok.Len), Name) then
+        Continue;
+      if not (((T.Path = D.Path) and ((Tok.Start = T.Offset) or (Tok.Start = Impl)))) then
+      begin
+        U := Finder.Find(D.Path, Text, Tok.Start);
+        if not U.Found or (U.Path <> T.Path) or ((U.Offset <> T.Offset) and (U.Offset <> Impl)) then
+          Continue;
+      end;
+      P := PosOfOffset(Text, Tok.Start);
+      SetLength(M, N + 1);
+      M[N] := CodeMark(P.Line, P.Col, Tok.Len);
+      N := N + 1;
+    end;
+  end;
+  D.Editor.SetUsageMarks(M);
 end;
 
 procedure THexagramWindow.ScheduleSyntaxCheck(const APath: string);
@@ -2814,6 +2919,10 @@ begin
             for I := 0 to A.Count - 1 do
               Result.Add(A[I]);
           end);
+    end);
+  FActions.Add('find.highlightUsages', 'Highlight Usages in File', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.UpdateUsageMarks();
     end);
   FActions.Add('find.usages', 'Find Usages', procedure [Weak Self] ()
     begin
