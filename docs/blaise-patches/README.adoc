@@ -1,6 +1,6 @@
 = Blaise Compiler Issues
 :author: Graeme Geldenhuys
-:date: 2026-11-03
+:date: 2026-11-04
 :toc: left
 :sectnums:
 
@@ -88,6 +88,18 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   unit-qualified argument types, `TList<ub.TOutcome>`)
 | `blaise.testing` gained a `TTestOutcome`; Hexagram's record is
   `TRunnerOutcome`.
+
+| 11
+| A regression from issue 10's fix: a unit's property typed
+  `TList<TDebugFrame>` over its own record was exported under its source
+  spelling while the instance is keyed `TList<hx.core.debugsession.TDebugFrame>`,
+  so a unit compiled against the cached unit had an untyped property and
+  the compiler crashed (exit 139, a segfault in `AnalyseFieldAccess`) on
+  `FSession.Frames.Count`.
+  `BUG-20261104-generic-property-type-from-unit-cache`.
+| Fixed, `1bc1bc7e` (property and index types are exported under their
+  canonical names, as field types are)
+| hexagram-ui failed to build after a clean build (hx.ui.debugpanel).
 
 | 6
 | A statement whose chain goes on past a call three links in
