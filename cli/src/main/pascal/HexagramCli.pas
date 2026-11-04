@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.resolve, hx.core.text;
 
 type
   TCliDebugView = class(IDebugView)
@@ -84,6 +84,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]');
   WriteLn(StdErr, '       hexagram-cli parse-check [--fuzz <n>] [--seed <s>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli parse-bench <file>');
+  WriteLn(StdErr, '       hexagram-cli resolve-check [--compiler <blaise>] [--unit-path <dir>]... [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -681,6 +682,196 @@ begin
     Result := 0;
 end;
 
+{ The resolver against the compiler (docs/plan.adoc, "Language engine",
+  parity test 3): each file is compiled with --check --emit-xref, and every
+  name the compiler resolved is resolved by Hexagram too; the declarations
+  must be the same (kind, unit, qualified name).  Builtins (no unit) have
+  no source and are left out. }
+function RunResolveCheck(): Int;
+var
+  I, J, K, Show, Shown, Compared, Agreed, Unresolved, Builtins, Failed, Line, Col, Off: Int;
+  Compiler, Path, Text, XrefPath, Want, Got: string;
+  Inputs, UnitDirs, Files, Fields, Lines: TList<string>;
+  Fs: TLocalFileSystem;
+  Runner: TLocalProcessRunner;
+  Args: TArgs;
+  R: TProcessResult;
+  Finder: TDeclFinder;
+  T: TDeclTarget;
+  Id: TDeclIdentity;
+  Starts: TList<Int>;
+
+  function SplitTabs(const S: string): TList<string>;
+  var
+    P, Q: Int;
+  begin
+    Result := TList<string>.Create();
+    P := 0;
+    for Q := 0 to Length(S) do
+      if (Q = Length(S)) or (S[Q] = 9) then
+      begin
+        Result.Add(Copy(S, P, Q - P));
+        P := Q + 1;
+      end;
+  end;
+
+begin
+  Compiler := DefaultBlaiseCompiler();
+  Show := 30;
+  Inputs := TList<string>.Create();
+  UnitDirs := TList<string>.Create();
+  I := 2;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--compiler') and (I < ParamCount()) then
+    begin
+      Compiler := ParamStr(I + 1);
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--unit-path') and (I < ParamCount()) then
+    begin
+      UnitDirs.Add(ExpandFileName(ParamStr(I + 1)));
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--show') and (I < ParamCount()) then
+    begin
+      Show := StrToIntDef(ParamStr(I + 1), 30);
+      I := I + 1;
+    end
+    else
+      Inputs.Add(ParamStr(I));
+    I := I + 1;
+  end;
+  if Inputs.Count = 0 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Fs := TLocalFileSystem.Create();
+  Files := TList<string>.Create();
+  for I := 0 to Inputs.Count - 1 do
+    if EndsWith(LowerCase(Inputs[I]), '.pas') then
+    begin
+      Files.Add(ExpandFileName(Inputs[I]));
+      UnitDirs.Add(ExtractFileDir(ExpandFileName(Inputs[I])));
+    end
+    else
+    begin
+      UnitDirs.Add(ExpandFileName(Inputs[I]));
+      Lines := FindFiles(ExpandFileName(Inputs[I]), '*.pas');
+      for J := 0 to Lines.Count - 1 do
+        Files.Add(Lines[J]);
+    end;
+  Finder := TDeclFinder.Create(
+    function (const AUnit: string; out APath, AText: string): Boolean
+    var
+      D: string;
+    begin
+      for D in UnitDirs do
+      begin
+        APath := D + '/' + AUnit + '.pas';
+        if not Fs.Exists(APath) then
+          APath := D + '/' + LowerCase(AUnit) + '.pas';
+        if Fs.Exists(APath) then
+        begin
+          AText := Fs.ReadText(APath);
+          Exit(True);
+        end;
+      end;
+      Result := False;
+    end);
+  Runner := TLocalProcessRunner.Create();
+  XrefPath := GetTempDir() + 'hexagram-resolve-check.xref';
+  Compared := 0;
+  Agreed := 0;
+  Unresolved := 0;
+  Builtins := 0;
+  Failed := 0;
+  Shown := 0;
+  for I := 0 to Files.Count - 1 do
+  begin
+    Path := Files[I];
+    SetLength(Args, 6 + 2 * UnitDirs.Count);
+    Args[0] := '--check';
+    Args[1] := '--emit-xref';
+    Args[2] := XrefPath;
+    Args[3] := '--source';
+    Args[4] := Path;
+    Args[5] := '--diagnostics=text';
+    for J := 0 to UnitDirs.Count - 1 do
+    begin
+      Args[6 + 2 * J] := '--unit-path';
+      Args[7 + 2 * J] := UnitDirs[J];
+    end;
+    if Fs.Exists(XrefPath) then
+      DeleteFile(XrefPath);
+    R := Runner.Run(Compiler, Args);
+    if (R.ExitCode <> 0) or not Fs.Exists(XrefPath) then
+    begin
+      WriteLn('not compiled: ', Path);
+      Failed := Failed + 1;
+      Continue;
+    end;
+    Text := Fs.ReadText(Path);
+    Starts := TList<Int>.Create();
+    Starts.Add(0);
+    for J := 0 to Length(Text) - 1 do
+      if Text[J] = 10 then
+        Starts.Add(J + 1);
+    Lines := SplitLines(Fs.ReadText(XrefPath));
+    for J := 0 to Lines.Count - 1 do
+    begin
+      Fields := SplitTabs(Lines[J]);
+      if (Fields.Count < 7) or (Fields[0] <> Path) then
+        Continue;
+      if (Fields[4] = 'global') and (Fields[5] = '') then
+      begin
+        Builtins := Builtins + 1;
+        Continue;
+      end;
+      Line := StrToIntDef(Fields[1], 0) - 1;
+      Col := StrToIntDef(Fields[2], 0) - 1;
+      if (Line < 0) or (Line >= Starts.Count) then
+        Continue;
+      Off := Starts[Line] + Col;
+      Compared := Compared + 1;
+      Want := Fields[4] + ' ' + LowerCase(Fields[5]) + ' ' + LowerCase(Fields[6]);
+      if Fields[4] = 'local' then
+        Want := 'local ' + LowerCase(Fields[6]);
+      T := Finder.Find(Path, Text, Off);
+      if not T.Found then
+      begin
+        Unresolved := Unresolved + 1;
+        Got := 'unresolved';
+      end
+      else
+      begin
+        Id := Finder.Identity(T.Path, '', T.Offset, Fields[3]);
+        Got := Id.Kind + ' ' + LowerCase(Id.UnitName) + ' ' + LowerCase(Id.Qualified);
+        if Id.Kind = 'local' then
+          Got := 'local ' + LowerCase(Id.Qualified);
+      end;
+      if Got = Want then
+        Agreed := Agreed + 1
+      else if Shown < Show then
+      begin
+        Shown := Shown + 1;
+        K := Off;
+        WriteLn(Path, ':', Fields[1], ':', Fields[2], ' ', Fields[3], ': compiler ', Want, '; hexagram ', Got);
+      end;
+    end;
+  end;
+  WriteLn(Files.Count, ' files (', Failed, ' not compiled), ', Compared, ' names compared, ', Builtins,
+    ' builtins left out');
+  if Compared > 0 then
+    WriteLn('agreed ', Agreed, ' (', Format('%.2f', [100.0 * Agreed / Compared]), '%), unresolved ', Unresolved,
+      ', different ', Compared - Agreed - Unresolved);
+  if (Compared > 0) and (Agreed * 100 >= Compared * 99) then
+    Result := 0
+  else
+    Result := 1;
+end;
+
 function RunParseBench(): Int;
 var
   Text, Typed: string;
@@ -776,6 +967,8 @@ begin
     Halt(RunParseCheck());
   if ParamStr(1) = 'parse-bench' then
     Halt(RunParseBench());
+  if ParamStr(1) = 'resolve-check' then
+    Halt(RunResolveCheck());
   Usage();
   Halt(2);
 end.

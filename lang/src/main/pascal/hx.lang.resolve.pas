@@ -43,6 +43,31 @@ type
 
 function FindDeclaration(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
 
+type
+  { What a declaration is, as Blaise's --emit-xref names it: Kind is
+    local, global, member or enum; UnitName the declaring unit or program
+    ('' for a local); Qualified the name with its type (TBox.FSize). }
+  TDeclIdentity = record
+    Kind, UnitName, Qualified: string;
+  end;
+
+{ The identity of the declaration whose name is at AOffset of AText, for a
+  use written AUse (Result and Self name a routine's own). }
+function DeclIdentity(const AText: string; AOffset: Int; const AUse: string): TDeclIdentity;
+
+type
+  { Many look-ups over the same sources: units are read and parsed once. }
+  TDeclFinder = class
+  private
+    FResolver: TObject;
+  public
+    constructor Create(AUnits: TUnitSourceFunc);
+    function Find(const APath, AText: string; AOffset: Int): TDeclTarget;
+    { DeclIdentity of a declaration in a file the finder has read (or
+      AText when it has not). }
+    function Identity(const APath, AText: string; AOffset: Int; const AUse: string): TDeclIdentity;
+  end;
+
 implementation
 
 uses
@@ -96,6 +121,8 @@ type
   private
     FUnits: TUnitSourceFunc;
     FFiles: TDictionary<string, TParsedFile>;
+    { By unit name; nil for one that is not found. }
+    FUnitFiles: TDictionary<string, TParsedFile>;
     FDepth: Int;
     function FileOfUnit(const AName: string): TParsedFile;
     function UsedUnits(F: TParsedFile; AIncludeImpl: Boolean; AtOffset: Int): TList<string>;
@@ -538,6 +565,7 @@ constructor TResolver.Create(AUnits: TUnitSourceFunc);
 begin
   FUnits := AUnits;
   FFiles := TDictionary<string, TParsedFile>.Create();
+  FUnitFiles := TDictionary<string, TParsedFile>.Create();
 end;
 
 function TResolver.Load(const APath, AText: string): TParsedFile;
@@ -555,9 +583,12 @@ function TResolver.FileOfUnit(const AName: string): TParsedFile;
 var
   P, T: string;
 begin
+  if FUnitFiles.TryGetValue(LowerCase(AName), Result) then
+    Exit;
   Result := nil;
   if (FUnits <> nil) and FUnits(AName, P, T) then
     Result := Load(P, T);
+  FUnitFiles[LowerCase(AName)] := Result;
 end;
 
 { The units F uses (the interface's, and the implementation's when
@@ -1265,6 +1296,32 @@ begin
         end;
       end;
     end;
+    { A lambda's parameters: (A, B) -> ..., or X -> ... }
+    if N.Kind() = skLambda then
+    begin
+      for C in N.Children() do
+      begin
+        if C.IsToken() and (C.Kind() = skArrow) then
+          Break;
+        if C.IsToken() and (C.Kind() = skIdent) and SameText(C.Text(), AName) then
+        begin
+          R := FoundAt(F, C);
+          Exit(True);
+        end;
+        if (C.Kind() = skNameRef) and (FirstIdent(C) <> nil) and SameText(FirstIdent(C).Text(), AName) then
+        begin
+          R := FoundAt(F, FirstIdent(C));
+          Exit(True);
+        end;
+      end;
+    end;
+    { An anonymous function's Result. }
+    if (N.Kind() = skAnonMethod) and SameText(AName, 'Result') and (N.Child(skTypeRef) <> nil) then
+    begin
+      R := FoundAt(F, OwnTokens(N)[0]);
+      R.TypeToks := TypeTokens(N.Child(skTypeRef));
+      Exit(True);
+    end;
     { Inline var statements earlier in a compound statement. }
     if N.Kind() = skCompoundStatement then
       for C in N.Children() do
@@ -1356,9 +1413,8 @@ begin
   Result := False;
 end;
 
-function FindDeclaration(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
+function FindWith(Rs: TResolver; const APath, AText: string; AOffset: Int): TDeclTarget;
 var
-  Rs: TResolver;
   F: TParsedFile;
   Tok, P, Up: TSyntaxNode;
   R: TFound;
@@ -1368,7 +1424,6 @@ begin
   Result.Found := False;
   Result.Path := '';
   Result.Offset := -1;
-  Rs := TResolver.Create(AUnits);
   F := Rs.Load(APath, AText);
   Tok := F.Root.TokenAt(AOffset);
   if ((Tok = nil) or (Tok.Kind() <> skIdent)) and (AOffset > 0) then
@@ -1396,6 +1451,142 @@ begin
     Result.Path := R.F.Path;
     Result.Offset := R.Offset;
   end;
+end;
+
+function FindDeclaration(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
+begin
+  Result := FindWith(TResolver.Create(AUnits), APath, AText, AOffset);
+end;
+
+{ --- declaration identity ---------------------------------------------------- }
+
+function IdentityIn(ARoot: TSyntaxNode; AOffset: Int; const AUse: string): TDeclIdentity;
+var
+  Tok, N, H, Nm, Owner: TSyntaxNode;
+  Q, UnitName_, Name: string;
+  InRoutine: Boolean;
+begin
+  Result.Kind := '';
+  Result.UnitName := '';
+  Result.Qualified := '';
+  UnitName_ := '';
+  H := ARoot.Child(skUnitHeader);
+  if H = nil then
+    H := ARoot.Child(skProgramHeader);
+  if H <> nil then
+    UnitName_ := HeaderUnitName(H);
+  Tok := ARoot.TokenAt(AOffset);
+  if (Tok = nil) or not ((Tok.Kind() = skIdent) or IsKeyword(Tok.Kind())) then
+    Exit;
+  Name := Tok.Text();
+  { Result and Self are a routine's own. }
+  if SameText(AUse, 'Result') or SameText(AUse, 'Self') then
+  begin
+    Result.Kind := 'local';
+    Result.Qualified := AUse;
+    Exit;
+  end;
+  Owner := nil;
+  N := Tok.Parent();
+  while N <> nil do
+  begin
+    case N.Kind() of
+      skParamList, skVarStatement, skForStatement, skAnonMethod, skLambda:
+        begin
+          Result.Kind := 'local';
+          Result.Qualified := Name;
+          Exit;
+        end;
+      skFieldDecl, skMethodDecl, skPropertyDecl, skConstDecl, skVarDecl:
+        if Owner = nil then
+          Owner := N;
+      skTypeDecl:
+        begin
+          if (Owner <> nil) and (StructOf(N) <> nil) then
+          begin
+            Result.Kind := 'member';
+            Result.UnitName := UnitName_;
+            Result.Qualified := FirstIdent(N).Text() + '.' + Name;
+            Exit;
+          end;
+          if (FirstIdent(N) <> Tok) and (N.Child(skTypeRef) <> nil) and
+             (Tok.Parent() = N.Child(skTypeRef)) then
+          begin
+            Result.Kind := 'enum';
+            Result.UnitName := UnitName_;
+            Result.Qualified := FirstIdent(N).Text() + '.' + Name;
+            Exit;
+          end;
+        end;
+      skRoutineDecl:
+        begin
+          H := N.Child(skRoutineHeader);
+          Nm := nil;
+          if H <> nil then
+            Nm := HeaderName(H, Q);
+          if Nm = Tok then
+          begin
+            { A routine's own name: a method's implementation, or a routine
+              (local when nested in another). }
+            if Q <> '' then
+            begin
+              if LastDot(Q) >= 0 then
+                Q := Copy(Q, LastDot(Q) + 1, Length(Q) - LastDot(Q) - 1);
+              Result.Kind := 'member';
+              Result.UnitName := UnitName_;
+              Result.Qualified := Q + '.' + Name;
+              Exit;
+            end;
+            InRoutine := False;
+            H := N.Parent();
+            while H <> nil do
+            begin
+              if H.Kind() = skRoutineDecl then
+                InRoutine := True;
+              H := H.Parent();
+            end;
+          end
+          else
+            InRoutine := True;
+          if InRoutine then
+          begin
+            Result.Kind := 'local';
+            Result.Qualified := Name;
+          end
+          else
+          begin
+            Result.Kind := 'global';
+            Result.UnitName := UnitName_;
+            Result.Qualified := Name;
+          end;
+          Exit;
+        end;
+    end;
+    N := N.Parent();
+  end;
+  Result.Kind := 'global';
+  Result.UnitName := UnitName_;
+  Result.Qualified := Name;
+end;
+
+function DeclIdentity(const AText: string; AOffset: Int; const AUse: string): TDeclIdentity;
+begin
+  Result := IdentityIn(TSyntaxNode.Create(Parse(AText), 0, nil), AOffset, AUse);
+end;
+
+constructor TDeclFinder.Create(AUnits: TUnitSourceFunc);
+begin
+  FResolver := TResolver.Create(AUnits);
+end;
+
+function TDeclFinder.Find(const APath, AText: string; AOffset: Int): TDeclTarget;
+begin
+  Result := FindWith(TResolver(FResolver), APath, AText, AOffset);
+end;
+
+function TDeclFinder.Identity(const APath, AText: string; AOffset: Int; const AUse: string): TDeclIdentity;
+begin
+  Result := IdentityIn(TResolver(FResolver).Load(APath, AText).Root, AOffset, AUse);
 end;
 
 end.

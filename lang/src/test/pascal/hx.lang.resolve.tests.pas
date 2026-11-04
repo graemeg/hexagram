@@ -37,6 +37,9 @@ type
     procedure TestOverloads;
     procedure TestForwardClassAndVisibility;
     procedure TestGenericInstances;
+    procedure TestDeclIdentity;
+    procedure TestLambdasAndAnonymousMethods;
+    procedure TestFinderReusesUnits;
   end;
 
 implementation
@@ -408,6 +411,85 @@ begin
   T := InItems('TItem(O)');
   AssertEquals('the type: its full declaration, not the forward one', Pos('TItem = class' + #10, Items),
     T.Offset);
+end;
+
+function Identity(const AText, AAt: string; ADelta: Int; const AUse: string): string;
+var
+  D: TDeclIdentity;
+begin
+  D := DeclIdentity(AText, Pos(AAt, AText) + ADelta, AUse);
+  Result := D.Kind + '|' + D.UnitName + '|' + D.Qualified;
+end;
+
+{ What a declaration is, as the compiler's cross-reference names it. }
+procedure TResolveTests.TestDeclIdentity;
+begin
+  AssertEquals('a field', 'member|main|TBase.FId', Identity(Main, 'FId: Int', 0, 'FId'));
+  AssertEquals('a method', 'member|main|TWidget.Paint', Identity(Main, 'Paint(ACanvas: Int);' + #10 + '    property', 0, 'Paint'));
+  AssertEquals('its implementation', 'member|main|TWidget.Paint', Identity(Main, 'Paint(ACanvas: Int);' + #10 + 'var', 0, 'Paint'));
+  AssertEquals('a property', 'member|main|TWidget.Count', Identity(Main, 'Count: Int read', 0, 'Count'));
+  AssertEquals('a unit const', 'global|main|Limit', Identity(Main, 'Limit = 10', 0, 'Limit'));
+  AssertEquals('a type', 'global|main|TBase', Identity(Main, 'TBase = class', 0, 'TBase'));
+  AssertEquals('a local', 'local||Total', Identity(Main, 'Total: Int', 0, 'Total'));
+  AssertEquals('a parameter', 'local||ACanvas', Identity(Main, 'ACanvas: Int);' + #10 + 'var', 0, 'ACanvas'));
+  AssertEquals('a nested routine is local', 'local||Twice', Identity(Main, 'Twice(N: Int)', 0, 'Twice'));
+  AssertEquals('Result: the function''s own', 'local||Result', Identity(Main, 'Twice(N: Int)', 0, 'Result'));
+  AssertEquals('a class''s const', 'member|k|TK.Delay',
+    Identity('unit k;' + #10 + 'interface' + #10 + 'type' + #10 + '  TK = class' + #10 +
+      '    const Delay = 400;' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.', 'Delay', 0, 'Delay'));
+  AssertEquals('an enum member', 'enum|e|TColour.cRed',
+    Identity('unit e;' + #10 + 'interface' + #10 + 'type' + #10 + '  TColour = (cRed, cBlue);' + #10 +
+      'implementation' + #10 + 'end.', 'cRed', 0, 'cRed'));
+end;
+
+procedure TResolveTests.TestFinderReusesUnits;
+var
+  Units: TDictionary<string, string>;
+  Asked: Int;
+  F: TDeclFinder;
+  T: TDeclTarget;
+begin
+  Units := FUnits;
+  Asked := 0;
+  F := TDeclFinder.Create(
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Asked := Asked + 1;
+      Result := Units.TryGetValue(LowerCase(AUnit), AText);
+      APath := LowerCase(AUnit) + '.pas';
+    end);
+  T := F.Find('main.pas', Main, Pos('Area();', Main));
+  AssertEquals('shapes.pas', T.Path);
+  T := F.Find('main.pas', Main, Pos('MakeShape();' + #10, Main) + 1);
+  AssertEquals('shapes.pas', T.Path);
+  AssertEquals('each unit read once', 2, Asked);
+end;
+
+procedure TResolveTests.TestLambdasAndAnonymousMethods;
+const
+  Src =
+    'program p;' + #10 +
+    'begin' + #10 +
+    '  Dirs.Sort((A, B) -> CompareText(A, B));' + #10 +
+    '  F := function (X: Int): Boolean' + #10 +
+    '    begin' + #10 +
+    '      Result := X > 0;' + #10 +
+    '    end;' + #10 +
+    '  G := Y -> Y + 1;' + #10 +
+    'end.';
+var
+  T: TDeclTarget;
+begin
+  T := Find(Src, 'A, B))', 0);
+  AssertTrue('a lambda''s parameter', T.Found);
+  AssertEquals(Pos('A, B) ->', Src), T.Offset);
+  T := Find(Src, 'B));', 0);
+  AssertEquals(Pos('B) ->', Src), T.Offset);
+  T := Find(Src, 'Y + 1', 0);
+  AssertEquals('one without brackets', Pos('Y ->', Src), T.Offset);
+  T := Find(Src, 'Result :=', 0);
+  AssertTrue('an anonymous function''s Result', T.Found);
+  AssertEquals('local||A', Identity(Src, 'A, B) ->', 0, 'A'));
 end;
 
 initialization
