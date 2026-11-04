@@ -22,11 +22,15 @@
       it under the debug adapter ($HEXAGRAM_DEBUG_ADAPTER, else pdr-dap);
       at each stop prints the frames and variables, then resumes.
 
-    hexagram-cli parse-check <directory>...
+    hexagram-cli parse-check [--fuzz <n>] [--seed <s>] <directory>...
       Parses every .pas file under the directories with the language
       engine and checks that each tree gives back its file byte for byte;
       prints each file with error nodes (with the first one's position)
       and a summary.  Exit code 1 when a file does not round-trip.
+      With --fuzz, each file is also mutated n times (a random token
+      deleted, or a copy inserted: hx.lang.fuzz); every mutant must parse
+      without an exception, round-trip, and take no more than twice the
+      clean parse (plus 2 ms, for timer noise).  Exit code 1 otherwise.
 
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
@@ -37,7 +41,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, hx.lang.syntax, hx.lang.tree, hx.lang.parser;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz;
 
 type
   TCliDebugView = class(IDebugView)
@@ -70,7 +74,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli build <project.xml | directory> [goal]');
   WriteLn(StdErr, '       hexagram-cli check <project.xml | directory> <file>');
   WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]');
-  WriteLn(StdErr, '       hexagram-cli parse-check <directory>...');
+  WriteLn(StdErr, '       hexagram-cli parse-check [--fuzz <n>] [--seed <s>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -512,15 +516,59 @@ begin
   Result := IntToStr(Line) + ':' + IntToStr(Col);
 end;
 
-function RunParseCheck(): Int;
+{ The quickest of three parses, in nanoseconds. }
+function CleanParseNs(const AText: string): Int64;
 var
-  I, J, Files, Bytes, WithErrors, Broken, At: Int;
-  Paths: TList<string>;
+  I: Int;
+  T0, T: Int64;
+begin
+  Result := High(Int64);
+  for I := 1 to 3 do
+  begin
+    T0 := MonotonicNowNs();
+    Parse(AText);
+    T := MonotonicNowNs() - T0;
+    if T < Result then
+      Result := T;
+  end;
+end;
+
+function RunParseCheck(): Int;
+const
+  SlackNs = 2000000;
+var
+  I, J, K, Files, Bytes, WithErrors, Broken, At, Fuzz, Mutants, Crashed, Slow, First: Int;
+  Paths, Dirs: TList<string>;
   Fs: TLocalFileSystem;
   Text: string;
   G: TGreen;
+  Seed: UInt32;
+  M: TMutation;
+  Clean, T0, T: Int64;
+  Worst: Float64;
+  Ok: Boolean;
 begin
-  if ParamCount() < 2 then
+  Fuzz := 0;
+  Seed := 1;
+  Dirs := TList<string>.Create();
+  I := 2;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--fuzz') and (I < ParamCount()) then
+    begin
+      Fuzz := StrToIntDef(ParamStr(I + 1), 0);
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--seed') and (I < ParamCount()) then
+    begin
+      Seed := UInt32(StrToIntDef(ParamStr(I + 1), 1));
+      I := I + 1;
+    end
+    else
+      Dirs.Add(ParamStr(I));
+    I := I + 1;
+  end;
+  if Dirs.Count = 0 then
   begin
     Usage();
     Exit(2);
@@ -530,9 +578,13 @@ begin
   Bytes := 0;
   WithErrors := 0;
   Broken := 0;
-  for I := 2 to ParamCount() do
+  Mutants := 0;
+  Crashed := 0;
+  Slow := 0;
+  Worst := 0;
+  for I := 0 to Dirs.Count - 1 do
   begin
-    Paths := FindFiles(ParamStr(I), '*.pas');
+    Paths := FindFiles(Dirs[I], '*.pas');
     for J := 0 to Paths.Count - 1 do
     begin
       Text := Fs.ReadText(Paths[J]);
@@ -550,11 +602,55 @@ begin
         WriteLn('errors ', ErrorCount(G), ' ', Paths[J], ':', LineColOf(Text, At));
         WithErrors := WithErrors + 1;
       end;
+      if Fuzz > 0 then
+      begin
+        Clean := CleanParseNs(Text);
+        for K := 1 to Fuzz do
+        begin
+          First := Int(Seed);
+          M := Mutate(Text, Seed);
+          if M.Kind = mkNone then
+            Break;
+          Mutants := Mutants + 1;
+          Ok := True;
+          T0 := MonotonicNowNs();
+          try
+            G := Parse(M.Text);
+          except
+            on E: Exception do
+            begin
+              WriteLn('CRASH ', Paths[J], ' (seed ', First, ', ', M.Description, '): ', E.Message);
+              Crashed := Crashed + 1;
+              Ok := False;
+            end;
+          end;
+          T := MonotonicNowNs() - T0;
+          if not Ok then
+            Continue;
+          if GreenText(G) <> M.Text then
+          begin
+            WriteLn('NO ROUND TRIP ', Paths[J], ' (seed ', First, ', ', M.Description, ')');
+            Broken := Broken + 1;
+          end;
+          if Clean > 0 then
+            if T / Clean > Worst then
+              Worst := T / Clean;
+          if T > 2 * Clean + SlackNs then
+          begin
+            WriteLn('SLOW ', Paths[J], ' (seed ', First, ', ', M.Description, '): ',
+              T div 1000, ' us against ', Clean div 1000, ' us clean');
+            Slow := Slow + 1;
+          end;
+        end;
+      end;
     end;
   end;
   WriteLn(Files, ' files, ', Bytes, ' bytes; ', WithErrors,
     ' with errors, ', Broken, ' not round-tripped');
-  if Broken > 0 then
+  if Fuzz > 0 then
+    WriteLn(Mutants, ' mutants; ', Crashed, ' crashed, ', Slow, ' slow; worst ',
+      Format('%.2f', [Worst]), 'x the clean parse');
+  if (Broken > 0) or (Crashed > 0) or (Slow > 0) then
     Result := 1
   else
     Result := 0;

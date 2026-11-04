@@ -16,7 +16,8 @@ uses
   hx.lang.outline.tests,
   hx.lang.statements.tests,
   hx.lang.queries.tests,
-  hx.lang.resolve.tests;
+  hx.lang.resolve.tests,
+  hx.lang.fuzz.tests;
 
 begin
   Halt(RunAll());

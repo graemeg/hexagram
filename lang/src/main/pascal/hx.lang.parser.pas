@@ -59,6 +59,7 @@ type
     function AtVisibility(): Boolean;
     function AtDirective(): Boolean;
     function SkipAttributes(): Int;
+    function StrayBracket(): Boolean;
     procedure QualifiedName();
     procedure UsesClause();
     procedure Attribute();
@@ -293,26 +294,49 @@ begin
   Result := False;
 end;
 
-{ The number of significant tokens taken by attributes ([...] ...) here. }
+{ Where an attribute cannot reach: it closes before the end of its
+  declaration, so a '[' that is still open here is not an attribute (a
+  half-typed one must not take the rest of the file). }
+function AttributeStop(K: TSyntaxKind): Boolean;
+begin
+  Result := (K = skEOF) or (K = skSemi) or (K = skKwEnd) or (K = skKwBegin) or
+    (K = skKwImplementation) or (K = skKwType) or (K = skKwVar) or (K = skKwConst);
+end;
+
+{ The number of significant tokens taken by complete attributes
+  ([...] ...) here. }
 function TParser.SkipAttributes(): Int;
 var
-  N, Depth: Int;
+  N, M, Depth: Int;
   K: TSyntaxKind;
 begin
   N := 0;
   while Peek(N) = skLBracket do
   begin
+    M := N;
     Depth := 0;
     repeat
-      K := Peek(N);
+      K := Peek(M);
       if K = skLBracket then Depth := Depth + 1
-      else if K = skRBracket then Depth := Depth - 1;
-      N := N + 1;
-    until (Depth = 0) or (K = skEOF);
+      else if K = skRBracket then Depth := Depth - 1
+      else if AttributeStop(K) then
+        Exit(N);
+      M := M + 1;
+    until Depth = 0;
+    N := M;
   end;
   Result := N;
 end;
 
+{ A '[' that opens no attribute: an error token, and the section goes on. }
+function TParser.StrayBracket(): Boolean;
+begin
+  Result := (Cur() = skLBracket) and (SkipAttributes() = 0);
+  if Result then
+    ErrorToken();
+end;
+
+{ An attribute; an unclosed one ends before its declaration does. }
 procedure TParser.Attribute();
 var
   Depth: Int;
@@ -323,7 +347,7 @@ begin
     if Cur() = skLBracket then Depth := Depth + 1
     else if Cur() = skRBracket then Depth := Depth - 1;
     Bump();
-  until (Depth = 0) or AtEnd();
+  until (Depth = 0) or AttributeStop(Cur());
   Finish();
 end;
 
@@ -384,6 +408,8 @@ begin
   Bump();
   while not AtEnd() do
   begin
+    if StrayBracket() then
+      Continue;
     { A declaration: a name, then '=' or a generic parameter list. }
     if not ((Peek(SkipAttributes()) = skIdent) and ((Peek(SkipAttributes() + 1) = skEq) or
       (Peek(SkipAttributes() + 1) = skLt))) then
@@ -560,9 +586,13 @@ var
 begin
   Start(skConstSection);
   Bump();
-  while (Peek(SkipAttributes()) = skIdent) and
-    ((Peek(SkipAttributes() + 1) = skEq) or (Peek(SkipAttributes() + 1) = skColon)) and not AtVisibility() do
+  while True do
   begin
+    if StrayBracket() then
+      Continue;
+    if not ((Peek(SkipAttributes()) = skIdent) and
+      ((Peek(SkipAttributes() + 1) = skEq) or (Peek(SkipAttributes() + 1) = skColon)) and not AtVisibility()) then
+      Break;
     Start(skConstDecl);
     while Cur() = skLBracket do
       Attribute();
@@ -586,9 +616,13 @@ begin
   if Cur() = skKwClass then
     Bump();
   Bump();
-  while (Peek(SkipAttributes()) = skIdent) and
-    ((Peek(SkipAttributes() + 1) = skColon) or (Peek(SkipAttributes() + 1) = skComma)) and not AtVisibility() do
+  while True do
   begin
+    if StrayBracket() then
+      Continue;
+    if not ((Peek(SkipAttributes()) = skIdent) and
+      ((Peek(SkipAttributes() + 1) = skColon) or (Peek(SkipAttributes() + 1) = skComma)) and not AtVisibility()) then
+      Break;
     Start(skVarDecl);
     while Cur() = skLBracket do
       Attribute();

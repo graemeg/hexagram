@@ -16,14 +16,14 @@ link:blaise-patches/README.adoc[blaise-patches].
 |===
 | State | Item | Notes
 
-| Done | Repository, licence, notice | `~/devel/hexagram`; no remote yet.
+| Done | Repository, licence, notice | `~/devel/hexagram`; on GitHub (`graemeg/hexagram`).
 | Open | CI on macOS arm64, Linux x86_64, FreeBSD x86_64 | Needs a remote and runners.
 | Done (macOS) | Build against installed canvas-ui artefacts |
 | Done | Skeleton modules, ports and fakes | core, project-model, adapters, ui, cli, app, spikes.
 | Done | `hexagram-cli project <project.xml>` |
 | Done (macOS) | Spikes | See spikes.adoc.
 | Done | Track: HVIF in `cui-graphics` | Reader, renderer, writer, `svg2hvif`; 135 icons embedded.
-| Open | Track: `pdr-dap` | Not started.
+| Done | Track: `pdr-dap` | In opdebugger: a Debug Adapter Protocol server over the pdr engine (pause, the raised-exceptions filter, disconnect while paused); Hexagram's debugger runs on it (Phase 2).
 |===
 
 == Phase 1: shell and editor
@@ -81,6 +81,7 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Lossless tree | Immutable green elements, red nodes with offsets and parents on demand.
 | Done | Tolerant parser, structure | Headers, uses, sections, types with their members, routines with directives; bodies as matched blocks.  Error nodes and resynchronisation; every input round-trips.
 | Done | Corpus check | `hexagram-cli parse-check`: Hexagram, canvas-ui and Blaise's stdlib, compiler and tests (676 files, 14.6 MB) parse without error nodes and round-trip, statements included, in about 3 s.
+| Done | Fuzz check | `hexagram-cli parse-check --fuzz <n> [--seed <s>]`: each corpus file mutated n times (a random token deleted, or a copy inserted; `hx.lang.fuzz`, deterministic per seed).  On the corpus at 20 mutants a file (13,700 mutants, two seeds): no exception, every mutant round-trips, none over twice the clean parse.  It found an unclosed `[` taking the rest of the file as an attribute (26 times the clean parse); an attribute now ends with its declaration, and a stray `[` is one error token.
 | Done | File Structure popup | Ctrl+F12: the active file's declarations (members under their types, with signatures), filtered as typed; choosing one goes there.
 | Done | Statements and expressions | Every statement form (if, while, repeat, for and for-in, case, try/except/finally with on-handlers, raise, exit/break/continue, inline var, asm, assignment, call) and expressions by Blaise's precedence levels, with postfix chains, set literals, anonymous methods, `->` lambdas and generic arguments told from comparisons by lookahead.  The corpus still parses without error nodes.
 | Done | Syntax errors as you type | A Pascal editor is re-parsed 300 ms after typing stops; the parser's errors ("Expected 'then'", "Unexpected ')'") are underlined with the compiler's.

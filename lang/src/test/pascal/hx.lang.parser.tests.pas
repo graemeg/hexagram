@@ -10,7 +10,7 @@ unit hx.lang.parser.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.lexer;
+  SysUtils, Generics.Collections, blaise.testing, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.lexer, hx.lang.outline;
 
 type
   TParserTests = class(TTestCase)
@@ -30,6 +30,7 @@ type
     procedure TestPublicBeforeAMember;
     procedure TestConditionalCompilation;
     procedure TestDeletingAnyTokenStillRoundTrips;
+    procedure TestUnclosedBracketStaysInItsDeclaration;
   end;
 
 implementation
@@ -354,6 +355,31 @@ begin
       S := Copy(Sample, 0, T[I].Start) + Copy(Sample, T[I].Start + T[I].Len, Length(Sample) - T[I].Start - T[I].Len);
       AssertEquals('without token ' + IntToStr(I), S, GreenText(Parse(S)));
     end;
+end;
+
+{ A '[' typed into a declaration is an attribute only when it closes
+  there; otherwise it must not swallow the rest of the file (the fuzz
+  check found this as a parse 26 times slower than the clean one). }
+procedure TParserTests.TestUnclosedBracketStaysInItsDeclaration;
+var
+  Src: string;
+  L: TList<TOutlineItem>;
+  I: Int;
+  Names: string;
+begin
+  Src := 'unit u;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  T = record' + #10 + '    [ A: Int;' + #10 + '    B: Int;' + #10 + '  end;' + #10 +
+    '  U = class' + #10 + '  end;' + #10 +
+    'var' + #10 + '  [ X: Int;' + #10 + '  Y: Int;' + #10 +
+    'implementation' + #10 + 'end.';
+  AssertEquals('round trip', Src, GreenText(Parse(Src)));
+  L := Outline(Parse(Src));
+  Names := '';
+  for I := 0 to L.Count - 1 do
+    Names := Names + L[I].Name + ' ';
+  AssertTrue('B is still a field: ' + Names, Pos('B ', Names) >= 0);
+  AssertTrue('U is still a type: ' + Names, Pos('U ', Names) >= 0);
+  AssertTrue('Y is still a variable: ' + Names, Pos('Y ', Names) >= 0);
 end;
 
 initialization
