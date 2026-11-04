@@ -21,8 +21,9 @@ type
   { Opening a project: in place of this one, in a window of its own, or
     asking which each time. }
   TOpenProjectMode = (opSameWindow, opNewWindow, opAsk);
-  { The IDE's colours: the light theme or the dark one. }
-  TAppearance = (apLight, apDark);
+  { The IDE's colours: the system's (dark mode and increased contrast,
+    followed as they change), or a theme chosen here. }
+  TAppearance = (apSystem, apLight, apDark, apHighContrastLight, apHighContrastDark);
 
   TIdeSettings = class
   public
@@ -38,6 +39,10 @@ type
 function DefaultSettingsPath(): string;
 function LoadSettings(AFs: IFileSystem; const APath: string): TIdeSettings;
 procedure SaveSettings(AFs: IFileSystem; const APath: string; ASettings: TIdeSettings);
+{ The theme an appearance means, given the system's dark mode and
+  increased contrast. }
+procedure ResolveAppearance(AAppearance: TAppearance; ASystemDark, ASystemContrast: Boolean;
+  out ADark, AHighContrast: Boolean);
 
 implementation
 
@@ -47,12 +52,13 @@ uses
 const
   MaxRecent = 20;
   ModeNames: array[opSameWindow..opAsk] of string = ('sameWindow', 'newWindow', 'ask');
-  AppearanceNames: array[apLight..apDark] of string = ('light', 'dark');
+  AppearanceNames: array[apSystem..apHighContrastDark] of string = ('system', 'light', 'dark',
+    'highContrastLight', 'highContrastDark');
 
 constructor TIdeSettings.Create();
 begin
   OpenProject := opSameWindow;
-  Appearance := apLight;
+  Appearance := apSystem;
   RecentProjects := TList<string>.Create();
 end;
 
@@ -106,7 +112,7 @@ begin
         Result.OpenProject := M;
   V := Root.Find('appearance');
   if (V <> nil) and (V.JSONType = jtString) then
-    for A := apLight to apDark do
+    for A := apSystem to apHighContrastDark do
       if V.AsString = AppearanceNames[A] then
         Result.Appearance := A;
   V := Root.Find('recentProjects');
@@ -133,6 +139,36 @@ begin
     L.Add(ASettings.RecentProjects[I]);
   Root.Add('recentProjects', L);
   AFs.WriteText(APath, Root.FormatJSON() + #10);
+end;
+
+procedure ResolveAppearance(AAppearance: TAppearance; ASystemDark, ASystemContrast: Boolean;
+  out ADark, AHighContrast: Boolean);
+begin
+  case AAppearance of
+    apLight:
+      begin
+        ADark := False;
+        AHighContrast := False;
+      end;
+    apDark:
+      begin
+        ADark := True;
+        AHighContrast := False;
+      end;
+    apHighContrastLight:
+      begin
+        ADark := False;
+        AHighContrast := True;
+      end;
+    apHighContrastDark:
+      begin
+        ADark := True;
+        AHighContrast := True;
+      end;
+  else
+    ADark := ASystemDark;
+    AHighContrast := ASystemContrast;
+  end;
 end;
 
 end.

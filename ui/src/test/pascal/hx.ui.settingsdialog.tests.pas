@@ -74,9 +74,9 @@ var
   S: TIdeSettings;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  AssertTrue('light by default', Dlg.LightTheme.Checked);
+  AssertTrue('the system''s theme by default', Dlg.SystemTheme.Checked);
   Dlg.DarkTheme.Checked := True;
-  AssertFalse('one theme at a time', Dlg.LightTheme.Checked);
+  AssertFalse('one theme at a time', Dlg.SystemTheme.Checked);
   Dlg.Done(drOK);
   AssertTrue(FApplied.Appearance = apDark);
   S := TIdeSettings.Create();

@@ -14,7 +14,7 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit,
-  cui.widgets.dialogs, cui.toolkit.theme, cui.graphics.golden,
+  cui.widgets.dialogs, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.graphics.golden,
   hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
 
 type
@@ -159,8 +159,20 @@ begin
     D.RunFrames(1);
     Ok := D.MatchesGolden(ModuleTestResource('golden'), 'read-only-banner-dark', Msg);
     AssertTrue(Msg, Ok);
-  finally
+    SetCurrentTheme(THighContrastTheme.Create());
+    CurrentTheme().Dark := True;
+    FWin.InvalidateAll();
+    D.RunFrames(1);
+    Ok := D.MatchesGolden(ModuleTestResource('golden'), 'read-only-banner-hc-dark', Msg);
+    AssertTrue(Msg, Ok);
     CurrentTheme().Dark := False;
+    UseDarkIcons(False);
+    FWin.InvalidateAll();
+    D.RunFrames(1);
+    Ok := D.MatchesGolden(ModuleTestResource('golden'), 'read-only-banner-hc', Msg);
+    AssertTrue(Msg, Ok);
+  finally
+    SetCurrentTheme(TTheme.Create());
     UseDarkIcons(False);
   end;
 end;

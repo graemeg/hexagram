@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
   hx.core.debugsession, cui.widgets.dialogs, cui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, cui.toolkit.theme, cui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -48,6 +48,8 @@ type
     procedure TestRunConfigurationMenu;
     procedure TestSettingsDialog;
     procedure TestAppearance;
+    procedure TestHighContrastAppearance;
+    procedure TestAppearanceFollowsTheSystem;
     procedure TestSyntaxErrorsAsYouType;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
@@ -364,10 +366,77 @@ begin
     Dlg.DarkTheme.Checked := True;
     Dlg.Done(drOK);
     AssertTrue(CurrentTheme().Dark);
+    AssertFalse('not high contrast', CurrentTheme() is THighContrastTheme);
   finally
     { The theme and icons are the application's; leave them as the other
       tests expect. }
-    CurrentTheme().Dark := False;
+    SetCurrentTheme(TTheme.Create());
+    UseDarkIcons(False);
+  end;
+end;
+
+procedure TMainWindowTests.TestHighContrastAppearance;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  S: TIdeSettings;
+begin
+  D := Driver();
+  try
+    S := TIdeSettings.Create();
+    S.Appearance := apHighContrastDark;
+    FWin.UseSettings(S, '/home/u/.config/hexagram/settings.json');
+    AssertTrue('the high-contrast theme', CurrentTheme() is THighContrastTheme);
+    AssertTrue('dark', CurrentTheme().Dark);
+    Dlg := FWin.ShowSettings();
+    AssertTrue('its choice is shown', Dlg.HighContrastDarkTheme.Checked);
+    Dlg.HighContrastLightTheme.Checked := True;
+    Dlg.Done(drOK);
+    AssertTrue(CurrentTheme() is THighContrastTheme);
+    AssertFalse('light', CurrentTheme().Dark);
+    AssertTrue('saved', Pos('"highContrastLight"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
+    Dlg := FWin.ShowSettings();
+    Dlg.LightTheme.Checked := True;
+    Dlg.Done(drOK);
+    AssertFalse('back to the standard theme', CurrentTheme() is THighContrastTheme);
+  finally
+    SetCurrentTheme(TTheme.Create());
+    UseDarkIcons(False);
+  end;
+end;
+
+{ Following the system: its dark mode and increased contrast, also when
+  they change while the IDE runs. }
+procedure TMainWindowTests.TestAppearanceFollowsTheSystem;
+var
+  D: TTestDriver;
+  S: TIdeSettings;
+  Sys: TSystemSettings;
+begin
+  D := Driver();
+  try
+    S := TIdeSettings.Create();
+    AssertTrue(S.Appearance = apSystem);
+    FWin.UseSettings(S, '/home/u/.config/hexagram/settings.json');
+    AssertFalse(CurrentTheme().Dark);
+    Sys := FPlatform.Settings();
+    Sys.DarkMode := True;
+    FPlatform.SetSettings(Sys);
+    FApp.SettingsChanged.Emit(Sys);
+    AssertTrue('dark mode switched on', CurrentTheme().Dark);
+    AssertFalse(CurrentTheme() is THighContrastTheme);
+    Sys.HighContrast := True;
+    FPlatform.SetSettings(Sys);
+    FApp.SettingsChanged.Emit(Sys);
+    AssertTrue('increased contrast', CurrentTheme() is THighContrastTheme);
+    AssertTrue(CurrentTheme().Dark);
+    AssertTrue('with the dark icons', THvifIcon.Parse(IconData('add', True)).Style(0).Color.ToHex() =
+      Icon('add').Style(0).Color.ToHex());
+    S.Appearance := apLight;
+    FApp.SettingsChanged.Emit(Sys);
+    AssertFalse('a chosen theme stays', CurrentTheme().Dark);
+  finally
+    SetCurrentTheme(TTheme.Create());
     UseDarkIcons(False);
   end;
 end;

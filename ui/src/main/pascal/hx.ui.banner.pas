@@ -16,7 +16,7 @@ interface
 
 uses
   cui.core.geometry, cui.graphics.canvas, cui.text.layout,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.toolkit.widget;
 
 type
   TReadOnlyBanner = class(TWidget)
@@ -72,13 +72,23 @@ end;
 procedure TReadOnlyBanner.Paint(ACanvas: ICanvas);
 var
   T: TTheme;
-  Back, Line: TColor;
+  Back, Line, Ink: TColor;
   Lock: THvifIcon;
-  X, Y: Float32;
+  X, Y, LineWidth: Float32;
 begin
   Shape();
   T := Theme();
-  if T.Dark then
+  LineWidth := 1;
+  Ink := T.Color(crTextSecondary);
+  if T is THighContrastTheme then
+  begin
+    { A solid line in the warning colour and full-strength text. }
+    Back := T.Color(crSurface).Mix(T.Color(crWarning), 0.15);
+    Line := T.Color(crWarning);
+    LineWidth := 2;
+    Ink := T.Color(crText);
+  end
+  else if T.Dark then
   begin
     Back := T.Color(crSurface).Mix(T.Color(crWarning), 0.2);
     Line := T.Color(crSurface).Mix(T.Color(crWarning), 0.55);
@@ -89,7 +99,7 @@ begin
     Line := T.Color(crSurface).Mix(T.Color(crWarning), 0.35);
   end;
   ACanvas.FillRect(RectF(0, 0, Bounds.Width, Bounds.Height), PaintSolid(Back));
-  ACanvas.FillRect(RectF(0, Bounds.Height - 1, Bounds.Width, 1), PaintSolid(Line));
+  ACanvas.FillRect(RectF(0, Bounds.Height - LineWidth, Bounds.Width, LineWidth), PaintSolid(Line));
   X := PadX;
   Lock := Icon('locked');
   if Lock <> nil then
@@ -98,7 +108,7 @@ begin
   Y := (Bounds.Height - FTitleLine.Height()) / 2;
   FTitleLine.DrawAt(ACanvas, PointF(X, Y), PaintSolid(T.Color(crText)));
   X := X + FTitleLine.Width() + Gap;
-  FDetailLine.DrawAt(ACanvas, PointF(X, Y), PaintSolid(T.Color(crTextSecondary)));
+  FDetailLine.DrawAt(ACanvas, PointF(X, Y), PaintSolid(Ink));
 end;
 
 procedure TReadOnlyBanner.Describe(ANode: TSemanticNode);

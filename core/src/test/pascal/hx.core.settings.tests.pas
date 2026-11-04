@@ -20,6 +20,7 @@ type
     procedure TestRecentProjects;
     procedure TestBadFileGivesDefaults;
     procedure TestAppearance;
+    procedure TestResolveAppearance;
   end;
 
 implementation
@@ -31,7 +32,7 @@ begin
   S := LoadSettings(TMemoryFileSystem.Create(), '/home/u/.config/hexagram/settings.json');
   AssertTrue('a project replaces the window by default', S.OpenProject = opSameWindow);
   AssertEquals(0, S.RecentProjects.Count);
-  AssertTrue('light by default', S.Appearance = apLight);
+  AssertTrue('the system''s appearance by default', S.Appearance = apSystem);
 end;
 
 procedure TSettingsTests.TestSaveAndLoad;
@@ -89,7 +90,36 @@ begin
   AssertTrue('saved as words', Pos('"dark"', F.ReadText('/c/settings.json')) >= 0);
   AssertTrue(LoadSettings(F, '/c/settings.json').Appearance = apDark);
   F.AddFile('/c/settings.json', '{ "appearance": "purple" }');
-  AssertTrue('an unknown value is light', LoadSettings(F, '/c/settings.json').Appearance = apLight);
+  AssertTrue('an unknown value follows the system', LoadSettings(F, '/c/settings.json').Appearance = apSystem);
+  S.Appearance := apHighContrastDark;
+  SaveSettings(F, '/c/settings.json', S);
+  AssertTrue(Pos('"highContrastDark"', F.ReadText('/c/settings.json')) >= 0);
+  AssertTrue(LoadSettings(F, '/c/settings.json').Appearance = apHighContrastDark);
+end;
+
+function Resolved(A: TAppearance; ADark, AContrast: Boolean): string;
+var
+  Dark, Contrast: Boolean;
+begin
+  ResolveAppearance(A, ADark, AContrast, Dark, Contrast);
+  Result := '';
+  if Contrast then
+    Result := 'contrast ';
+  if Dark then
+    Result := Result + 'dark'
+  else
+    Result := Result + 'light';
+end;
+
+procedure TSettingsTests.TestResolveAppearance;
+begin
+  AssertEquals('the system''s', 'light', Resolved(apSystem, False, False));
+  AssertEquals('contrast dark', Resolved(apSystem, True, True));
+  AssertEquals('contrast light', Resolved(apSystem, False, True));
+  AssertEquals('a choice ignores the system', 'light', Resolved(apLight, True, True));
+  AssertEquals('dark', Resolved(apDark, False, True));
+  AssertEquals('contrast light', Resolved(apHighContrastLight, True, False));
+  AssertEquals('contrast dark', Resolved(apHighContrastDark, False, False));
 end;
 
 initialization

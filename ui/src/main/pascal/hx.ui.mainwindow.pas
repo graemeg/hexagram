@@ -268,7 +268,7 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme,
+  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme, cui.toolkit.theme.highcontrast,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard;
 
 type
@@ -329,6 +329,12 @@ var
   Spacer: TWidget;
 begin
   inherited Create(AApp, AProject.Name + ' — Hexagram', 1280, 800);
+  { Dark mode or increased contrast switched in the system's settings. }
+  AApp.SettingsChanged.Connect(procedure [Weak Self] (ASettings: TSystemSettings)
+    begin
+      if Self <> nil then
+        Self.ApplyAppearance();
+    end);
   FProject := AProject;
   FFs := AFs;
   FBuildTool := ABuildTool;
@@ -2004,11 +2010,22 @@ end;
 procedure THexagramWindow.ApplyAppearance();
 var
   I: Int;
+  Sys: TSystemSettings;
+  Dark, Contrast: Boolean;
 begin
-  if CurrentTheme().Dark = (FSettings.Appearance = apDark) then
+  if FSettings = nil then
     Exit;
-  CurrentTheme().Dark := FSettings.Appearance = apDark;
-  UseDarkIcons(CurrentTheme().Dark);
+  Sys := Self.Application.Platform.Settings();
+  ResolveAppearance(FSettings.Appearance, Sys.DarkMode, Sys.HighContrast, Dark, Contrast);
+  if (CurrentTheme().Dark = Dark) and ((CurrentTheme() is THighContrastTheme) = Contrast) then
+    Exit;
+  if (CurrentTheme() is THighContrastTheme) <> Contrast then
+    if Contrast then
+      SetCurrentTheme(THighContrastTheme.Create())
+    else
+      SetCurrentTheme(TTheme.Create());
+  CurrentTheme().Dark := Dark;
+  UseDarkIcons(Dark);
   for I := 0 to Self.Application.WindowCount() - 1 do
     Self.Application.Window(I).InvalidateAll();
 end;

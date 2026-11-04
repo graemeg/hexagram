@@ -7,7 +7,7 @@
 }
 { The IDE's Settings dialog (the toolbar's cog > Settings…), as IntelliJ
   IDEA's: pages listed on the left, the chosen page on the right, Cancel,
-  Apply and OK.  Pages so far: Appearance (the light or dark theme),
+  Apply and OK.  Pages so far: Appearance (the system's theme, or light, dark or high contrast),
   System Settings (how another project is opened) and Keymap.  It edits a copy and hands it to OnApply. }
 
 unit hx.ui.settingsdialog;
@@ -29,7 +29,7 @@ type
     FPages: TList<TWidget>;
     FTitles: TStringListModel;
     FList: TListView;
-    FLight, FDark: TRadioButton;
+    FSystem, FLight, FDark, FContrastLight, FContrastDark: TRadioButton;
     FSame, FNew, FAsk: TRadioButton;
     FKeymaps: TComboBox;
     FKeymapIds: TList<string>;
@@ -42,8 +42,11 @@ type
     function PageCount(): Int;
     function PageTitle(AIndex: Int): string;
     function KeymapIndexOf(const AId: string): Int;
+    property SystemTheme: TRadioButton read FSystem;
     property LightTheme: TRadioButton read FLight;
     property DarkTheme: TRadioButton read FDark;
+    property HighContrastLightTheme: TRadioButton read FContrastLight;
+    property HighContrastDarkTheme: TRadioButton read FContrastDark;
     property SameWindow: TRadioButton read FSame;
     property NewWindow: TRadioButton read FNew;
     property AskEachTime: TRadioButton read FAsk;
@@ -102,12 +105,19 @@ begin
   Page := TVBox.Create(Right);
   Page.Spacing := 8;
   Heading(Page, 'Theme');
+  FSystem := TRadioButton.Create(Page, 'Same as the system (dark mode and increased contrast)', 'theme');
   FLight := TRadioButton.Create(Page, 'Light', 'theme');
   FDark := TRadioButton.Create(Page, 'Dark', 'theme');
-  if FSettings.Appearance = apDark then
-    FDark.Checked := True
+  FContrastLight := TRadioButton.Create(Page, 'High contrast light', 'theme');
+  FContrastDark := TRadioButton.Create(Page, 'High contrast dark', 'theme');
+  case FSettings.Appearance of
+    apLight: FLight.Checked := True;
+    apDark: FDark.Checked := True;
+    apHighContrastLight: FContrastLight.Checked := True;
+    apHighContrastDark: FContrastDark.Checked := True;
   else
-    FLight.Checked := True;
+    FSystem.Checked := True;
+  end;
   FTitles.Add('Appearance');
   FPages.Add(Page);
 
@@ -176,10 +186,16 @@ begin
     FSettings.OpenProject := opAsk
   else
     FSettings.OpenProject := opSameWindow;
-  if FDark.Checked then
+  if FLight.Checked then
+    FSettings.Appearance := apLight
+  else if FDark.Checked then
     FSettings.Appearance := apDark
+  else if FContrastLight.Checked then
+    FSettings.Appearance := apHighContrastLight
+  else if FContrastDark.Checked then
+    FSettings.Appearance := apHighContrastDark
   else
-    FSettings.Appearance := apLight;
+    FSettings.Appearance := apSystem;
   Id := '';
   if (FKeymaps.ItemIndex >= 0) and (FKeymaps.ItemIndex < FKeymapIds.Count) then
     Id := FKeymapIds[FKeymaps.ItemIndex];
