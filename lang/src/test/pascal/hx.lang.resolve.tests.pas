@@ -17,6 +17,8 @@ type
   private
     FUnits: TDictionary<string, string>;
     function Find(const AText, AAt: string; ADelta: Int = 0): TDeclTarget;
+    function InItems(const AAt: string; ADelta: Int = 0): TDeclTarget;
+    procedure AssertName(const AWhat, AAt: string);
   protected
     procedure SetUp; override;
   published
@@ -29,6 +31,11 @@ type
     procedure TestLastUnitWins;
     procedure TestUnresolved;
     procedure TestProgramAndDottedUnit;
+    procedure TestExpressionTypes;
+    procedure TestGenerics;
+    procedure TestInferredVariables;
+    procedure TestOverloads;
+    procedure TestForwardClassAndVisibility;
   end;
 
 implementation
@@ -207,6 +214,182 @@ begin
   AssertEquals('app.util.pas', T.Path);
   T := Find(Src, 'N := ');
   AssertEquals('a program variable', Pos('N: Int', Src), T.Offset);
+end;
+
+const
+  Coll =
+    'unit coll;' + #10 +
+    'interface' + #10 +
+    'type' + #10 +
+    '  TList<T> = class' + #10 +
+    '  public' + #10 +
+    '    function Get(I: Int): T;' + #10 +
+    '    function First(): T;' + #10 +
+    '    property Items[I: Int]: T read Get; default;' + #10 +
+    '  end;' + #10 +
+    '  TDict<K, V> = class' + #10 +
+    '    function Value(const AKey: K): V;' + #10 +
+    '  end;' + #10 +
+    'implementation' + #10 +
+    'end.';
+
+  Items =
+    'unit items;' + #10 +
+    'interface' + #10 +
+    'uses coll;' + #10 +
+    'type' + #10 +
+    '  TItem = class;' + #10 +
+    '  TRec = record' + #10 +
+    '    Size: Int;' + #10 +
+    '  end;' + #10 +
+    '  PRec = ^TRec;' + #10 +
+    '  TItem = class' + #10 +
+    '  private' + #10 +
+    '    FHidden: Int;' + #10 +
+    '  public' + #10 +
+    '    Name: string;' + #10 +
+    '    procedure Run(); overload;' + #10 +
+    '    procedure Run(A: Int); overload;' + #10 +
+    '    procedure Run(A, B: Int; C: Int = 0); overload;' + #10 +
+    '  end;' + #10 +
+    '  TItems = TList<TItem>;' + #10 +
+    '  TItemArray = array of TItem;' + #10 +
+    '  TItemList = class(TList<TItem>)' + #10 +
+    '  end;' + #10 +
+    'function MakeItem(): TItem;' + #10 +
+    'function Pick(A: Int): TRec; overload;' + #10 +
+    'function Pick(): TItem; overload;' + #10 +
+    'implementation' + #10 +
+    'procedure Go(L: TList<TItem>; A: TItemArray; P: PRec; D: TDict<string, TItem>;' + #10 +
+    '  IL: TItemList; Al: TItems; O: TObject);' + #10 +
+    'var' + #10 +
+    '  Fixed: array[0..3] of TItem;' + #10 +
+    'begin' + #10 +
+    '  L[0].Name := ''index'';' + #10 +
+    '  L.Items[1].Name := ''property'';' + #10 +
+    '  L.Get(2).Name := ''call'';' + #10 +
+    '  L.First().Name := ''call0'';' + #10 +
+    '  A[0].Name := ''dynarray'';' + #10 +
+    '  Fixed[1].Name := ''array'';' + #10 +
+    '  P^.Size := 1;' + #10 +
+    '  P.Size := 2;' + #10 +
+    '  D.Value(''k'').Name := ''dict'';' + #10 +
+    '  IL[3].Name := ''ancestor'';' + #10 +
+    '  Al[4].Name := ''alias'';' + #10 +
+    '  MakeItem().Name := ''function'';' + #10 +
+    '  TItem(O).Name := ''cast'';' + #10 +
+    '  (O as TItem).Name := ''as'';' + #10 +
+    '  var X := MakeItem();' + #10 +
+    '  X.Name := ''inferred'';' + #10 +
+    '  var Y := TItem.Create();' + #10 +
+    '  Y.Name := ''created'';' + #10 +
+    '  for var Z in A do' + #10 +
+    '    Z.Name := ''for-in'';' + #10 +
+    '  for var W in L do' + #10 +
+    '    W.Name := ''for-in list'';' + #10 +
+    '  L[0].Run();' + #10 +
+    '  L[0].Run(1);' + #10 +
+    '  L[0].Run(1, 2);' + #10 +
+    '  L[0].Run(1, 2, 3);' + #10 +
+    '  Pick(1).Size := 3;' + #10 +
+    '  Pick().Name := ''overloaded'';' + #10 +
+    '  L[0].FHidden := 0;' + #10 +
+    'end;' + #10 +
+    'end.';
+
+{ The declaration of the name at AAt + ADelta in Items. }
+function TResolveTests.InItems(const AAt: string; ADelta: Int = 0): TDeclTarget;
+var
+  Units: TDictionary<string, string>;
+begin
+  FUnits['coll'] := Coll;
+  Units := FUnits;
+  AssertTrue('in the source: ' + AAt, Pos(AAt, Items) >= 0);
+  Result := FindDeclaration('items.pas', Items, Pos(AAt, Items) + ADelta,
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Units.TryGetValue(LowerCase(AUnit), AText);
+      APath := LowerCase(AUnit) + '.pas';
+    end);
+end;
+
+procedure TResolveTests.AssertName(const AWhat, AAt: string);
+var
+  T: TDeclTarget;
+begin
+  T := InItems(AAt);
+  AssertTrue(AWhat + ': found', T.Found);
+  AssertEquals(AWhat, Pos('Name: string', Items), T.Offset);
+end;
+
+procedure TResolveTests.TestExpressionTypes;
+var
+  T: TDeclTarget;
+begin
+  AssertName('an element of a dynamic array', 'Name := ''dynarray''');
+  AssertName('an element of a fixed array', 'Name := ''array''');
+  AssertName('a function''s result', 'Name := ''function''');
+  AssertName('a typecast', 'Name := ''cast''');
+  AssertName('as', 'Name := ''as''');
+  T := InItems('Size := 1');
+  AssertEquals('through a pointer', Pos('Size: Int', Items), T.Offset);
+  T := InItems('Size := 2');
+  AssertEquals('a pointer without ^', Pos('Size: Int', Items), T.Offset);
+end;
+
+procedure TResolveTests.TestGenerics;
+begin
+  AssertName('the default property of TList<TItem>', 'Name := ''index''');
+  AssertName('an indexed property', 'Name := ''property''');
+  AssertName('a method returning T', 'Name := ''call''');
+  AssertName('a method with no arguments returning T', 'Name := ''call0''');
+  AssertName('the second type argument', 'Name := ''dict''');
+  AssertName('a generic ancestor', 'Name := ''ancestor''');
+  AssertName('an alias of a generic type', 'Name := ''alias''');
+end;
+
+procedure TResolveTests.TestInferredVariables;
+var
+  T: TDeclTarget;
+begin
+  AssertName('var X := MakeItem()', 'Name := ''inferred''');
+  AssertName('var Y := TItem.Create()', 'Name := ''created''');
+  AssertName('for var Z in an array', 'Name := ''for-in''');
+  AssertName('for var W in a list', 'Name := ''for-in list''');
+  T := InItems('X.Name');
+  AssertEquals('the variable itself', Pos('X := MakeItem', Items), T.Offset);
+end;
+
+procedure TResolveTests.TestOverloads;
+var
+  T: TDeclTarget;
+begin
+  T := InItems('Run();' + #10 + '  L[0].Run(1)');
+  AssertEquals('no arguments', Pos('Run(); overload', Items), T.Offset);
+  T := InItems('Run(1);');
+  AssertEquals('one', Pos('Run(A: Int)', Items), T.Offset);
+  T := InItems('Run(1, 2);');
+  AssertEquals('two, with a default for the third', Pos('Run(A, B: Int', Items), T.Offset);
+  T := InItems('Run(1, 2, 3);');
+  AssertEquals('three', Pos('Run(A, B: Int', Items), T.Offset);
+  T := InItems('Size := 3');
+  AssertEquals('the overload''s result type', Pos('Size: Int', Items), T.Offset);
+  AssertName('the other overload''s', 'Name := ''overloaded''');
+  T := InItems('Pick(1)');
+  AssertEquals('a unit routine', Pos('Pick(A: Int)', Items), T.Offset);
+  T := InItems('Pick().');
+  AssertEquals(Pos('Pick(): TItem', Items), T.Offset);
+end;
+
+procedure TResolveTests.TestForwardClassAndVisibility;
+var
+  T: TDeclTarget;
+begin
+  T := InItems('FHidden := 0');
+  AssertEquals('a member after private, of the full declaration', Pos('FHidden: Int', Items), T.Offset);
+  T := InItems('TItem(O)');
+  AssertEquals('the type: its full declaration, not the forward one', Pos('TItem = class' + #10, Items),
+    T.Offset);
 end;
 
 initialization
