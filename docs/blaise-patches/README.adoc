@@ -111,7 +111,7 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | 12
 | A constant declared in a routine is "Undeclared" inside an anonymous
   method written in it (the literal's body is analysed at module scope).
-| Fixed on `ci/closure-consts` (`8016e753`), awaiting CI
+| Fixed, `8016e753`
 | hx.index.usages.tests keeps its source text at unit level.
 
 | 13
