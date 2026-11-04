@@ -40,6 +40,7 @@ type
     procedure TestDeclIdentity;
     procedure TestLambdasAndAnonymousMethods;
     procedure TestFinderReusesUnits;
+    procedure TestHandlersLocalTypesAndOperators;
   end;
 
 implementation
@@ -440,6 +441,50 @@ begin
   AssertEquals('an enum member', 'enum|e|TColour.cRed',
     Identity('unit e;' + #10 + 'interface' + #10 + 'type' + #10 + '  TColour = (cRed, cBlue);' + #10 +
       'implementation' + #10 + 'end.', 'cRed', 0, 'cRed'));
+end;
+
+{ on E: T do binds E; a routine's own types; an operator's result. }
+procedure TResolveTests.TestHandlersLocalTypesAndOperators;
+const
+  Src = 'program p;' + #10 +
+    'type' + #10 +
+    '  TPt = record' + #10 +
+    '    X: Int;' + #10 +
+    '    class operator Subtract(const A, B: TPt): TPt;' + #10 +
+    '    function Len(): Int;' + #10 +
+    '  end;' + #10 +
+    '  EOops = class' + #10 +
+    '    Note: string;' + #10 +
+    '  end;' + #10 +
+    'procedure Run(A, B: TPt);' + #10 +
+    'type' + #10 +
+    '  TPair = record' + #10 +
+    '    Open: Int;' + #10 +
+    '  end;' + #10 +
+    'var' + #10 +
+    '  Pairs: array of TPair;' + #10 +
+    'begin' + #10 +
+    '  Pairs[0].Open := 1;' + #10 +
+    '  WriteLn((B - A).Len());' + #10 +
+    '  try' + #10 +
+    '  except' + #10 +
+    '    on E: EOops do' + #10 +
+    '      WriteLn(E.Note);' + #10 +
+    '  end;' + #10 +
+    'end;' + #10 +
+    'begin' + #10 +
+    'end.';
+var
+  T: TDeclTarget;
+begin
+  T := Find(Src, 'Open := 1');
+  AssertEquals('a member of the routine''s own record', Pos('Open: Int', Src), T.Offset);
+  T := Find(Src, 'Len());');
+  AssertEquals('a method of the operator''s result', Pos('Len(): Int', Src), T.Offset);
+  T := Find(Src, 'E.Note');
+  AssertEquals('the handler''s name', Pos('E: EOops', Src), T.Offset);
+  T := Find(Src, 'Note);');
+  AssertEquals('a member through it', Pos('Note: string', Src), T.Offset);
 end;
 
 procedure TResolveTests.TestFinderReusesUnits;

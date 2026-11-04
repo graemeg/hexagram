@@ -779,6 +779,7 @@ function TResolver.TypeNamed(F: TParsedFile; AOffset: Int; const ATypeName: stri
 var
   Dot: Int;
   U: TParsedFile;
+  N: TSyntaxNode;
 begin
   R := NotFound();
   if ATypeName = '' then
@@ -790,6 +791,15 @@ begin
     Result := (U <> nil) and InUnit(U, Copy(ATypeName, Dot + 1, Length(ATypeName) - Dot - 1), True, -1, R) and
       R.IsType;
     Exit;
+  end;
+  { A type declared in a routine around AOffset. }
+  N := F.Root.TokenAt(AOffset);
+  while N <> nil do
+  begin
+    if (N.Kind() in [skRoutineDecl, skAnonMethod]) and (N.Child(skBlock) <> nil) and
+      InSection(F, N.Child(skBlock), ATypeName, -1, R) and R.IsType then
+      Exit(True);
+    N := N.Parent();
   end;
   Result := (InUnit(F, ATypeName, False, -1, R) and R.IsType) or
     (InUsedUnits(F, AOffset, ATypeName, -1, R) and R.IsType);
@@ -1152,6 +1162,18 @@ begin
 end;
 
 { The type of an expression, or nil. }
+{ The class operator an arithmetic token calls. }
+function OperatorName(AKind: TSyntaxKind): string;
+begin
+  case AKind of
+    skPlus: Result := 'Add';
+    skMinus: Result := 'Subtract';
+    skStar: Result := 'Multiply';
+  else
+    Result := 'Divide';
+  end;
+end;
+
 function TResolver.TypeOfExpr(F: TParsedFile; AExpr: TSyntaxNode): TTy;
 var
   Callee, Inner, Right, C: TSyntaxNode;
@@ -1213,15 +1235,23 @@ begin
         Result := TypeOfExpr(F, FirstNode(AExpr));
       skBinaryExpr:
         begin
-          { X as T }
           Toks := OwnTokens(AExpr);
+          Right := nil;
+          for C in AExpr.Children() do
+            if not C.IsToken() then
+              Right := C;
+          { X as T }
           if (Toks.Count > 0) and (Toks[0].Kind() = skKwAs) then
           begin
-            Right := nil;
-            for C in AExpr.Children() do
-              if not C.IsToken() then
-                Right := C;
             if (Right <> nil) and OfExpr(F, Right, -1, R) and R.IsType then
+              Result := ValueTy(R);
+          end
+          { A - B on records: the class operator's result. }
+          else if (Toks.Count > 0) and (Toks[0].Kind() in [skPlus, skMinus, skStar, skSlash]) then
+          begin
+            OwnerTy := TypeOfExpr(F, FirstNode(AExpr));
+            if (OwnerTy <> nil) and (OwnerTy.Kind = tyNamed) and
+              Member(OwnerTy, OperatorName(Toks[0].Kind()), 2, R) then
               Result := ValueTy(R);
           end;
         end;
@@ -1340,6 +1370,22 @@ begin
               Exit(True);
             end;
         end;
+    { on E: T do }
+    if N.Kind() = skExceptHandler then
+    begin
+      Toks := OwnTokens(N);
+      if (Toks.Count > 2) and (Toks[2].Kind() = skColon) and SameText(Toks[1].Text(), AName) then
+      begin
+        R := FoundAt(F, Toks[1]);
+        for C in N.Children() do
+          if not C.IsToken() then
+          begin
+            R.TypeToks := Tokens(C);
+            Break;
+          end;
+        Exit(True);
+      end;
+    end;
     { for var X in E, for var I := A to B. }
     if N.Kind() = skForStatement then
     begin

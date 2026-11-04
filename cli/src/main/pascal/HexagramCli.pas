@@ -762,6 +762,11 @@ begin
       for J := 0 to Lines.Count - 1 do
         Files.Add(Lines[J]);
     end;
+  { Then the compiler's own units (stdlib, RTL), as the IDE looks them up. }
+  Lines := CompilerUnitPaths(TLocalProcessRunner.Create(), Compiler);
+  for J := 0 to Lines.Count - 1 do
+    if UnitDirs.IndexOf(Lines[J]) < 0 then
+      UnitDirs.Add(Lines[J]);
   Finder := TDeclFinder.Create(
     function (const AUnit: string; out APath, AText: string): Boolean
     var
