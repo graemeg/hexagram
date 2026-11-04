@@ -42,6 +42,7 @@ type
     procedure TestFinderReusesUnits;
     procedure TestHandlersLocalTypesAndOperators;
     procedure TestADeclaredNameIsItsOwnDeclaration;
+    procedure TestSuperMethod;
   end;
 
 implementation
@@ -506,6 +507,36 @@ begin
   AssertEquals('a variable', Pos('Helper2', Src), T.Offset);
   T := Find(Src, 'TX = class');
   AssertEquals('a type', Pos('TX = class', Src), T.Offset);
+end;
+
+{ Go to Super Method: the declaration a method overrides, from its
+  implementation or its declaration; none for a method of a root class. }
+procedure TResolveTests.TestSuperMethod;
+const
+  Src = 'unit u;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TBase = class' + #10 + '    procedure Draw(); virtual;' + #10 + '  end;' + #10 +
+    '  TMid = class(TBase)' + #10 + '  end;' + #10 +
+    '  TLeaf = class(TMid)' + #10 + '    procedure Draw(); override;' + #10 + '  end;' + #10 +
+    'implementation' + #10 +
+    'procedure TBase.Draw();' + #10 + 'begin' + #10 + 'end;' + #10 +
+    'procedure TLeaf.Draw();' + #10 + 'begin' + #10 + '  inherited;' + #10 + 'end;' + #10 + 'end.';
+var
+  T: TDeclTarget;
+  Units: TDictionary<string, string>;
+begin
+  Units := FUnits;
+  T := SuperMethod('u.pas', Src, Pos('inherited', Src),
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Units.TryGetValue(LowerCase(AUnit), AText);
+      APath := LowerCase(AUnit) + '.pas';
+    end);
+  AssertTrue('from the implementation', T.Found);
+  AssertEquals('the ancestor''s declaration', Pos('Draw(); virtual', Src), T.Offset);
+  T := SuperMethod('u.pas', Src, Pos('Draw(); override', Src), nil);
+  AssertEquals('from the declaration', Pos('Draw(); virtual', Src), T.Offset);
+  T := SuperMethod('u.pas', Src, Pos('Draw(); virtual', Src), nil);
+  AssertFalse('a root class''s method overrides nothing', T.Found);
 end;
 
 procedure TResolveTests.TestFinderReusesUnits;

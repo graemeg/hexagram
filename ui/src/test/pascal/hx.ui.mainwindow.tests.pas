@@ -59,6 +59,7 @@ type
     procedure TestFindUsages;
     procedure TestUsagesHighlightedAtTheCaret;
     procedure TestShowUsages;
+    procedure TestGoToSuperMethod;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -681,6 +682,23 @@ begin
   AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
   AssertEquals(4, FWin.Editors.Active().Editor.Caret.Line);
   AssertEquals(10, FWin.Editors.Active().Editor.Caret.Col);
+end;
+
+{ Ctrl+U: from an override to the method it overrides. }
+procedure TMainWindowTests.TestGoToSuperMethod;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TBase = class' + #10 + '    procedure Draw(); virtual;' + #10 + '  end;' + #10 +
+    '  TLeaf = class(TBase)' + #10 + '    procedure Draw(); override;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'procedure TBase.Draw(); begin end;' + #10 +
+    'procedure TLeaf.Draw(); begin end;' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 11, 23);
+  D.PressChar('u', [mdControl]);
+  AssertEquals('the virtual method', 4, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals(14, FWin.Editors.Active().Editor.Caret.Col);
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

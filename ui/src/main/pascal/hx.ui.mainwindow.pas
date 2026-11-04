@@ -141,6 +141,7 @@ type
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
     procedure FindUsagesAtCaret();
+    procedure GoToSuperMethod();
     procedure ShowUsagesAtCaret();
     function UsagesAtCaret(out AName: string): TList<TSearchHit>;
     FCheckAgain: string;
@@ -1391,6 +1392,30 @@ begin
       SetLength(It.Positions, 0);
     Result.Add(It);
   end;
+end;
+
+{ Ctrl+U: the declaration of the method the one at the caret overrides. }
+procedure THexagramWindow.GoToSuperMethod();
+var
+  D: TEditorDoc;
+  T: TDeclTarget;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  T := SuperMethod(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  if not T.Found then
+  begin
+    FStatus.SetField(0, 'No super method');
+    Exit;
+  end;
+  if T.Path <> D.Path then
+    Jump(T.Path, -1, 0);
+  JumpToOffset(T.Offset);
 end;
 
 { The usages of the declaration the name at the caret refers to, and that
@@ -2978,6 +3003,10 @@ begin
     begin
       if Self <> nil then Self.UpdateUsageMarks();
     end);
+  FActions.Add('navigate.superMethod', 'Go to Super Method', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToSuperMethod();
+    end);
   FActions.Add('find.showUsages', 'Show Usages', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowUsagesAtCaret();
@@ -3413,6 +3442,7 @@ begin
   MenuAction(M, 'navigate.gotoClass');
   MenuAction(M, 'navigate.gotoFile');
   MenuAction(M, 'navigate.gotoSymbol');
+  MenuAction(M, 'navigate.superMethod');
   MenuAction(M, 'navigate.fileStructure');
   MenuAction(M, 'navigate.declaration');
   MenuAction(M, 'navigate.implementation');

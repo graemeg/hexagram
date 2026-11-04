@@ -42,6 +42,10 @@ type
   TUnitSourceFunc = reference to function(const AUnitName: string; out APath, AText: string): Boolean;
 
 function FindDeclaration(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
+{ Go to Super Method: for an offset in a method (its declaration in a class,
+  or its implementation), the declaration of the method it overrides in an
+  ancestor; not Found when there is none. }
+function SuperMethod(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
 
 type
   { What a declaration is, as Blaise's --emit-xref names it: Kind is
@@ -1501,6 +1505,66 @@ begin
     { A name in a declaration, a type reference, a uses clause. }
     Ok := Rs.Plain(F, Tok, Tok.Text(), -1, R);
   if Ok and R.Ok then
+  begin
+    Result.Found := True;
+    Result.Path := R.F.Path;
+    Result.Offset := R.Offset;
+  end;
+end;
+
+function SuperMethod(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
+var
+  Rs: TResolver;
+  F: TParsedFile;
+  N, H, Nm, TD: TSyntaxNode;
+  Q, Name: string;
+  Cls, R: TFound;
+  Parent: TTy;
+begin
+  Result.Found := False;
+  Result.Path := '';
+  Result.Offset := -1;
+  Rs := TResolver.Create(AUnits);
+  F := Rs.Load(APath, AText);
+  N := F.Root.TokenAt(AOffset);
+  Q := '';
+  Name := '';
+  while N <> nil do
+  begin
+    if N.Kind() = skRoutineDecl then
+    begin
+      H := N.Child(skRoutineHeader);
+      if H <> nil then
+      begin
+        Nm := HeaderName(H, Q);
+        if (Nm <> nil) and (Q <> '') then
+        begin
+          Name := Nm.Text();
+          Break;
+        end;
+      end;
+    end
+    else if N.Kind() = skMethodDecl then
+    begin
+      H := N.Child(skRoutineHeader);
+      TD := N.Parent();
+      while (TD <> nil) and (TD.Kind() <> skTypeDecl) do
+        TD := TD.Parent();
+      if (H <> nil) and (TD <> nil) and (FirstIdent(TD) <> nil) then
+      begin
+        Nm := HeaderName(H, Q);
+        Q := FirstIdent(TD).Text();
+        if Nm <> nil then
+          Name := Nm.Text();
+        Break;
+      end;
+    end;
+    N := N.Parent();
+  end;
+  if (Name = '') or (Q = '') or not Rs.TypeNamed(F, AOffset, Q, Cls) then
+    Exit;
+  Parent := Rs.ParentTy(Rs.Named(Cls, nil));
+  if (Parent <> nil) and Rs.Member(Parent, Name, -1, R) and R.Ok then
   begin
     Result.Found := True;
     Result.Path := R.F.Path;
