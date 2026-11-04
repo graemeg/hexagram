@@ -143,6 +143,8 @@ type
     procedure CheckSyntax(const APath: string);
     procedure GrowSelection();
     procedure NarrowSelection();
+    procedure CommentLines();
+    procedure CommentBlock();
     procedure GoToCounterpart();
     procedure GoToDeclaration();
     { A used unit's source, by unit name: an open editor's text, else the file. }
@@ -264,7 +266,7 @@ implementation
 uses
   SysUtils,
   cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme,
-  hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
+  hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard;
 
 type
   TMainToolBar = class(TToolBar)
@@ -856,6 +858,109 @@ begin
   UpdateStatus();
   if FEditors.Active() = D then
     RefreshStructure();
+end;
+
+function Before(const A, B: TCodePos): Boolean;
+begin
+  Result := (A.Line < B.Line) or ((A.Line = B.Line) and (A.Col < B.Col));
+end;
+
+{ Where AText ends when it starts at AStart. }
+function EndOf(const AStart: TCodePos; const AText: string): TCodePos;
+var
+  I: Int;
+begin
+  Result := AStart;
+  for I := 0 to Length(AText) - 1 do
+    if AText[I] = 10 then
+    begin
+      Result.Line := Result.Line + 1;
+      Result.Col := 0;
+    end
+    else
+      Result.Col := Result.Col + 1;
+end;
+
+{ Code > Comment with Line Comment: the caret's line, or the selected
+  lines, commented or uncommented as one edit (hx.core.comments). }
+procedure THexagramWindow.CommentLines();
+var
+  D: TEditorDoc;
+  E: TCodeEditor;
+  A, B: TCodePos;
+  First, Last, I: Int;
+  Old, New: TList<string>;
+  Text: string;
+  Selected: Boolean;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  E := D.Editor;
+  A := E.Anchor;
+  B := E.Caret;
+  if Before(B, A) then
+  begin
+    A := E.Caret;
+    B := E.Anchor;
+  end;
+  Selected := (A.Line <> B.Line) or (A.Col <> B.Col);
+  First := A.Line;
+  Last := B.Line;
+  { A selection ending at the start of a line does not take that line. }
+  if Selected and (B.Col = 0) and (Last > First) then
+    Last := Last - 1;
+  Old := TList<string>.Create();
+  for I := First to Last do
+    Old.Add(E.Line(I));
+  New := ToggleLineComments(Old);
+  Text := '';
+  for I := 0 to New.Count - 1 do
+  begin
+    if I > 0 then
+      Text := Text + #10;
+    Text := Text + New[I];
+  end;
+  E.SetSelection(CodePos(First, 0), CodePos(Last, Length(E.Line(Last))));
+  E.ReplaceSelection(Text);
+  if Selected then
+    E.SetSelection(CodePos(First, 0), CodePos(Last, Length(E.Line(Last))))
+  else if Last + 1 < E.LineCount() then
+    E.SetCaret(Last + 1, B.Col)
+  else
+    E.SetCaret(Last, Length(E.Line(Last)));
+end;
+
+{ Code > Comment with Block Comment: the selection wrapped in a comment
+  or unwrapped, still selected; with none, an empty comment at the
+  caret. }
+procedure THexagramWindow.CommentBlock();
+var
+  D: TEditorDoc;
+  E: TCodeEditor;
+  A, B: TCodePos;
+  Text: string;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  E := D.Editor;
+  A := E.Anchor;
+  B := E.Caret;
+  if Before(B, A) then
+  begin
+    A := E.Caret;
+    B := E.Anchor;
+  end;
+  if (A.Line = B.Line) and (A.Col = B.Col) then
+  begin
+    E.ReplaceSelection('{}');
+    E.SetCaret(A.Line, A.Col + 1);
+    Exit;
+  end;
+  Text := ToggleBlockComment(E.SelectedText());
+  E.ReplaceSelection(Text);
+  E.SetSelection(A, EndOf(A, Text));
 end;
 
 procedure THexagramWindow.GrowSelection();
@@ -2097,6 +2202,14 @@ begin
             Result := Self.FileItems(APattern);
           end);
     end);
+  FActions.Add('code.commentLine', 'Comment with Line Comment', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.CommentLines();
+    end);
+  FActions.Add('code.commentBlock', 'Comment with Block Comment', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.CommentBlock();
+    end);
   FActions.Add('code.extendSelection', 'Extend Selection', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GrowSelection();
@@ -2479,6 +2592,9 @@ begin
   MenuAction(M, 'navigate.forward');
   MenuAction(M, 'navigate.gotoLine');
   MenuAction(M, 'navigate.selectIn');
+  M := ABar.AddMenu('&Code');
+  MenuAction(M, 'code.commentLine');
+  MenuAction(M, 'code.commentBlock');
   M := ABar.AddMenu('&Build');
   MenuAction(M, 'build.buildProject');
   MenuAction(M, 'hexagram.runTests');

@@ -55,6 +55,8 @@ type
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
+    procedure TestCommentWithLineComment;
+    procedure TestCommentWithBlockComment;
     procedure TestEditConfigurations;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
@@ -525,6 +527,63 @@ begin
   E.Text := 'unit other;' + #10 + 'end.';
   E.SetCaret(0, 0);
   AssertEquals('new text: a full parse', Before + 1, FWin.FullParseCount);
+end;
+
+procedure TMainWindowTests.TestCommentWithLineComment;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 4);
+  E := FWin.Editors.Active().Editor;
+  D.Click(srMenuItem, 'Code');
+  AssertTrue('in the Code menu', D.Exists(srMenuItem, 'Comment with Line Comment'));
+  D.PressKey(kcEscape, []);
+  AssertTrue(FWin.RunAction('code.commentLine'));
+  AssertEquals('//  Result := Width * (Height + 1);', E.Line(9));
+  AssertEquals('the caret moves down a line', 10, E.Caret.Line);
+  E.SetCaret(9, 0);
+  FWin.RunAction('code.commentLine');
+  AssertEquals('and back', '  Result := Width * (Height + 1);', E.Line(9));
+  { A selection: its lines, as one undoable edit, still selected. }
+  E.SetSelection(CodePos(8, 2), CodePos(10, 1));
+  FWin.RunAction('code.commentLine');
+  AssertEquals('//begin', E.Line(8));
+  AssertEquals('//end;', E.Line(10));
+  AssertEquals('the lines stay selected', 8, E.Anchor.Line);
+  AssertEquals(10, E.Caret.Line);
+  E.Undo();
+  AssertEquals('one undo', 'begin', E.Line(8));
+  AssertEquals('end;', E.Line(10));
+  { A selection ending at the start of a line leaves that line alone. }
+  E.SetSelection(CodePos(8, 0), CodePos(9, 0));
+  FWin.RunAction('code.commentLine');
+  AssertEquals('//begin', E.Line(8));
+  AssertEquals('  Result := Width * (Height + 1);', E.Line(9));
+end;
+
+procedure TMainWindowTests.TestCommentWithBlockComment;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 2);
+  E := FWin.Editors.Active().Editor;
+  E.SetSelection(CodePos(9, 12), CodePos(9, 17));
+  AssertTrue(FWin.RunAction('code.commentBlock'));
+  AssertEquals('  Result := {Width} * (Height + 1);', E.Line(9));
+  AssertEquals('the comment is selected', '{Width}', E.SelectedText());
+  FWin.RunAction('code.commentBlock');
+  AssertEquals('and back', '  Result := Width * (Height + 1);', E.Line(9));
+  AssertEquals('Width', E.SelectedText());
+  E.SetCaret(9, 2);
+  FWin.RunAction('code.commentBlock');
+  AssertEquals('no selection: an empty comment', '  {}Result := Width * (Height + 1);', E.Line(9));
+  AssertEquals('the caret inside it', 3, E.Caret.Col);
 end;
 
 procedure TMainWindowTests.TestEditConfigurations;

@@ -25,7 +25,8 @@ uses
   hx.core.debugsession.tests,
   hx.core.diff.tests,
   hx.core.diskchange.tests,
-  hx.core.settings.tests;
+  hx.core.settings.tests,
+  hx.core.comments.tests;
 
 begin
   Halt(RunAll());
