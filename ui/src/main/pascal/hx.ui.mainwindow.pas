@@ -141,6 +141,8 @@ type
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
     procedure FindUsagesAtCaret();
+    procedure ShowUsagesAtCaret();
+    function UsagesAtCaret(out AName: string): TList<TSearchHit>;
     FCheckAgain: string;
     FProblems: TList<TDiagnostic>;
     { Syntax errors from the language engine, per path, as offsets. }
@@ -1391,25 +1393,25 @@ begin
   end;
 end;
 
-{ Alt+F7: the usages of the declaration the name at the caret refers to,
-  in the Find tool window. }
-procedure THexagramWindow.FindUsagesAtCaret();
+{ The usages of the declaration the name at the caret refers to, and that
+  name as the declaration spells it; nil (with a word in the status bar)
+  when there is no such declaration or the index is not ready. }
+function THexagramWindow.UsagesAtCaret(out AName: string): TList<TSearchHit>;
 var
   D: TEditorDoc;
   T, Impl: TDeclTarget;
   Also: TList<TDeclTarget>;
-  Text, Name, DeclText: string;
-  At, S, E, Files: Int;
-  Hits: TList<TSearchHit>;
-  Seen: TDictionary<string, Boolean>;
-  H: TSearchHit;
+  Text, DeclText: string;
+  At, S, E: Int;
 begin
+  Result := nil;
+  AName := '';
   D := FEditors.Active();
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
   if FIndex = nil then
   begin
-    FStatus.SetField(0, 'Indexing: Find Usages is available when it is done');
+    FStatus.SetField(0, 'Indexing: usages are available when it is done');
     Exit;
   end;
   Text := D.Editor.Text;
@@ -1420,13 +1422,13 @@ begin
   E := At;
   while (E < Length(Text)) and IsWordByte(Text[E]) do
     E := E + 1;
-  Name := Copy(Text, S, E - S);
+  AName := Copy(Text, S, E - S);
   T := FindDeclaration(D.Path, Text, At,
     function (const AUnit: string; out APath, AText: string): Boolean
     begin
       Result := Self.UnitSource(AUnit, APath, AText);
     end);
-  if (Name = '') or not T.Found then
+  if (AName = '') or not T.Found then
   begin
     FStatus.SetField(0, 'Cannot find the declaration');
     Exit;
@@ -1438,7 +1440,7 @@ begin
     E := T.Offset;
     while (E < Length(DeclText)) and IsWordByte(DeclText[E]) do
       E := E + 1;
-    Name := Copy(DeclText, T.Offset, E - T.Offset);
+    AName := Copy(DeclText, T.Offset, E - T.Offset);
   end;
   { A routine's implementation is a usage too. }
   Also := TList<TDeclTarget>.Create();
@@ -1446,7 +1448,7 @@ begin
   Impl.Offset := Counterpart(Parse(DeclText), T.Offset);
   if Impl.Offset >= 0 then
     Also.Add(Impl);
-  Hits := FindUsages(FIndex, T, Also, Name,
+  Result := FindUsages(FIndex, T, Also, AName,
     function (const APath: string; out AText: string): Boolean
     begin
       Result := True;
@@ -1460,6 +1462,20 @@ begin
             Result := False;
         end;
     end);
+end;
+
+{ Alt+F7: the usages in the Find tool window. }
+procedure THexagramWindow.FindUsagesAtCaret();
+var
+  Name: string;
+  Hits: TList<TSearchHit>;
+  Seen: TDictionary<string, Boolean>;
+  H: TSearchHit;
+  Files: Int;
+begin
+  Hits := UsagesAtCaret(Name);
+  if Hits = nil then
+    Exit;
   Seen := TDictionary<string, Boolean>.Create();
   for H in Hits do
     Seen[H.Path] := True;
@@ -1469,6 +1485,35 @@ begin
     FFind.ShowHits(Hits, 'Usages of ' + Name + ': ' + IntToStr(Hits.Count) + ' in 1 file')
   else
     FFind.ShowHits(Hits, 'Usages of ' + Name + ': ' + IntToStr(Hits.Count) + ' in ' + IntToStr(Files) + ' files');
+end;
+
+{ Ctrl+Alt+F7: the usages in a popup, filtered as typed. }
+procedure THexagramWindow.ShowUsagesAtCaret();
+var
+  Name: string;
+  Hits: TList<TSearchHit>;
+begin
+  Hits := UsagesAtCaret(Name);
+  if Hits = nil then
+    Exit;
+  ShowChooser('Usages of ' + Name, 'Type to filter',
+    function (const APattern: string): TChooserItems
+    var
+      H: TSearchHit;
+      It: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for H in Hits do
+      begin
+        It.Text := Trim(H.LineText);
+        It.Detail := BaseName(H.Path) + ':' + IntToStr(H.Line + 1);
+        It.Key := 'line:' + IntToStr(H.Line) + ':' + IntToStr(H.Col) + ':' + H.Path;
+        It.Icon := Icon('find');
+        SetLength(It.Positions, 0);
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(It.Text + ' ' + It.Detail)) >= 0) then
+          Result.Add(It);
+      end;
+    end);
 end;
 
 function THexagramWindow.InToolchain(const APath: string): Boolean;
@@ -2336,7 +2381,7 @@ begin
     procedure [Weak Self] (const AItem: TChooserItem)
     var
       Rest: string;
-      Colon: Int;
+      Colon, Line: Int;
     begin
       if Self = nil then
         Exit;
@@ -2346,6 +2391,15 @@ begin
         Self.DebugConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 6, Length(AItem.Key) - 6)))
       else if Pos('offset:', AItem.Key) = 0 then
         Self.JumpToOffset(StrToIntDef(Copy(AItem.Key, 7, Length(AItem.Key) - 7), 0))
+      else if Pos('line:', AItem.Key) = 0 then
+      begin
+        Rest := Copy(AItem.Key, 5, Length(AItem.Key) - 5);
+        Colon := Pos(':', Rest);
+        Line := StrToIntDef(Copy(Rest, 0, Colon), 0);
+        Rest := Copy(Rest, Colon + 1, Length(Rest) - Colon - 1);
+        Colon := Pos(':', Rest);
+        Self.Jump(Copy(Rest, Colon + 1, Length(Rest) - Colon - 1), Line, StrToIntDef(Copy(Rest, 0, Colon), 0));
+      end
       else if Pos('symbol:', AItem.Key) = 0 then
       begin
         Rest := Copy(AItem.Key, 7, Length(AItem.Key) - 7);
@@ -2924,6 +2978,10 @@ begin
     begin
       if Self <> nil then Self.UpdateUsageMarks();
     end);
+  FActions.Add('find.showUsages', 'Show Usages', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowUsagesAtCaret();
+    end);
   FActions.Add('find.usages', 'Find Usages', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FindUsagesAtCaret();
@@ -3327,6 +3385,7 @@ begin
   M.AddSeparator();
   MenuAction(M, 'find.inPath');
   MenuAction(M, 'find.usages');
+  MenuAction(M, 'find.showUsages');
   M := ABar.AddMenu('&View');
   Sub := M.AddSubMenu('Tool Windows');
   MenuAction(Sub, 'toolwindow.project');

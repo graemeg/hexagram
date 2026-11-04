@@ -58,6 +58,7 @@ type
     procedure TestGoToClassAndSymbol;
     procedure TestFindUsages;
     procedure TestUsagesHighlightedAtTheCaret;
+    procedure TestShowUsages;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -654,6 +655,32 @@ begin
   D.AdvanceTime(300);
   D.RunFrames(1);
   AssertEquals('a keyword has none', 0, E.UsageMarkCount());
+end;
+
+{ Ctrl+Alt+F7: the usages in a popup; choosing one goes there. }
+procedure TMainWindowTests.TestShowUsages;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 +
+    'function Helper(): Int;' + #10 + 'implementation' + #10 + 'function Helper(): Int; begin Result := 1; end;' +
+    #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 +
+    '  WriteLn(Helper());' + #10 + '  WriteLn(Helper() + 1)' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 2, 10);
+  D.PressKey(kcF7, [mdControl, mdAlt]);
+  AssertTrue('a popup', TopChooser() <> nil);
+  AssertEquals(3, TopChooser().ItemCount());
+  AssertEquals('WriteLn(Helper());', TopChooser().Item(0).Text);
+  AssertEquals('App.pas:4', TopChooser().Item(0).Detail);
+  D.TypeText('+ 1');
+  AssertEquals('filtered as typed', 1, TopChooser().ItemCount());
+  D.PressKey(kcEnter, []);
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  AssertEquals(4, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals(10, FWin.Editors.Active().Editor.Caret.Col);
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

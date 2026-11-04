@@ -114,7 +114,7 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Open | Persisted index | `<project>/.ide/index/` and a shared cache for library artefacts, keyed by content hash; warm start under 1 s.
 | Done | Find Usages | Alt+F7 (Edit > Find): the files that write the name, from the occurrence index, then each occurrence confirmed by the resolver (a same-named declaration elsewhere, a comment or a string is not a usage); a routine's implementation counts, and so does a call that resolves to it.  The results go to the Find tool window ("Usages of Helper: 3 in 2 files"); activating one goes there.
 | Done | Highlight Usages in File | A quarter of a second after the caret rests on a name, every name in the file that resolves to its declaration is tinted (canvas-ui usage marks, apart from the search marks and the pair), the declaration and a routine's implementation included; they go as soon as the caret leaves them.  Ctrl+Shift+F7 / Cmd+Shift+F7 does it at once.  A name a declaration declares resolves to that declaration, so a same-named field is not a use.
-| Open | Show Usages | The Find Usages search in a popup at the caret.
+| Done | Show Usages | Ctrl+Alt+F7 / Cmd+Alt+F7: the Find Usages search in a popup (each usage's line and `file:line`), filtered as typed; choosing one goes there.
 | Open | Go to Implementation and Super Method; Type and Call Hierarchy; Recent Locations; breadcrumbs |
 | Open | Re-index on external changes | File watcher events and new or deleted files.
 |===
