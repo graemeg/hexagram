@@ -11,7 +11,8 @@ program TestRunner;
 uses
   blaise.testing,
   blaise.testing.runner.text,
-  hx.index.code.tests;
+  hx.index.code.tests,
+  hx.index.usages.tests;
 
 begin
   Halt(RunAll());

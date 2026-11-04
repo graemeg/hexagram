@@ -17,7 +17,7 @@ uses
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
-  hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
+  hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes,
   hx.core.debugsession, cui.widgets.dialogs, cui.widgets.menus, hx.ui.runconfigdialog,
   hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
 
@@ -56,6 +56,7 @@ type
     procedure TestGoToDeclaration;
     procedure TestGoToDeclarationInTheToolchain;
     procedure TestGoToClassAndSymbol;
+    procedure TestFindUsages;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -598,6 +599,29 @@ begin
   D.TypeText('twidgetbox.p');
   AssertEquals('Pack', TopChooser().Item(0).Text);
   D.PressKey(kcEscape, []);
+end;
+
+{ Alt+F7: the uses of the declaration at the caret, in the Find tool
+  window; one activated opens it there. }
+procedure TMainWindowTests.TestFindUsages;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 +
+    'function Helper(): Int;' + #10 + 'implementation' + #10 + 'function Helper(): Int; begin Result := 1; end;' +
+    #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 +
+    '  WriteLn(Helper());' + #10 + '  WriteLn(Helper() + 1)' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 2, 10);
+  D.PressKey(kcF7, [mdAlt]);
+  AssertTrue('the Find tool window', FWin.FindPanel.Visible and (FWin.FindPanel.Window() <> nil));
+  AssertEquals('the implementation and two calls', 3, FWin.FindPanel.HitCount());
+  AssertEquals('Usages of Helper: 3 in 2 files', FWin.FindPanel.Summary());
+  FWin.FindPanel.Results.Activated.Emit(0);
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  AssertEquals(3, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

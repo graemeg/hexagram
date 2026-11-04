@@ -112,7 +112,8 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Code index, in memory | `hexagram-index` (`hx.index.code`): per file its unit name, declarations (kind, name, the type a member belongs to, signature, position; an implementation is not another symbol) and identifier occurrences (name → offsets); fuzzy queries as Go to File ranks (a dotted pattern matches `Type.member`), types only for Go to Class.  `hexagram-cli index [--find <pattern>] <directory>...`: canvas-ui and the Blaise stdlib (234 files, 94,765 lines, 9,224 symbols) index cold in 1.65 s; a query takes 4 ms.
 | Done | Go to Class, Go to Symbol | Ctrl+N / Cmd+O and Ctrl+Alt+Shift+N / Cmd+Alt+O (Navigate menu), and the symbols in Search Everywhere: the project, its PasBuild libraries and the compiler's own units (`--print-unit-paths`), indexed on a worker thread when the window opens ("Indexing…" in the status bar); a file is re-indexed with each re-parse as it is edited.
 | Open | Persisted index | `<project>/.ide/index/` and a shared cache for library artefacts, keyed by content hash; warm start under 1 s.
-| Open | Find Usages, Show Usages, Highlight Usages | Candidates from the occurrence index, confirmed by the resolver.
+| Done | Find Usages | Alt+F7 (Edit > Find): the files that write the name, from the occurrence index, then each occurrence confirmed by the resolver (a same-named declaration elsewhere, a comment or a string is not a usage); a routine's implementation counts, and so does a call that resolves to it.  The results go to the Find tool window ("Usages of Helper: 3 in 2 files"); activating one goes there.
+| Open | Show Usages, Highlight Usages in File | The same search, in a popup and as marks in the editor.
 | Open | Go to Implementation and Super Method; Type and Call Hierarchy; Recent Locations; breadcrumbs |
 | Open | Re-index on external changes | File watcher events and new or deleted files.
 |===

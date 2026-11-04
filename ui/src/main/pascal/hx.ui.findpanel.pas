@@ -49,6 +49,9 @@ type
     HitActivated: TSignal<TSearchHit>;
     constructor Create(AParent: TWidget; AFs: IFileSystem; AScope: TSearchScope; AOverlay: TTextOverlay);
     procedure Search();
+    { Show hits found another way (Find Usages), summed up as ASummary. }
+    procedure ShowHits(AHits: TList<TSearchHit>; const ASummary: string);
+    function Summary(): string;
     { Focus the pattern with AText (typically the editor's selection). }
     procedure Start(const AText: string);
     function HitCount(): Int;
@@ -157,6 +160,24 @@ begin
     FSummary.Text := FSummary.Text + ' (stopped at ' + IntToStr(ResultLimit) + ')';
   if FResults.Hits.Count > 0 then
     FResults.SelectRow(0);
+end;
+
+procedure TFindPanel.ShowHits(AHits: TList<TSearchHit>; const ASummary: string);
+var
+  H: TSearchHit;
+begin
+  FModel.Clear();
+  FResults.Hits := AHits;
+  for H in AHits do
+    FModel.Add(BaseName(H.Path) + ':' + IntToStr(H.Line + 1) + ' ' + Trim(H.LineText));
+  FSummary.Text := ASummary;
+  if AHits.Count > 0 then
+    FResults.SelectRow(0);
+end;
+
+function TFindPanel.Summary(): string;
+begin
+  Result := FSummary.Text;
 end;
 
 procedure TFindPanel.Start(const AText: string);

@@ -24,7 +24,7 @@ uses
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.core.fuzzy;
+  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.usages, hx.core.fuzzy;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -140,6 +140,7 @@ type
     function IndexPaths(): TList<string>;
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
+    procedure FindUsagesAtCaret();
     FCheckAgain: string;
     FProblems: TList<TDiagnostic>;
     { Syntax errors from the language engine, per path, as offsets. }
@@ -1283,6 +1284,86 @@ begin
       SetLength(It.Positions, 0);
     Result.Add(It);
   end;
+end;
+
+{ Alt+F7: the usages of the declaration the name at the caret refers to,
+  in the Find tool window. }
+procedure THexagramWindow.FindUsagesAtCaret();
+var
+  D: TEditorDoc;
+  T, Impl: TDeclTarget;
+  Also: TList<TDeclTarget>;
+  Text, Name, DeclText: string;
+  At, S, E, Files: Int;
+  Hits: TList<TSearchHit>;
+  Seen: TDictionary<string, Boolean>;
+  H: TSearchHit;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  if FIndex = nil then
+  begin
+    FStatus.SetField(0, 'Indexing: Find Usages is available when it is done');
+    Exit;
+  end;
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  S := At;
+  while (S > 0) and IsWordByte(Text[S - 1]) do
+    S := S - 1;
+  E := At;
+  while (E < Length(Text)) and IsWordByte(Text[E]) do
+    E := E + 1;
+  Name := Copy(Text, S, E - S);
+  T := FindDeclaration(D.Path, Text, At,
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  if (Name = '') or not T.Found then
+  begin
+    FStatus.SetField(0, 'Cannot find the declaration');
+    Exit;
+  end;
+  { The declaration's own spelling. }
+  DeclText := Text;
+  if (T.Path = D.Path) or UnitSource(ChangeFileExt(BaseName(T.Path), ''), T.Path, DeclText) then
+  begin
+    E := T.Offset;
+    while (E < Length(DeclText)) and IsWordByte(DeclText[E]) do
+      E := E + 1;
+    Name := Copy(DeclText, T.Offset, E - T.Offset);
+  end;
+  { A routine's implementation is a usage too. }
+  Also := TList<TDeclTarget>.Create();
+  Impl := T;
+  Impl.Offset := Counterpart(Parse(DeclText), T.Offset);
+  if Impl.Offset >= 0 then
+    Also.Add(Impl);
+  Hits := FindUsages(FIndex, T, Also, Name,
+    function (const APath: string; out AText: string): Boolean
+    begin
+      Result := True;
+      if Self.FEditors.DocOf(APath) <> nil then
+        AText := Self.FEditors.DocOf(APath).Editor.Text
+      else
+        try
+          AText := Self.FFs.ReadText(APath);
+        except
+          on E: EFileError do
+            Result := False;
+        end;
+    end);
+  Seen := TDictionary<string, Boolean>.Create();
+  for H in Hits do
+    Seen[H.Path] := True;
+  Files := Seen.Count;
+  ShowBottom(0);
+  if Files = 1 then
+    FFind.ShowHits(Hits, 'Usages of ' + Name + ': ' + IntToStr(Hits.Count) + ' in 1 file')
+  else
+    FFind.ShowHits(Hits, 'Usages of ' + Name + ': ' + IntToStr(Hits.Count) + ' in ' + IntToStr(Files) + ' files');
 end;
 
 function THexagramWindow.InToolchain(const APath: string): Boolean;
@@ -2734,6 +2815,10 @@ begin
               Result.Add(A[I]);
           end);
     end);
+  FActions.Add('find.usages', 'Find Usages', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FindUsagesAtCaret();
+    end);
   FActions.Add('navigate.gotoClass', 'Go to Class…', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -3132,6 +3217,7 @@ begin
   MenuAction(M, 'code.shrinkSelection');
   M.AddSeparator();
   MenuAction(M, 'find.inPath');
+  MenuAction(M, 'find.usages');
   M := ABar.AddMenu('&View');
   Sub := M.AddSubMenu('Tool Windows');
   MenuAction(Sub, 'toolwindow.project');
