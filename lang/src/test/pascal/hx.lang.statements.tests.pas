@@ -115,6 +115,9 @@ procedure TStatementTests.TestInlineVarAndSets;
 begin
   AssertEquals('(VarStatement var I : (TypeRef Int) := (Literal 0)) ; (Assignment (NameRef S) := (SetLiteral [ (NameRef A) , (BinaryExpr (NameRef B) .. (NameRef C)) ]))',
     Body('var I: Int := 0; S := [A, B..C]'));
+  AssertEquals('the type inferred from the value',
+    '(VarStatement var R := (CallExpr (MemberExpr (NameRef T) . Create) (ArgList ( ))))',
+    Body('var R := T.Create()'));
 end;
 
 procedure TStatementTests.TestErrorsStayLocal;

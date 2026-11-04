@@ -1112,8 +1112,12 @@ begin
         Start(skVarStatement);
         Bump();
         Expect(skIdent);
-        Expect(skColon);
-        InlineTypeRef();
+        { var R := T.Create(): the type is the value's. }
+        if Cur() <> skAssign then
+        begin
+          Expect(skColon);
+          InlineTypeRef();
+        end;
         if Cur() = skAssign then
         begin
           Bump();
