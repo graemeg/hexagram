@@ -113,6 +113,8 @@ type
     procedure SaveIdeSettings();
     procedure ApplyAppearance();
     FChecker: ICodeChecker;
+    FToolchainDirs: TList<string>;
+    function InToolchain(const APath: string): Boolean;
     FWatcher: IFileWatcher;
     FDiskWatch: TDiskWatch;
     procedure SetWatcher(AValue: IFileWatcher);
@@ -217,6 +219,9 @@ type
     property Breakpoints: TBreakpoints read FBreakpoints;
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
+    { Where the compiler finds units on its own (its stdlib and RTL): Go to
+      Declaration looks there after the project, and opens them read-only. }
+    property ToolchainDirs: TList<string> read FToolchainDirs write FToolchainDirs;
     { The Structure tool window (Alt+7): the active file's declarations. }
     property Structure: TTreeView read FStructure;
     function StructureVisible(): Boolean;
@@ -349,6 +354,7 @@ begin
   FMenuActions := TList<string>.Create();
   FKeymapItems := TList<TMenuItem>.Create();
   FFiles := CollectProjectFiles(AProject, AFs);
+  FToolchainDirs := TList<string>.Create();
   FBreakpoints := TBreakpoints.Create();
   FExecLine := -1;
   FHoverValues := TDictionary<string, string>.Create();
@@ -440,6 +446,11 @@ begin
     begin
       Result := IsLibraryPath(AProject, APath);
       ABanner := '';
+      if not Result and (Self <> nil) and Self.InToolchain(APath) then
+      begin
+        ABanner := 'Blaise toolchain';
+        Exit(True);
+      end;
       if Result then
       begin
         Owner := OwnerOf(AProject, APath);
@@ -1121,10 +1132,21 @@ begin
   D.Editor.SetSelection(PosOfOffset(D.Editor.Text, S), PosOfOffset(D.Editor.Text, E));
 end;
 
-function THexagramWindow.UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
+function THexagramWindow.InToolchain(const APath: string): Boolean;
 var
   I: Int;
+begin
+  for I := 0 to FToolchainDirs.Count - 1 do
+    if StartsWith(APath, IncludeTrailingPathDelimiter(FToolchainDirs[I])) then
+      Exit(True);
+  Result := False;
+end;
+
+function THexagramWindow.UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
+var
+  I, J: Int;
   B, N: string;
+  Names: array of string;
 begin
   Result := False;
   N := LowerCase(AUnitName);
@@ -1146,6 +1168,25 @@ begin
       Exit(True);
     end;
   end;
+  { Then the compiler's own units, as its loader looks for them. }
+  Names := [N + '.pas', N + '.pp', AUnitName + '.pas', AUnitName + '.pp'];
+  for I := 0 to FToolchainDirs.Count - 1 do
+    for J := 0 to High(Names) do
+    begin
+      APath := JoinPath(FToolchainDirs[I], Names[J]);
+      if not FFs.Exists(APath) then
+        Continue;
+      if FEditors.DocOf(APath) <> nil then
+        AText := FEditors.DocOf(APath).Editor.Text
+      else
+        try
+          AText := FFs.ReadText(APath);
+        except
+          on E: EFileError do
+            Continue;
+        end;
+      Exit(True);
+    end;
 end;
 
 { The declaration of the name at the caret, in this file or a used unit. }

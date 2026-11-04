@@ -42,11 +42,15 @@ type
 function CheckArgs(AModule: TModule; const APath: string): TArgs;
 { The source to check for a change to APath in AModule. }
 function CheckSource(AModule: TModule; const APath: string; AFs: IFileSystem): string;
+{ The directories ACompiler finds units in on its own (its stdlib and RTL,
+  from its blaise.cfg and defaults), from `blaise --print-unit-paths`; none
+  when it cannot be run or is too old to say. }
+function CompilerUnitPaths(ARunner: IProcessRunner; const ACompiler: string): TList<string>;
 
 implementation
 
 uses
-  hx.core.paths, hx.core.text;
+  SysUtils, hx.core.paths, hx.core.text;
 
 function CheckSource(AModule: TModule; const APath: string; AFs: IFileSystem): string;
 var
@@ -86,6 +90,35 @@ begin
     Result[N + 1] := AModule.Defines[I];
     N := N + 2;
   end;
+end;
+
+function CompilerUnitPaths(ARunner: IProcessRunner; const ACompiler: string): TList<string>;
+var
+  R: TProcessResult;
+  Args: TArgs;
+  I, Start: Int;
+  Line: string;
+begin
+  Result := TList<string>.Create();
+  SetLength(Args, 1);
+  Args[0] := '--print-unit-paths';
+  try
+    R := ARunner.Run(ACompiler, Args);
+  except
+    on E: EProcessError do
+      Exit;
+  end;
+  if R.ExitCode <> 0 then
+    Exit;
+  Start := 0;
+  for I := 0 to Length(R.Output) do
+    if (I = Length(R.Output)) or (R.Output[I] = 10) then
+    begin
+      Line := Trim(Copy(R.Output, Start, I - Start));
+      Start := I + 1;
+      if Line <> '' then
+        Result.Add(Line);
+    end;
 end;
 
 constructor TBlaiseChecker.Create(ARunner: IProcessRunner; const ACompiler: string; AFs: IFileSystem);

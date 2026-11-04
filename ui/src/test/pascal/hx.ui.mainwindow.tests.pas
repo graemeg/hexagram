@@ -12,7 +12,7 @@ unit hx.ui.mainwindow.tests;
 interface
 
 uses
-  SysUtils, blaise.testing,
+  SysUtils, Generics.Collections, blaise.testing,
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
@@ -54,6 +54,7 @@ type
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
+    procedure TestGoToDeclarationInTheToolchain;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -529,6 +530,31 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 3);
   D.PressChar('b', [mdControl]);
   AssertEquals('a local variable', 3, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ Into a unit of the compiler's stdlib or RTL: read-only, with a banner. }
+procedure TMainWindowTests.TestGoToDeclarationInTheToolchain;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/strutils.pas', 'unit strutils;' + #10 + 'interface' + #10 +
+    'function Reversed(const S: string): string;' + #10 + 'implementation' + #10 +
+    'function Reversed(const S: string): string; begin Result := S; end;' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main3.pas', 'program main3;' + #10 + 'uses strutils;' + #10 +
+    'begin' + #10 + '  WriteLn(Reversed(''ab''));' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/main3.pas', 3, 12);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('into the stdlib', '/opt/blaise/stdlib/strutils.pas', FWin.Editors.Active().Path);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
+  AssertTrue('read-only', FWin.Editors.Active().ReadOnly);
+  D.RunFrames(1);
+  AssertTrue('banner', D.Exists(srLabel,
+    'Library source (read-only). Blaise toolchain  /opt/blaise/stdlib/strutils.pas'));
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

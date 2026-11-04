@@ -24,6 +24,7 @@ type
     procedure TestDiagnostics;
     procedure TestFileOutsideModules;
     procedure TestChecksWhatTheBuildCompiles;
+    procedure TestCompilerUnitPaths;
   end;
 
 implementation
@@ -111,6 +112,24 @@ begin
     CheckSource(M, '/w/app/src/main/pascal/app.util.pas', Fs));
   AssertEquals('a test file: itself', '/w/app/src/test/pascal/t.pas',
     CheckSource(M, '/w/app/src/test/pascal/t.pas', Fs));
+end;
+
+{ Where the compiler finds units (its stdlib and RTL), as it reports them. }
+procedure TCheckerTests.TestCompilerUnitPaths;
+var
+  R: TFakeProcessRunner;
+  L: TList<string>;
+begin
+  R := TFakeProcessRunner.Create(0, '/opt/blaise/stdlib' + #10 + '/opt/blaise/rtl' + #10);
+  L := CompilerUnitPaths(R, '/opt/blaise/blaise');
+  AssertEquals('/opt/blaise/blaise', R.LastExecutable);
+  AssertEquals('--print-unit-paths', R.LastArgs);
+  AssertEquals(2, L.Count);
+  AssertEquals('/opt/blaise/stdlib', L[0]);
+  AssertEquals('/opt/blaise/rtl', L[1]);
+  { A compiler without the flag: none. }
+  R := TFakeProcessRunner.Create(1, 'Error: --source is required');
+  AssertEquals(0, CompilerUnitPaths(R, 'blaise').Count);
 end;
 
 initialization
