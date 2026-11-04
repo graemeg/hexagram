@@ -540,8 +540,17 @@ begin
   D.PressChar('7', [mdAlt]);
   AssertTrue('shown', FWin.StructureVisible());
   AssertEquals('TShape' + #10 + '  Area(): Float64' + #10 + 'TShape.Area(): Float64' + #10, FWin.StructureText());
+  AssertTrue('a class''s icon', FWin.Structure.Root(0).Icon = Icon('class'));
+  AssertTrue('a method''s', FWin.Structure.Root(0).Child(0).Icon = Icon('method'));
+  AssertTrue('a routine''s', FWin.Structure.Root(1).Icon = Icon('function'));
+  AssertEquals('the signature is the detail', '(): Float64', FWin.Structure.Root(0).Child(0).Detail);
   FWin.Structure.Activated.Emit(1);
   AssertEquals('goes to the member', 4, FWin.Editors.Active().Editor.Caret.Line);
+  { A collapsed type stays collapsed when the outline is refreshed. }
+  FWin.Structure.SetExpanded(FWin.Structure.Root(0), False);
+  D.TypeText(' ');
+  D.RunFrames(1);
+  AssertEquals('TShape' + #10 + 'TShape.Area(): Float64' + #10, FWin.StructureText());
   D.PressChar('7', [mdAlt]);
   AssertFalse('hidden again', FWin.StructureVisible());
 end;

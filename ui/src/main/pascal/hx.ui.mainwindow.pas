@@ -66,9 +66,7 @@ type
     FCatchItem: TMenuItem;
     FSide: TSplitter;
     FProjectPage, FStructurePage: TVBox;
-    FStructure: TListView;
-    FStructureModel: TStringListModel;
-    FStructureOffsets: TList<Int>;
+    FStructure: TTreeView;
     FStructureButton: TToolButton;
     procedure ShowSidePage(APage: Int);
     procedure ToggleStructure();
@@ -213,7 +211,7 @@ type
     { Checks files as they are saved; nil for none. }
     property Checker: ICodeChecker read FChecker write FChecker;
     { The Structure tool window (Alt+7): the active file's declarations. }
-    property Structure: TListView read FStructure;
+    property Structure: TTreeView read FStructure;
     function StructureVisible(): Boolean;
     function StructureText(): string;
     { Called with the project file the user chose (File > Open Project). }
@@ -407,16 +405,18 @@ begin
   Head := TLabel.Create(FStructurePage, 'Structure');
   Head.TextStyle := tsBodyStrong;
   Head.Layout.HAlign := alStart;
-  FStructureModel := TStringListModel.Create();
-  FStructureOffsets := TList<Int>.Create();
-  FStructure := TListView.Create(FStructurePage);
-  FStructure.Model := FStructureModel;
+  FStructure := TTreeView.Create(FStructurePage);
   FStructure.AccessibleName := 'Structure';
   FStructure.Layout.Stretch := 1;
   FStructure.Activated.Connect(procedure [Weak Self] (ARow: Int)
+    var
+      It: TTreeItem;
     begin
-      if (Self <> nil) and (ARow >= 0) and (ARow < Self.FStructureOffsets.Count) then
-        Self.JumpToOffset(Self.FStructureOffsets[ARow]);
+      if Self = nil then
+        Exit;
+      It := Self.FStructure.ItemAt(ARow);
+      if (It <> nil) and (It.Data is TStructureEntry) then
+        Self.JumpToOffset(TStructureEntry(It.Data).Offset);
     end);
 
   FWork := TSplitter.Create(FSide, orVertical);
@@ -1272,39 +1272,98 @@ begin
   Result := (FSide.Collapsed = scNone) and FStructurePage.Visible;
 end;
 
+type
+  { What a Structure row goes to. }
+  TStructureEntry = class
+  public
+    Offset: Int;
+  end;
+
+{ The visible rows, a member indented under its type. }
+function StructureRows(AItem: TTreeItem): string;
+var
+  C: Int;
+begin
+  Result := '';
+  for C := 1 to AItem.Depth() do
+    Result := Result + '  ';
+  Result := Result + AItem.Text + AItem.Detail + #10;
+  if AItem.Expanded then
+    for C := 0 to AItem.ChildCount() - 1 do
+      Result := Result + StructureRows(AItem.Child(C));
+end;
+
 function THexagramWindow.StructureText(): string;
 var
   I: Int;
 begin
   Result := '';
-  for I := 0 to FStructureModel.RowCount() - 1 do
-    Result := Result + FStructureModel.Text(I) + #10;
+  for I := 0 to FStructure.RootCount() - 1 do
+    Result := Result + StructureRows(FStructure.Root(I));
 end;
 
-{ The active file's declarations, members indented under their types. }
+{ An outline entry's icon, as File Structure shows it. }
+function OutlineIcon(const AItem: TOutlineItem): string;
+begin
+  case AItem.Kind of
+    okClass: Result := 'class';
+    okRecord: Result := 'record';
+    okInterface: Result := 'interface';
+    okType: Result := 'type';
+    okProperty: Result := 'property';
+    okField: Result := 'field';
+    okConst: Result := 'constant';
+    okVar: Result := 'variable';
+  else
+    if AItem.Depth > 0 then
+      Result := 'method'
+    else
+      Result := 'function';
+  end;
+end;
+
+{ The active file's declarations, members under their types.  A type the
+  user collapsed stays collapsed. }
 procedure THexagramWindow.RefreshStructure();
 var
   D: TEditorDoc;
   Items: TList<TOutlineItem>;
+  Collapsed: TList<string>;
+  Path: TList<TTreeItem>;
   I: Int;
-  T: string;
+  It: TTreeItem;
+  E: TStructureEntry;
 begin
   if not StructureVisible() then
     Exit;
-  FStructureModel.Clear();
-  FStructureOffsets.Clear();
+  Collapsed := TList<string>.Create();
+  for I := 0 to FStructure.RootCount() - 1 do
+    if (FStructure.Root(I).ChildCount() > 0) and not FStructure.Root(I).Expanded then
+      Collapsed.Add(FStructure.Root(I).Text);
+  FStructure.ClearRoots();
   D := FEditors.Active();
-  if (D = nil) or not IsPascalPath(D.Path) then
-    Exit;
-  Items := Outline(TreeOf(D));
-  for I := 0 to Items.Count - 1 do
+  if (D <> nil) and IsPascalPath(D.Path) then
   begin
-    T := Items[I].Name + Items[I].Detail;
-    if Items[I].Depth > 0 then
-      T := '  ' + T;
-    FStructureModel.Add(T);
-    FStructureOffsets.Add(Items[I].Offset);
+    Items := Outline(TreeOf(D));
+    Path := TList<TTreeItem>.Create();
+    for I := 0 to Items.Count - 1 do
+    begin
+      while Path.Count > Items[I].Depth do
+        Path.Delete(Path.Count - 1);
+      if Path.Count = 0 then
+        It := FStructure.AddRoot(Items[I].Name)
+      else
+        It := Path[Path.Count - 1].Add(Items[I].Name);
+      It.Detail := Items[I].Detail;
+      It.Icon := Icon(OutlineIcon(Items[I]));
+      It.Expanded := Collapsed.IndexOf(Items[I].Name) < 0;
+      E := TStructureEntry.Create();
+      E.Offset := Items[I].Offset;
+      It.Data := E;
+      Path.Add(It);
+    end;
   end;
+  FStructure.ItemsChanged();
 end;
 
 procedure THexagramWindow.ShowBottom(APage: Int);
@@ -1649,18 +1708,7 @@ begin
   begin
     if Items[I].Depth = 0 then
       Owner := Items[I].Name;
-    case Items[I].Kind of
-      okClass: IconName := 'class';
-      okRecord: IconName := 'record';
-      okInterface: IconName := 'interface';
-      okType: IconName := 'type';
-      okProperty: IconName := 'property';
-      okField: IconName := 'field';
-      okConst: IconName := 'constant';
-      okVar: IconName := 'variable';
-    else
-      if Items[I].Depth > 0 then IconName := 'method' else IconName := 'function';
-    end;
+    IconName := OutlineIcon(Items[I]);
     if Items[I].Depth > 0 then
       It.Detail := Owner + Items[I].Detail
     else
