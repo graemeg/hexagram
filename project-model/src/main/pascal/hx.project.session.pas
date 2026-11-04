@@ -28,6 +28,8 @@ type
     { Index into Files, or -1. }
     Active: Int;
     Keymap: string;
+    { The run configuration selected on the toolbar. }
+    RunConfig: string;
     constructor Create();
     procedure AddFile(const APath: string; ALine, ACol: Int);
   end;
@@ -84,6 +86,8 @@ begin
   Root := TJSONObject(D);
   if Root.Find('keymap') <> nil then
     Result.Keymap := Root.Find('keymap').AsString;
+  if (Root.Find('runConfig') <> nil) and (Root.Find('runConfig').JSONType = jtString) then
+    Result.RunConfig := Root.Find('runConfig').AsString;
   if Root.Find('active') <> nil then
     Result.Active := Root.Find('active').AsInt64;
   D := Root.Find('files');
@@ -110,6 +114,8 @@ var
 begin
   Root := TJSONObject.Create();
   Root.Add('keymap', ASession.Keymap);
+  if ASession.RunConfig <> '' then
+    Root.Add('runConfig', ASession.RunConfig);
   Root.Add('active', Int64(ASession.Active));
   Arr := TJSONArray.Create();
   for I := 0 to ASession.Files.Count - 1 do

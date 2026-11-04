@@ -25,11 +25,13 @@ uses
   hx.core.paths, hx.core.process, hx.core.files, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.adapters.watch,
-  hx.core.keymap, hx.ui.mainwindow, hx.app.startwindow;
+  hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.app.startwindow;
 
 var
   Fs: IFileSystem;
   App: TApplication;
+  { The IDE-wide settings, shared by every window. }
+  Settings: TIdeSettings;
 
 function ProjectFileOf(const AArg: string): string;
 begin
@@ -67,7 +69,7 @@ begin
   {$ENDIF}
 end;
 
-procedure OpenProject(const AFile: string); forward;
+function OpenProject(const AFile: string): Boolean; forward;
 
 { The IDE window on AProject, with the real adapters. }
 function NewMainWindow(AProject: TProject): THexagramWindow;
@@ -76,19 +78,23 @@ begin
     DefaultDebugAdapter(), DefaultKeymap());
   Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
   Result.Watcher := TNativeFileWatcher.Create();
-  Result.OnOpenProject := procedure (const AProjectFile: string)
+  Result.UseSettings(Settings, DefaultSettingsPath());
+  Result.OnOpenProject := function (const AProjectFile: string): Boolean
     begin
-      OpenProject(AProjectFile);
+      Result := OpenProject(AProjectFile);
     end;
 end;
 
-procedure OpenProject(const AFile: string);
+{ A window on AFile's project; a start window saying why when it cannot
+  be loaded (and False). }
+function OpenProject(const AFile: string): Boolean;
 var
   P: TProject;
   Problem: string;
   W: TWindow;
 begin
   P := Resolve(AFile, Problem);
+  Result := P <> nil;
   if P = nil then
     W := TStartWindow.Create(App, Problem, ParentDir(AFile),
       procedure (const AProjectFile: string)
@@ -143,6 +149,7 @@ var
   Reason: string;
 begin
   Fs := TLocalFileSystem.Create();
+  Settings := LoadSettings(Fs, DefaultSettingsPath());
   Native := TryCreateNativePlatform(Reason);
   if (Native = nil) or (Native.Name() = 'headless') then
   begin

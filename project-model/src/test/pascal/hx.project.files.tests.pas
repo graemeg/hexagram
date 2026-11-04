@@ -120,6 +120,7 @@ begin
   F := Fs();
   S := TSession.Create();
   S.Keymap := 'hexagram-macos';
+  S.RunConfig := 'app (release)';
   S.Active := 1;
   S.AddFile('/w/app/src/main/pascal/App.pas', 3, 4);
   S.AddFile('/w/app/src/main/pascal/app.util.pas', 10, 0);
@@ -127,6 +128,7 @@ begin
   AssertTrue(F.Exists('/w/app/.ide/session.json'));
   R := LoadSession(F, '/w/app');
   AssertEquals('hexagram-macos', R.Keymap);
+  AssertEquals('the selected run configuration', 'app (release)', R.RunConfig);
   AssertEquals(1, R.Active);
   AssertEquals(2, R.Files.Count);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', R.Files[1].Path);

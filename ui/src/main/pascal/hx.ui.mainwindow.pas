@@ -23,11 +23,13 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog;
+  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
+  hx.core.settings, hx.ui.settingsdialog;
 
 type
-  { Open a project in a window of its own (the composition root's job). }
-  TOpenProjectProc = reference to procedure(const AProjectFile: string);
+  { Open a project in a window of its own (the composition root's job);
+    False when it could not be opened. }
+  TOpenProjectProc = reference to function(const AProjectFile: string): Boolean;
 
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
 
@@ -91,6 +93,19 @@ type
     FExecPath: string;
     FExecLine: Int;
     FOnOpenProject: TOpenProjectProc;
+    FSettings: TIdeSettings;
+    FSettingsPath: string;
+    FProjectSwitch, FConfigButton, FToolBuild, FToolRun, FToolDebug, FToolStop, FToolSettings: TToolButton;
+    procedure BuildToolBar(ARoot: TWidget);
+    procedure UpdateToolBar();
+    function ToolTip(const AText, AActionId: string): string;
+    function SelectConfigAction(const AName: string): TProc;
+    function OpenRecentAction(const AFile: string): TProc;
+    function KeymapAction(const AId: string): TProc;
+    function ProjectFileName(): string;
+    function AskWhereToOpen(const AFile: string): TDialog;
+    procedure OpenProjectIn(const AFile: string; AReplace: Boolean);
+    procedure SaveIdeSettings();
     FChecker: ICodeChecker;
     FWatcher: IFileWatcher;
     FDiskWatch: TDiskWatch;
@@ -185,8 +200,23 @@ type
     { Called with the project file the user chose (File > Open Project). }
     property OnOpenProject: TOpenProjectProc read FOnOpenProject write FOnOpenProject;
     { Open AFile (a project.xml, or a directory holding one) through
-      OnOpenProject. }
-    procedure OpenProject(const AFile: string);
+      OnOpenProject, in this window or a new one as Settings say; when
+      they say to ask, the dialog asking (else nil). }
+    function OpenProject(const AFile: string): TDialog;
+    { The IDE-wide settings, shared by every window, and where they are
+      saved ('' for nowhere); records this project as the most recent. }
+    procedure UseSettings(ASettings: TIdeSettings; const APath: string);
+    property Settings: TIdeSettings read FSettings;
+    { The main toolbar's project switcher and run configuration. }
+    property ProjectSwitcher: TToolButton read FProjectSwitch;
+    property RunConfigButton: TToolButton read FConfigButton;
+    function ShowProjectMenu(): TMenuPopup;
+    function ShowRunConfigMenu(): TMenuPopup;
+    function ShowSettingsMenu(): TMenuPopup;
+    function ShowSettings(): TSettingsDialog;
+    { The run configuration Run and Debug use. }
+    function SelectedRunConfig(): string;
+    procedure SelectRunConfig(const AName: string);
     { The Run/Debug Configurations dialog, the last run one selected. }
     function EditRunConfigs(): TRunConfigDialog;
     { Ask for a project file, then open it. }
@@ -217,6 +247,12 @@ uses
   SysUtils,
   cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.codeedit,
   hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
+
+type
+  TMainToolBar = class(TToolBar)
+  protected
+    procedure Describe(ANode: TSemanticNode); override;
+  end;
 
 constructor TCheckJob.Create(AChecker: ICodeChecker; AProject: TProject; AFiles: TList<TProjectFile>;
   const APath: string; APlatform: IPlatform; ADone: TCheckDone);
@@ -283,8 +319,10 @@ begin
   FExecLine := -1;
   FProblems := TList<TDiagnostic>.Create();
 
+  FSettings := TIdeSettings.Create();
   Root := TVBox.Create(nil);
   Bar := TMenuBar.Create(Root);
+  BuildToolBar(Root);
 
   Body := THBox.Create(Root);
   Body.Layout.Stretch := 1;
@@ -496,6 +534,7 @@ begin
     end);
   RestoreSession();
   UpdateToolButtons();
+  UpdateToolBar();
   UpdateStatus();
 end;
 
@@ -1010,21 +1049,20 @@ begin
     Exit;
   FEditors.SaveAll();
   FLastRun := AConfig.Name;
+  UpdateToolBar();
   ShowBottom(2);
   AConfig.Profiles := BuildProfiles(AConfig, FProject, False);
   FRun.Run(AConfig);
 end;
 
-{ Shift+F10: the configuration run last, the only one, or a choice. }
+{ Shift+F10: the configuration selected on the toolbar. }
 procedure THexagramWindow.RunLast();
 var
-  C: TRunConfigs;
+  Name: string;
 begin
-  C := RunConfigs();
-  if (FLastRun <> '') and (FindRunConfig(C, FLastRun) <> nil) then
-    RunConfig(FindRunConfig(C, FLastRun))
-  else if C.Count = 1 then
-    RunConfig(C[0])
+  Name := SelectedRunConfig();
+  if Name <> '' then
+    RunConfig(FindRunConfig(RunConfigs(), Name))
   else
     ChooseRunConfig();
 end;
@@ -1059,6 +1097,7 @@ begin
     Exit;
   FEditors.SaveAll();
   FLastRun := AConfig.Name;
+  UpdateToolBar();
   ClearExecutionPoint();
   ShowBottom(3);
   AConfig.Profiles := BuildProfiles(AConfig, FProject, True);
@@ -1068,13 +1107,11 @@ end;
 { Shift+F9: as Shift+F10, under the debugger. }
 procedure THexagramWindow.DebugLast();
 var
-  C: TRunConfigs;
+  Name: string;
 begin
-  C := RunConfigs();
-  if (FLastRun <> '') and (FindRunConfig(C, FLastRun) <> nil) then
-    DebugConfig(FindRunConfig(C, FLastRun))
-  else if C.Count = 1 then
-    DebugConfig(C[0])
+  Name := SelectedRunConfig();
+  if Name <> '' then
+    DebugConfig(FindRunConfig(RunConfigs(), Name))
   else
     ChooseDebugConfig();
 end;
@@ -1413,15 +1450,334 @@ begin
   C.ShowIn(Self, Initial);
 end;
 
-procedure THexagramWindow.OpenProject(const AFile: string);
+{ ------------------------------------------------------------------------
+  The main toolbar, below the menu bar (as IntelliJ IDEA's): the project
+  switcher on the left; Build, the run configuration, Run, Debug, Stop
+  and the settings cog on the right.
+  ------------------------------------------------------------------------ }
+
+procedure TMainToolBar.Describe(ANode: TSemanticNode);
+begin
+  inherited Describe(ANode);
+  ANode.Name := 'Main toolbar';
+end;
+
+procedure THexagramWindow.BuildToolBar(ARoot: TWidget);
+var
+  Bar: TMainToolBar;
+  Spacer: TWidget;
+begin
+  Bar := TMainToolBar.Create(ARoot);
+  FProjectSwitch := Bar.AddButton(FProject.Name);
+  FProjectSwitch.Icon := Icon('project');
+  FProjectSwitch.DropDown := True;
+  FProjectSwitch.Tooltip := 'Recent projects';
+  FProjectSwitch.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowProjectMenu(); end);
+  Spacer := TWidget.Create(Bar);
+  Spacer.Layout.Stretch := 1;
+  FToolBuild := Bar.AddButton('Build Project');
+  FToolBuild.Icon := Icon('build');
+  FToolBuild.IconOnly := True;
+  FToolBuild.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RunAction('build.buildProject'); end);
+  FConfigButton := Bar.AddButton('Add Configuration…');
+  FConfigButton.DropDown := True;
+  FConfigButton.Tooltip := 'Run/Debug configuration';
+  FConfigButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowRunConfigMenu(); end);
+  FToolRun := Bar.AddButton('Run');
+  FToolRun.Icon := Icon('run');
+  FToolRun.IconOnly := True;
+  FToolRun.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RunAction('run.run'); end);
+  FToolDebug := Bar.AddButton('Debug');
+  FToolDebug.Icon := Icon('debug');
+  FToolDebug.IconOnly := True;
+  FToolDebug.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RunAction('run.debug'); end);
+  FToolStop := Bar.AddButton('Stop');
+  FToolStop.Icon := Icon('stop');
+  FToolStop.IconOnly := True;
+  FToolStop.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.RunAction('run.stop'); end);
+  Bar.AddSeparator();
+  FToolSettings := Bar.AddButton('IDE and Project Settings');
+  FToolSettings.Icon := Icon('settings');
+  FToolSettings.IconOnly := True;
+  FToolSettings.DropDown := True;
+  FToolSettings.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowSettingsMenu(); end);
+end;
+
+{ AText with the action's shortcut, as a menu shows it. }
+function THexagramWindow.ToolTip(const AText, AActionId: string): string;
+var
+  K: string;
+begin
+  K := BindingText(FKeymap, AActionId, IsMacStyle());
+  if K = '' then
+    Result := AText
+  else
+    Result := AText + ' (' + K + ')';
+end;
+
+procedure THexagramWindow.UpdateToolBar();
+var
+  Name: string;
+begin
+  if FConfigButton = nil then
+    Exit;
+  Name := SelectedRunConfig();
+  FProjectSwitch.Text := FProject.Name;
+  if Name = '' then
+  begin
+    FConfigButton.Text := 'Add Configuration…';
+    FToolRun.Text := 'Run';
+    FToolDebug.Text := 'Debug';
+  end
+  else
+  begin
+    FConfigButton.Text := Name;
+    FToolRun.Text := 'Run ''' + Name + '''';
+    FToolDebug.Text := 'Debug ''' + Name + '''';
+  end;
+  FToolBuild.Tooltip := ToolTip('Build Project', 'build.buildProject');
+  FToolRun.Tooltip := ToolTip(FToolRun.Text, 'run.run');
+  FToolDebug.Tooltip := ToolTip(FToolDebug.Text, 'run.debug');
+  FToolStop.Tooltip := ToolTip('Stop', 'run.stop');
+  FToolSettings.Tooltip := 'IDE and Project Settings';
+end;
+
+{ The configuration Run and Debug use: the one chosen last, else the first. }
+function THexagramWindow.SelectedRunConfig(): string;
+var
+  C: TRunConfigs;
+begin
+  C := RunConfigs();
+  if (FLastRun <> '') and (FindRunConfig(C, FLastRun) <> nil) then
+    Exit(FLastRun);
+  if C.Count > 0 then
+    Result := C[0].Name
+  else
+    Result := '';
+end;
+
+procedure THexagramWindow.SelectRunConfig(const AName: string);
+begin
+  FLastRun := AName;
+  UpdateToolBar();
+end;
+
+function THexagramWindow.SelectConfigAction(const AName: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.SelectRunConfig(AName);
+    end;
+end;
+
+function THexagramWindow.OpenRecentAction(const AFile: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.OpenProject(AFile);
+    end;
+end;
+
+function THexagramWindow.KeymapAction(const AId: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.UseKeymap(AId);
+    end;
+end;
+
+function THexagramWindow.ShowRunConfigMenu(): TMenuPopup;
+var
+  M: TMenu;
+  C: TRunConfigs;
+  I: Int;
+  It: TMenuItem;
+  Sel: string;
+begin
+  M := TMenu.Create('Run configurations');
+  C := RunConfigs();
+  Sel := SelectedRunConfig();
+  if C.Count > 0 then
+  begin
+    It := M.Add('PasBuild');
+    It.Enabled := False;
+    for I := 0 to C.Count - 1 do
+    begin
+      It := M.Add(C[I].Name, SelectConfigAction(C[I].Name));
+      It.Checkable := True;
+      It.Checked := C[I].Name = Sel;
+    end;
+    M.AddSeparator();
+  end;
+  It := M.Add('Edit Configurations…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.EditRunConfigs();
+    end);
+  It.SetShortcutText(BindingText(FKeymap, 'run.editConfigs', IsMacStyle()));
+  Result := ShowDropDownMenu(FConfigButton, M);
+end;
+
+function THexagramWindow.ShowProjectMenu(): TMenuPopup;
+var
+  M: TMenu;
+  I: Int;
+  Own, Dir: string;
+  Any: Boolean;
+  It: TMenuItem;
+begin
+  M := TMenu.Create('Projects');
+  Own := ProjectFileName();
+  Any := False;
+  for I := 0 to FSettings.RecentProjects.Count - 1 do
+    if FSettings.RecentProjects[I] <> Own then
+    begin
+      Dir := ParentDir(FSettings.RecentProjects[I]);
+      M.Add(BaseName(Dir) + ' — ' + Dir, OpenRecentAction(FSettings.RecentProjects[I]));
+      Any := True;
+    end;
+  if Any then
+    M.AddSeparator();
+  It := M.Add('Open Project…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ChooseProject();
+    end);
+  It.SetShortcutText(BindingText(FKeymap, 'file.openProject', IsMacStyle()));
+  Result := ShowDropDownMenu(FProjectSwitch, M);
+end;
+
+function THexagramWindow.ShowSettingsMenu(): TMenuPopup;
+var
+  M, Sub: TMenu;
+  Ids: TList<string>;
+  I: Int;
+  It: TMenuItem;
+begin
+  M := TMenu.Create('Settings');
+  It := M.Add('Settings…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowSettings();
+    end);
+  It.SetShortcutText(BindingText(FKeymap, 'file.settings', IsMacStyle()));
+  Sub := M.AddSubMenu('Keymap');
+  Ids := BundledKeymapIds();
+  for I := 0 to Ids.Count - 1 do
+  begin
+    It := Sub.Add(BundledKeymap(Ids[I]).Name, KeymapAction(Ids[I]));
+    It.Checkable := True;
+    It.Checked := Ids[I] = FKeymapId;
+  end;
+  Result := ShowDropDownMenu(FToolSettings, M);
+end;
+
+function THexagramWindow.ShowSettings(): TSettingsDialog;
+begin
+  Result := ShowSettingsDialog(Self, FSettings, FKeymapId,
+    procedure [Weak Self] (ASettings: TIdeSettings; const AKeymapId: string)
+    begin
+      if Self = nil then
+        Exit;
+      Self.FSettings.OpenProject := ASettings.OpenProject;
+      Self.SaveIdeSettings();
+      if (AKeymapId <> '') and (AKeymapId <> Self.FKeymapId) then
+        Self.UseKeymap(AKeymapId);
+    end);
+end;
+
+{ ------------------------------------------------------------------------
+  IDE settings and opening another project
+  ------------------------------------------------------------------------ }
+
+procedure THexagramWindow.UseSettings(ASettings: TIdeSettings; const APath: string);
+begin
+  FSettings := ASettings;
+  FSettingsPath := APath;
+  FSettings.AddRecentProject(ProjectFileName());
+  SaveIdeSettings();
+end;
+
+procedure THexagramWindow.SaveIdeSettings();
+begin
+  if FSettingsPath = '' then
+    Exit;
+  try
+    SaveSettings(FFs, FSettingsPath, FSettings);
+  except
+    on E: EFileError do
+      FStatus.SetField(0, 'Settings not saved: ' + E.Message);
+  end;
+end;
+
+function THexagramWindow.ProjectFileName(): string;
+begin
+  if FProject.ProjectFile <> '' then
+    Result := FProject.ProjectFile
+  else
+    Result := JoinPath(FProject.ProjectDir, 'project.xml');
+end;
+
+function THexagramWindow.OpenProject(const AFile: string): TDialog;
 var
   F: string;
 begin
+  Result := nil;
   F := AFile;
   if not EndsWith(LowerCase(F), '.xml') then
     F := JoinPath(F, 'project.xml');
-  if FOnOpenProject <> nil then
-    FOnOpenProject(F);
+  if F = ProjectFileName() then
+    Exit;
+  case FSettings.OpenProject of
+    opSameWindow: OpenProjectIn(F, True);
+    opNewWindow: OpenProjectIn(F, False);
+    opAsk: Result := AskWhereToOpen(F);
+  end;
+end;
+
+{ Open Project, set to ask each time: this window or a new one, and
+  optionally remember the answer. }
+function THexagramWindow.AskWhereToOpen(const AFile: string): TDialog;
+var
+  L: TLabel;
+  Remember: TCheckBox;
+begin
+  Result := TDialog.Create('Open Project');
+  L := TLabel.Create(Result.Content(), 'Open ''' + BaseName(ParentDir(AFile)) +
+    ''' in this window, or in a new one?');
+  L.Layout.HAlign := alStart;
+  Remember := TCheckBox.Create(Result.Content(), 'Remember my choice');
+  Result.AddButton('Cancel', drCancel);
+  Result.AddButton('New Window', drNo);
+  Result.AddButton('This Window', drYes, True);
+  Result.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if (Self = nil) or (AResult = drCancel) then
+        Exit;
+      if Remember.Checked then
+      begin
+        if AResult = drYes then
+          Self.FSettings.OpenProject := opSameWindow
+        else
+          Self.FSettings.OpenProject := opNewWindow;
+        Self.SaveIdeSettings();
+      end;
+      Self.OpenProjectIn(AFile, AResult = drYes);
+    end;
+  Result.ShowIn(Self);
+end;
+
+{ The composition root opens AFile; this window then closes when it was
+  to be replaced, and stays when the other project did not open. }
+procedure THexagramWindow.OpenProjectIn(const AFile: string; AReplace: Boolean);
+begin
+  if FOnOpenProject = nil then
+    Exit;
+  if FOnOpenProject(AFile) and AReplace then
+    Close();
 end;
 
 function THexagramWindow.EditRunConfigs(): TRunConfigDialog;
@@ -1430,7 +1786,10 @@ begin
     procedure [Weak Self] (AConfigs: TRunConfigs)
     begin
       if Self <> nil then
+      begin
         SaveRunConfigs(Self.FFs, Self.FProject, AConfigs);
+        Self.UpdateToolBar();
+      end;
     end,
     procedure [Weak Self] (const AName: string; ADebug: Boolean)
     begin
@@ -1885,6 +2244,11 @@ begin
       if Self <> nil then
         Self.ChooseProject();
     end);
+  FActions.Add('file.settings', 'Settings…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowSettings();
+    end);
   FActions.Add('hexagram.exit', 'Exit', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.Close();
@@ -1922,6 +2286,8 @@ var
 begin
   M := ABar.AddMenu('&File');
   MenuAction(M, 'file.openProject');
+  M.AddSeparator();
+  MenuAction(M, 'file.settings');
   M.AddSeparator();
   MenuAction(M, 'file.save');
   MenuAction(M, 'editor.closeTab');
@@ -2013,6 +2379,7 @@ begin
   Ids := BundledKeymapIds();
   for I := 0 to FKeymapItems.Count - 1 do
     FKeymapItems[I].Checked := Ids[I] = FKeymapId;
+  UpdateToolBar();
 end;
 
 procedure THexagramWindow.UseKeymap(const AId: string);
@@ -2055,6 +2422,7 @@ var
 begin
   S := TSession.Create();
   S.Keymap := FKeymapId;
+  S.RunConfig := FLastRun;
   S.Active := FEditors.ActiveIndex();
   for I := 0 to FEditors.DocCount() - 1 do
   begin
@@ -2077,6 +2445,7 @@ begin
   S := LoadSession(FFs, FProject.ProjectDir);
   if (S.Keymap <> '') and (S.Keymap <> FKeymapId) then
     UseKeymap(S.Keymap);
+  FLastRun := S.RunConfig;
   for I := 0 to S.Files.Count - 1 do
     if FFs.Exists(S.Files[I].Path) then
       FEditors.Open(S.Files[I].Path, S.Files[I].Line, S.Files[I].Col);

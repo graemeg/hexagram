@@ -18,7 +18,8 @@ uses
   cui.widgets.codeedit, cui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
-  hx.core.debugsession, cui.widgets.dialogs, hx.ui.runconfigdialog;
+  hx.core.debugsession, cui.widgets.dialogs, cui.widgets.menus, hx.ui.runconfigdialog,
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -40,6 +41,11 @@ type
     procedure TestGoToFileByShortcut;
     procedure TestFileStructure;
     procedure TestOpenProject;
+    procedure TestOpenProjectThatFails;
+    procedure TestProjectSwitcher;
+    procedure TestMainToolbar;
+    procedure TestRunConfigurationMenu;
+    procedure TestSettingsDialog;
     procedure TestSyntaxErrorsAsYouType;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
@@ -164,16 +170,147 @@ procedure TMainWindowTests.TestOpenProject;
 var
   D: TTestDriver;
   Opened: string;
+  Dlg: TDialog;
 begin
   D := Driver();
   Opened := '';
-  FWin.OnOpenProject := procedure (const AProjectFile: string) begin Opened := AProjectFile; end;
+  FWin.OnOpenProject := function (const AProjectFile: string): Boolean
+    begin
+      Opened := AProjectFile;
+      Result := True;
+    end;
+  FWin.Settings.OpenProject := opNewWindow;
   AssertTrue('the action exists', FWin.RunAction('file.openProject'));
   AssertTrue('asks for the project file', FWin.PopupCount() > 0);
-  FWin.OpenProject('/w/other/project.xml');
+  AssertTrue('nothing to ask', FWin.OpenProject('/w/other/project.xml') = nil);
   AssertEquals('/w/other/project.xml', Opened);
+  AssertFalse('a new window leaves this one open', FWin.IsClosed);
   FWin.OpenProject('/w/other');
   AssertEquals('a directory means its project.xml', '/w/other/project.xml', Opened);
+  Opened := '';
+  FWin.OpenProject('/w/app');
+  AssertEquals('this window''s own project is already open', '', Opened);
+
+  FWin.Settings.OpenProject := opAsk;
+  Dlg := FWin.OpenProject('/w/third/project.xml');
+  AssertTrue('asks where', Dlg <> nil);
+  AssertEquals('not yet', '', Opened);
+  AssertTrue(D.Exists(srButton, 'This Window'));
+  AssertTrue(D.Exists(srButton, 'New Window'));
+  Dlg.Done(drNo);
+  AssertEquals('/w/third/project.xml', Opened);
+  AssertFalse(FWin.IsClosed);
+  Dlg := FWin.OpenProject('/w/third/project.xml');
+  Dlg.Done(drCancel);
+  AssertTrue('still asks', FWin.Settings.OpenProject = opAsk);
+  Dlg := FWin.OpenProject('/w/third/project.xml');
+  D.Perform(srCheckBox, 'Remember my choice', saToggle);
+  Dlg.Done(drNo);
+  AssertTrue('remembered', FWin.Settings.OpenProject = opNewWindow);
+  Opened := '';
+  FWin.Settings.OpenProject := opSameWindow;
+  FWin.OpenProject('/w/other/project.xml');
+  AssertEquals('/w/other/project.xml', Opened);
+  AssertTrue('the new project replaces this one', FWin.IsClosed);
+end;
+
+procedure TMainWindowTests.TestOpenProjectThatFails;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.OnOpenProject := function (const AProjectFile: string): Boolean begin Result := False; end;
+  FWin.OpenProject('/w/broken/project.xml');
+  AssertFalse('kept when the other project did not open', FWin.IsClosed);
+end;
+
+procedure TMainWindowTests.TestProjectSwitcher;
+var
+  D: TTestDriver;
+  Opened: string;
+  P: TMenuPopup;
+begin
+  D := Driver();
+  Opened := '';
+  FWin.OnOpenProject := function (const AProjectFile: string): Boolean
+    begin
+      Opened := AProjectFile;
+      Result := True;
+    end;
+  FWin.Settings.OpenProject := opNewWindow;
+  FWin.Settings.AddRecentProject('/w/other/project.xml');
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  AssertEquals('this project is now the most recent', '/w/app/project.xml', FWin.Settings.RecentProjects[0]);
+  AssertTrue('and saved', FFs.Exists('/home/u/.config/hexagram/settings.json'));
+  AssertEquals('app', FWin.ProjectSwitcher.Text);
+  AssertTrue(FWin.ProjectSwitcher.DropDown);
+  P := FWin.ShowProjectMenu();
+  AssertEquals('the others, not this one', 'other — /w/other', P.Menu.Item(0).Text());
+  AssertEquals('Open Project…', P.Menu.Item(P.Menu.Count() - 1).Text());
+  AssertTrue(P.PerformItem('other — /w/other'));
+  AssertEquals('/w/other/project.xml', Opened);
+end;
+
+procedure TMainWindowTests.TestMainToolbar;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  AssertTrue(D.Exists(srToolBar, 'Main toolbar'));
+  AssertEquals('Build Project (Ctrl+F9)', D.Find(srButton, 'Build Project').Description);
+  AssertEquals('Run ''app'' (Shift+F10)', D.Find(srButton, 'Run ''app''').Description);
+  AssertEquals('Debug ''app'' (Shift+F9)', D.Find(srButton, 'Debug ''app''').Description);
+  AssertTrue(D.Exists(srButton, 'Stop'));
+  AssertTrue(saShowMenu in D.Find(srButton, 'IDE and Project Settings').Actions);
+end;
+
+procedure TMainWindowTests.TestRunConfigurationMenu;
+var
+  D: TTestDriver;
+  Dlg: TRunConfigDialog;
+  P: TMenuPopup;
+begin
+  D := Driver();
+  AssertEquals('the only one, selected', 'app', FWin.RunConfigButton.Text);
+  Dlg := FWin.EditRunConfigs();
+  Dlg.CopyConfig();
+  Dlg.Done(drOK);
+  P := FWin.ShowRunConfigMenu();
+  AssertEquals('under the build tool''s heading', 'PasBuild', P.Menu.Item(0).Text());
+  AssertFalse(P.Menu.Item(0).Enabled);
+  AssertEquals('app', P.Menu.Item(1).Text());
+  AssertTrue('the selected one is ticked', P.Menu.Item(1).Checked);
+  AssertEquals('app (copy)', P.Menu.Item(2).Text());
+  AssertFalse(P.Menu.Item(2).Checked);
+  AssertEquals('Edit Configurations…', P.Menu.Item(P.Menu.Count() - 1).Text());
+  AssertTrue(P.PerformItem('app (copy)'));
+  AssertEquals('app (copy)', FWin.RunConfigButton.Text);
+  AssertTrue('Run runs it', D.Exists(srButton, 'Run ''app (copy)'''));
+  FWin.StoreSession();
+  AssertTrue('kept with the session', Pos('"app (copy)"', FFs.ReadText(SessionPath('/w/app'))) >= 0);
+end;
+
+procedure TMainWindowTests.TestSettingsDialog;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  P: TMenuPopup;
+begin
+  D := Driver();
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  P := FWin.ShowSettingsMenu();
+  AssertEquals('Settings…', P.Menu.Item(0).Text());
+  AssertTrue('Keymap submenu', P.Menu.Item(1).SubMenu <> nil);
+  P.Close();
+  AssertTrue(FWin.RunAction('file.settings'));
+  AssertTrue('open', FWin.TopPopup() is TSettingsDialog);
+  Dlg := TSettingsDialog(FWin.TopPopup());
+  Dlg.NewWindow.Checked := True;
+  Dlg.KeymapList.ItemIndex := Dlg.KeymapIndexOf('intellij-windows');
+  Dlg.Done(drOK);
+  AssertTrue('applied', FWin.Settings.OpenProject = opNewWindow);
+  AssertTrue('saved', Pos('"newWindow"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
+  AssertEquals('keymap switched', BundledKeymap('intellij-windows').Name, FWin.StatusText(2));
 end;
 
 const
