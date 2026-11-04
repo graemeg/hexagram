@@ -58,6 +58,9 @@ type
     procedure Evaluated(const AExpression, AResult: string; AOk: Boolean);
   end;
 
+  { The answer to an EvaluateFor. }
+  TEvaluateReply = reference to procedure(const AResult: string; AOk: Boolean);
+
   TPendingRequest = record
     Command: string;
     { The scope name of a variables request; the expression of an
@@ -65,6 +68,8 @@ type
     Tag: string;
     { The watch an evaluate is for; -1 for the console's. }
     Watch: Int;
+    { Whom an EvaluateFor answers. }
+    Reply: TEvaluateReply;
   end;
 
   TWatchValue = record
@@ -93,6 +98,7 @@ type
     { A Run to Cursor's temporary breakpoint, until the next stop. }
     FRunToPath: string;
     FRunToLine: Int;
+    FStopId: Int;
     function Live(): Boolean;
     procedure SetCatchExceptions(AValue: Boolean);
     procedure SendExceptionFilters();
@@ -122,6 +128,9 @@ type
     procedure Stop();
     procedure SelectFrame(AIndex: Int);
     procedure Evaluate(const AExpression: string);
+    { Evaluate in the selected frame with ADAPContext ('hover', 'watch')
+      and give the answer to AReply, not the console. }
+    procedure EvaluateFor(const AExpression, AContext: string; AReply: TEvaluateReply);
     { APath's breakpoints changed; a live session tells the adapter. }
     procedure BreakpointsChanged(const APath: string);
     { Interrupt the running program. }
@@ -140,6 +149,9 @@ type
     property Frames: TList<TDebugFrame> read FFrames;
     property Variables: TList<TDebugVariable> read FVariables;
     property SelectedFrame: Int read FSelected;
+    { Changes at each stop and frame selection: values evaluated before
+      may differ now. }
+    property StopId: Int read FStopId;
     property StopReason: string read FStopReason;
     { An exception's class and message when StopReason is 'exception'. }
     property StopText: string read FStopText;
@@ -229,6 +241,7 @@ begin
   P.Command := ACommand;
   P.Tag := ATag;
   P.Watch := -1;
+  P.Reply := nil;
   FPending[FSeq] := P;
   FSink(M.AsJSON());
   Result := FSeq;
@@ -317,6 +330,14 @@ begin
   FPending.Remove(Seq);
   D := AMsg.Find('success');
   Ok := (D <> nil) and D.AsBoolean;
+  if (P.Command = 'evaluate') and (P.Reply <> nil) then
+  begin
+    if Ok then
+      P.Reply(Str(Obj(AMsg.Find('body')), 'result'), True)
+    else
+      P.Reply(Str(AMsg, 'message'), False);
+    Exit;
+  end;
   if (P.Command = 'evaluate') and (P.Watch >= 0) then
   begin
     if Ok then
@@ -383,6 +404,7 @@ begin
   else if Name = 'stopped' then
   begin
     FState := dbsPaused;
+    FStopId := FStopId + 1;
     FStopReason := Str(Body, 'reason');
     FStopText := Str(Body, 'text');
     FSelected := 0;
@@ -542,6 +564,7 @@ begin
   if (FState <> dbsPaused) or (AIndex < 0) or (AIndex >= FFrames.Count) then
     Exit;
   FSelected := AIndex;
+  FStopId := FStopId + 1;
   FVariables.Clear();
   A := TJSONObject.Create();
   A.Add('frameId', Int64(AIndex));
@@ -564,6 +587,27 @@ begin
   A.Add('frameId', Int64(FSelected));
   A.Add('context', 'watch');
   Send('evaluate', A, AExpression);
+end;
+
+procedure TDebugSession.EvaluateFor(const AExpression, AContext: string; AReply: TEvaluateReply);
+var
+  A: TJSONObject;
+  Seq: Int;
+  P: TPendingRequest;
+begin
+  if FState <> dbsPaused then
+  begin
+    AReply('the program is not paused', False);
+    Exit;
+  end;
+  A := TJSONObject.Create();
+  A.Add('expression', AExpression);
+  A.Add('frameId', Int64(FSelected));
+  A.Add('context', AContext);
+  Seq := Send('evaluate', A, AExpression);
+  P := FPending[Seq];
+  P.Reply := AReply;
+  FPending[Seq] := P;
 end;
 
 function TDebugSession.Waiting(): Boolean;

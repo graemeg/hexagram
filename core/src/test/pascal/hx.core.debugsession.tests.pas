@@ -48,6 +48,7 @@ type
     procedure TestStepping;
     procedure TestSelectFrame;
     procedure TestEvaluate;
+    procedure TestEvaluateFor;
     procedure TestOutputAndExit;
     procedure TestBreakpointsWhileRunning;
     procedure TestStop;
@@ -270,6 +271,49 @@ begin
   FSession.Evaluate('Nope');
   ReplyFail('evaluate', 'cannot evaluate Nope');
   AssertEquals('N + 1=4;Nope!cannot evaluate Nope;', FView.Evaluations);
+end;
+
+{ An evaluation whose answer goes to its caller (a hover), not the
+  console. }
+procedure TDebugSessionTests.TestEvaluateFor;
+var
+  Got: string;
+  M: TJSONObject;
+  Before: Int;
+begin
+  StartAndStop();
+  Got := '';
+  Before := FSession.StopId;
+  FSession.EvaluateFor('P.X', 'hover', procedure (const AResult: string; AOk: Boolean)
+    begin
+      if AOk then
+        Got := Got + AResult + ';'
+      else
+        Got := Got + '!' + AResult + ';';
+    end);
+  M := LastSent();
+  AssertEquals('evaluate', M.Find('command').AsString);
+  AssertEquals('hover', TJSONObject(M.Find('arguments')).Find('context').AsString);
+  AssertEquals('P.X', TJSONObject(M.Find('arguments')).Find('expression').AsString);
+  Reply('evaluate', '{"result": "7", "type": "Int64", "variablesReference": 0}');
+  AssertEquals('7;', Got);
+  AssertEquals('not the console''s', '', FView.Evaluations);
+  FSession.EvaluateFor('Nope', 'hover', procedure (const AResult: string; AOk: Boolean)
+    begin
+      if not AOk then
+        Got := Got + '!' + AResult + ';';
+    end);
+  ReplyFail('evaluate', 'cannot evaluate Nope');
+  AssertEquals('7;!cannot evaluate Nope;', Got);
+  FSession.SelectFrame(1);
+  AssertTrue('another frame: other values', FSession.StopId <> Before);
+  FSession.Resume();
+  Got := '';
+  FSession.EvaluateFor('P.X', 'hover', procedure (const AResult: string; AOk: Boolean)
+    begin
+      Got := AResult;
+    end);
+  AssertEquals('not while running', 'the program is not paused', Got);
 end;
 
 procedure TDebugSessionTests.TestOutputAndExit;

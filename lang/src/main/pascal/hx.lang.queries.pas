@@ -46,6 +46,23 @@ type
   comments. }
 function FoldRanges(ARoot: TGreen): TList<TFoldRange>;
 
+{ The expression a debugger shows the value of for the identifier at
+  AOffset: a name, or a member chain up to it (P.X, Items[I].Size).  None
+  when it would call something (Get(I).Y, WriteLn): evaluating it runs
+  the program's code. }
+function ExpressionAt(ARoot: TGreen; AOffset: Int; out AStart, ALength: Int): Boolean;
+
+type
+  TNameUse = record
+    Offset: Int;
+    Name: string;
+  end;
+
+{ The names a debugger shows inline values for, stopped at AStopOffset of
+  AText: those used in the routine around it up to the end of the stop's
+  line, and its parameters, in order (called routines left out). }
+function InlineNames(ARoot: TGreen; const AText: string; AStopOffset: Int): TList<TNameUse>;
+
 implementation
 
 uses
@@ -300,6 +317,129 @@ begin
   Ranges := TList<TFoldRange>.Create();
   Walk(ARoot, 0);
   Result := Ranges;
+end;
+
+{ A routine called: the first node of a call. }
+function IsCallee(N: TSyntaxNode): Boolean;
+var
+  P, C: TSyntaxNode;
+begin
+  P := N.Parent();
+  if (P = nil) or (P.Kind() <> skCallExpr) then
+    Exit(False);
+  for C in P.Children() do
+    if not C.IsToken() then
+      Exit(C = N);
+  Result := False;
+end;
+
+function HasCall(N: TSyntaxNode): Boolean;
+var
+  C: TSyntaxNode;
+begin
+  if N.IsToken() then
+    Exit(False);
+  if N.Kind() = skCallExpr then
+    Exit(True);
+  for C in N.Children() do
+    if HasCall(C) then
+      Exit(True);
+  Result := False;
+end;
+
+function ExpressionAt(ARoot: TGreen; AOffset: Int; out AStart, ALength: Int): Boolean;
+var
+  Root, Tok, P, E: TSyntaxNode;
+begin
+  AStart := -1;
+  ALength := 0;
+  Root := TSyntaxNode.Create(ARoot, 0, nil);
+  Tok := Root.TokenAt(AOffset);
+  if (Tok = nil) or (Tok.Kind() <> skIdent) then
+    Exit(False);
+  P := Tok.Parent();
+  E := Tok;
+  if (P <> nil) and ((P.Kind() = skNameRef) or (P.Kind() = skMemberExpr)) then
+    E := P;
+  if not E.IsToken() and (IsCallee(E) or HasCall(E)) then
+    Exit(False);
+  AStart := E.Start();
+  ALength := E.Width();
+  Result := True;
+end;
+
+procedure CollectNames(N: TSyntaxNode; ALimit: Int; AList: TList<TNameUse>);
+var
+  C, Tok: TSyntaxNode;
+  U: TNameUse;
+  InType: Boolean;
+begin
+  if N.Start() > ALimit then
+    Exit;
+  if N.Kind() = skParamList then
+  begin
+    InType := False;
+    for Tok in N.Children() do
+      if Tok.IsToken() then
+        if Tok.Kind() = skColon then
+          InType := True
+        else if (Tok.Kind() = skSemi) or (Tok.Kind() = skRParen) then
+          InType := False
+        else if (Tok.Kind() = skIdent) and not InType then
+        begin
+          U.Offset := Tok.Start();
+          U.Name := Tok.Text();
+          AList.Add(U);
+        end;
+    Exit;
+  end;
+  if (N.Kind() = skNameRef) and not IsCallee(N) then
+  begin
+    for Tok in N.Children() do
+      if Tok.IsToken() and (Tok.Kind() = skIdent) then
+      begin
+        U.Offset := Tok.Start();
+        U.Name := Tok.Text();
+        AList.Add(U);
+      end;
+    Exit;
+  end;
+  { Declarations name things; they are not uses. }
+  if N.Kind() in [skVarSection, skConstSection, skTypeSection] then
+    Exit;
+  for C in N.Children() do
+    if not C.IsToken() then
+      CollectNames(C, ALimit, AList)
+    else if (N.Kind() = skForStatement) and (C.Kind() = skIdent) and (C.Start() <= ALimit) then
+    begin
+      { The control variable: for I := ..., for var X in ... }
+      U.Offset := C.Start();
+      U.Name := C.Text();
+      AList.Add(U);
+    end;
+end;
+
+function InlineNames(ARoot: TGreen; const AText: string; AStopOffset: Int): TList<TNameUse>;
+var
+  Root, N, Routine: TSyntaxNode;
+  LineEnd: Int;
+begin
+  Result := TList<TNameUse>.Create();
+  Root := TSyntaxNode.Create(ARoot, 0, nil);
+  N := Root.TokenAt(AStopOffset);
+  Routine := nil;
+  while (N <> nil) and (Routine = nil) do
+  begin
+    if N.Kind() = skRoutineDecl then
+      Routine := N;
+    N := N.Parent();
+  end;
+  if Routine = nil then
+    Exit;
+  LineEnd := AStopOffset;
+  while (LineEnd < Length(AText)) and (AText[LineEnd] <> 10) do
+    LineEnd := LineEnd + 1;
+  CollectNames(Routine, LineEnd, Result);
 end;
 
 end.

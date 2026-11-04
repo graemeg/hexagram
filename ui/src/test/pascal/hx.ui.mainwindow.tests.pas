@@ -76,6 +76,7 @@ type
     procedure TestToggleBreakpoint;
     procedure TestGutterClickTogglesBreakpoint;
     procedure TestDebugShowsExecutionPoint;
+    procedure TestInlineValuesAndHover;
     procedure TestRunToCursor;
     procedure TestBreakpointCondition;
     procedure TestNewWatchAndStopOnExceptions;
@@ -1021,6 +1022,66 @@ begin
   end;
   AssertFalse('no arrow once it ends', HasGlyph(E, 2, ggArrow));
   AssertTrue('the breakpoint stays', HasGlyph(E, 1, ggDot));
+  FWin.DebugPanel.Stop();
+end;
+
+{ Paused, the values of the names used so far in the routine show after
+  their lines, and hovering a name or a member shows its value. }
+procedure TMainWindowTests.TestInlineValuesAndHover;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  F, T, Tries: Int;
+  Hover: string;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/App.pas',
+    'program App;' + #10 +
+    'procedure Work(N: Int);' + #10 +
+    'begin' + #10 +
+    '  WriteLn(N + Cfg.Size);' + #10 +
+    '  WriteLn(N);' + #10 +
+    'end;' + #10 +
+    'begin' + #10 +
+    '  Work(3);' + #10 +
+    'end.');
+  FTool.ExitCode := 0;
+  FLauncher.NextAdapter := TFakeAdapter.Create();
+  FWin.Breakpoints.Toggle('/w/app/src/main/pascal/App.pas', 3);
+  D.PressKey(kcF9, [mdShift]);
+  WaitForPause(3);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals('the parameter''s line', 'N = 4', E.LineNote(1));
+  AssertEquals('the stop line', 'N = 4', E.LineNote(3));
+  AssertEquals('not past it', '', E.LineNote(4));
+  { A name the variables hold (the fake adapter's N is the 1-based stop
+    line): answered at once. }
+  Hover := E.HoverText(CodePos(3, 10), F, T);
+  AssertEquals('N = 4', Hover);
+  AssertEquals(10, F);
+  AssertEquals(11, T);
+  { A member: the adapter evaluates it, and the answer comes later. }
+  Hover := E.HoverText(CodePos(3, 19), F, T);
+  AssertEquals('not yet', '', Hover);
+  AssertEquals('over Cfg.Size', 14, F);
+  AssertEquals(22, T);
+  Tries := 0;
+  repeat
+    FPlatform.ProcessPending();
+    Hover := E.HoverText(CodePos(3, 19), F, T);
+    Tries := Tries + 1;
+  until (Hover <> '') or (Tries > 200000);
+  AssertEquals('Cfg.Size = 42', Hover);
+  AssertEquals('nothing over a routine called', '', E.HoverText(CodePos(3, 4), F, T));
+  D.PressKey(kcF9, []);
+  Tries := 0;
+  while (FWin.DebugPanel.Session().State <> dbsEnded) and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertEquals('gone once it runs on', 0, E.LineNoteCount());
+  AssertEquals('and no hover values', '', E.HoverText(CodePos(3, 10), F, T));
   FWin.DebugPanel.Stop();
 end;
 

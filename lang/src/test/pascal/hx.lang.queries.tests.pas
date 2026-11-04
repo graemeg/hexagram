@@ -20,6 +20,8 @@ type
     procedure TestCounterpart;
     procedure TestMatchingPair;
     procedure TestFoldRanges;
+    procedure TestExpressionAt;
+    procedure TestInlineNames;
   end;
 
 implementation
@@ -168,6 +170,61 @@ begin
     Got := Got + IntToStr(LineOf(S, R[I].Start)) + '-' + IntToStr(LineOf(S, R[I].EndOffset - 1)) + ' ';
   AssertEquals('uses, the class, the comment, the routine and its body',
     '2-4 6-8 10-11 12-15 13-15 ', Got);
+end;
+
+const
+  Dbg =
+    'unit dbg;' + #10 +
+    'implementation' + #10 +
+    'procedure Run(N: Int; P: TPoint);' + #10 +
+    'var' + #10 +
+    '  I, Total: Int;' + #10 +
+    'begin' + #10 +
+    '  Total := N * 2 + P.X;' + #10 +
+    '  for I := 0 to N do' + #10 +
+    '    Total := Total + Get(I).Y + Items[I].Size;' + #10 +
+    '  WriteLn(Total);' + #10 +
+    'end;' + #10 +
+    'end.';
+
+function ExprText(const AAt: string; ADelta: Int): string;
+var
+  S, L: Int;
+begin
+  if ExpressionAt(Parse(Dbg), Pos(AAt, Dbg) + ADelta, S, L) then
+    Result := Copy(Dbg, S, L)
+  else
+    Result := '-';
+end;
+
+procedure TQueryTests.TestExpressionAt;
+begin
+  AssertEquals('a name', 'Total', ExprText('Total := N', 1));
+  AssertEquals('N', ExprText('N * 2', 0));
+  AssertEquals('a member chain up to the name', 'P.X', ExprText('P.X;', 2));
+  AssertEquals('its owner alone', 'P', ExprText('P.X;', 0));
+  AssertEquals('an index', 'Items[I].Size', ExprText('Size;', 1));
+  AssertEquals('never a call: it would run', '-', ExprText('Get(I)', 0));
+  AssertEquals('nor through one', '-', ExprText('Y + Items', 0));
+  AssertEquals('nor a routine called', '-', ExprText('WriteLn', 2));
+  AssertEquals('a parameter''s declaration', 'N', ExprText('N: Int', 0));
+  AssertEquals('not a keyword', '-', ExprText('begin', 1));
+end;
+
+procedure TQueryTests.TestInlineNames;
+var
+  L: TList<TNameUse>;
+  S: string;
+  I, Stop: Int;
+begin
+  Stop := Pos('Total := Total', Dbg);
+  L := InlineNames(Parse(Dbg), Dbg, Stop);
+  S := '';
+  for I := 0 to L.Count - 1 do
+    S := S + IntToStr(LineOf(Dbg, L[I].Offset)) + ':' + L[I].Name + ' ';
+  AssertEquals('the routine''s names up to the stop line, not past it; parameters too; no calls',
+    '2:N 2:P 6:Total 6:N 6:P 7:I 7:N 8:Total 8:Total 8:I 8:Items 8:I ', S);
+  AssertEquals('outside a routine: none', 0, InlineNames(Parse(Dbg), Dbg, Pos('unit', Dbg)).Count);
 end;
 
 initialization

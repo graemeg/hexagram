@@ -104,6 +104,8 @@ type
     FrameSelected: TSignal<Int>;
     { The session ran on or ended: the execution point is gone. }
     Resumed: TNotifySignal;
+    { The session's state, frames or variables changed. }
+    Changed: TNotifySignal;
     constructor Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
       const AProjectFile, AAdapter: string; ABreakpoints: TBreakpoints);
     procedure Debug(AConfig: TRunConfig);
@@ -301,6 +303,7 @@ begin
   BuildFailed := TSignal<TProcessResult>.Create();
   FrameSelected := TSignal<Int>.Create();
   Resumed := TNotifySignal.Create();
+  Changed := TNotifySignal.Create();
   Padding := TInsets.Uniform(4);
   Spacing := 4;
 
@@ -652,6 +655,7 @@ begin
   else if not Paused and FWasPaused then
     Resumed.Emit();
   FWasPaused := Paused;
+  Changed.Emit();
 end;
 
 procedure TDebugPanel.Output(const AText: string; AError: Boolean);

@@ -90,6 +90,13 @@ type
     procedure OpenTest(const AOutcome: TRunnerOutcome);
     FExecPath: string;
     FExecLine: Int;
+    { Inline values: the file showing them; hover values: answers by stop
+      and expression, and the ones asked for. }
+    FNotesPath: string;
+    FHoverValues: TDictionary<string, string>;
+    FHoverAsked: TList<string>;
+    procedure RefreshInlineValues();
+    function HoverValue(const APath: string; const APos: TCodePos; var AFrom, ATo: Int): string;
     FOnOpenProject: TOpenProjectProc;
     FSettings: TIdeSettings;
     FSettingsPath: string;
@@ -344,6 +351,8 @@ begin
   FFiles := CollectProjectFiles(AProject, AFs);
   FBreakpoints := TBreakpoints.Create();
   FExecLine := -1;
+  FHoverValues := TDictionary<string, string>.Create();
+  FHoverAsked := TList<string>.Create();
   FProblems := TList<TDiagnostic>.Create();
 
   FSettings := TIdeSettings.Create();
@@ -475,6 +484,10 @@ begin
   FDebug.Resumed.Connect(procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ClearExecutionPoint();
+    end);
+  FDebug.Changed.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RefreshInlineValues();
     end);
   FTests := TTestPanel.Create(nil, ABuildTool, ALauncher, AProject.ProjectFile);
   FBottom.AddTab('Tests', FTests);
@@ -1573,6 +1586,165 @@ begin
     Exit;
   Jump(Path, FExecLine, 0);
   RefreshDecorations(Path);
+end;
+
+{ The values of a stop's own variables (not the globals), by name. }
+function LocalValues(S: TDebugSession): TDictionary<string, string>;
+var
+  I: Int;
+begin
+  Result := TDictionary<string, string>.Create();
+  for I := 0 to S.Variables.Count - 1 do
+    if not SameText(S.Variables[I].Scope, 'Globals') and
+       not Result.ContainsKey(LowerCase(S.Variables[I].Name)) then
+      Result[LowerCase(S.Variables[I].Name)] := S.Variables[I].Value;
+end;
+
+{ A value short enough to sit after a line. }
+function Shortened(const AValue: string): string;
+begin
+  Result := AValue;
+  if Length(Result) > 60 then
+    Result := Copy(Result, 0, 57) + '...';
+end;
+
+{ Paused: after each line of the routine up to the stop, the values of
+  the names used there (the parameters on the header's line). }
+procedure THexagramWindow.RefreshInlineValues();
+var
+  S: TDebugSession;
+  D: TEditorDoc;
+  Vars: TDictionary<string, string>;
+  Names: TList<TNameUse>;
+  Notes: TDictionary<Int, string>;
+  Seen: TList<string>;
+  Text, Line_, V, Key, Path: string;
+  I, Off, Col, Line, At, LastLine: Int;
+begin
+  S := FDebug.Session();
+  if FNotesPath <> '' then
+  begin
+    D := FEditors.DocOf(FNotesPath);
+    if D <> nil then
+      D.Editor.ClearLineNotes();
+    FNotesPath := '';
+  end;
+  if (S = nil) or (S.State <> dbsPaused) then
+  begin
+    FHoverValues.Clear();
+    FHoverAsked.Clear();
+    Exit;
+  end;
+  if (FExecPath = '') or (FExecLine < 0) then
+    Exit;
+  D := FEditors.DocOf(FExecPath);
+  if (D = nil) or not IsPascalPath(D.Path) or (FExecLine >= D.Editor.LineCount()) then
+    Exit;
+  Path := D.Path;
+  D.Editor.HoverText := function [Weak Self] (const APos: TCodePos; out AFrom, ATo: Int): string
+    begin
+      Result := '';
+      AFrom := APos.Col;
+      ATo := APos.Col;
+      if Self <> nil then
+        Result := Self.HoverValue(Path, APos, AFrom, ATo);
+    end;
+  Vars := LocalValues(S);
+  if Vars.Count = 0 then
+    Exit;
+  { The stop: its line's first word. }
+  Line_ := D.Editor.Line(FExecLine);
+  Col := 0;
+  while (Col < Length(Line_)) and ((Line_[Col] = 32) or (Line_[Col] = 9)) do
+    Col := Col + 1;
+  Text := D.Editor.Text;
+  Off := OffsetOfPos(D.Editor, CodePos(FExecLine, Col));
+  Names := InlineNames(TreeOf(D), Text, Off);
+  Notes := TDictionary<Int, string>.Create();
+  Seen := TList<string>.Create();
+  Line := 0;
+  At := 0;
+  LastLine := -1;
+  for I := 0 to Names.Count - 1 do
+  begin
+    while At < Names[I].Offset do
+    begin
+      if Text[At] = 10 then
+        Line := Line + 1;
+      At := At + 1;
+    end;
+    if Line <> LastLine then
+    begin
+      Seen.Clear();
+      LastLine := Line;
+    end;
+    Key := LowerCase(Names[I].Name);
+    if (Seen.IndexOf(Key) >= 0) or not Vars.TryGetValue(Key, V) then
+      Continue;
+    Seen.Add(Key);
+    if Notes.ContainsKey(Line) then
+      Notes[Line] := Notes[Line] + ', ' + Names[I].Name + ' = ' + Shortened(V)
+    else
+      Notes[Line] := Names[I].Name + ' = ' + Shortened(V);
+  end;
+  for Line in Notes.Keys() do
+    D.Editor.SetLineNote(Line, Notes[Line]);
+  FNotesPath := D.Path;
+end;
+
+{ Paused, the value of the expression under the pointer in the stopped
+  file: a variable's at once, anything else from the adapter (asked once
+  per stop; the tooltip is refreshed when the answer comes). }
+function THexagramWindow.HoverValue(const APath: string; const APos: TCodePos; var AFrom, ATo: Int): string;
+var
+  S: TDebugSession;
+  D: TEditorDoc;
+  Off, St, Len, LineStart: Int;
+  Text, Expr, Key, V: string;
+  Vars: TDictionary<string, string>;
+begin
+  Result := '';
+  S := FDebug.Session();
+  if (S = nil) or (S.State <> dbsPaused) or (APath <> FExecPath) then
+    Exit;
+  D := FEditors.DocOf(APath);
+  if D = nil then
+    Exit;
+  Off := OffsetOfPos(D.Editor, APos);
+  if not ExpressionAt(TreeOf(D), Off, St, Len) then
+    Exit;
+  Text := D.Editor.Text;
+  LineStart := Off - APos.Col;
+  AFrom := St - LineStart;
+  if AFrom < 0 then
+    AFrom := 0;
+  ATo := St + Len - LineStart;
+  if ATo > Length(D.Editor.Line(APos.Line)) then
+    ATo := Length(D.Editor.Line(APos.Line));
+  Expr := Copy(Text, St, Len);
+  Vars := LocalValues(S);
+  if Vars.TryGetValue(LowerCase(Expr), V) then
+    Exit(Expr + ' = ' + V);
+  Key := IntToStr(S.StopId) + ':' + Expr;
+  if FHoverValues.TryGetValue(Key, V) then
+  begin
+    if V <> '' then
+      Result := Expr + ' = ' + V;
+    Exit;
+  end;
+  if FHoverAsked.IndexOf(Key) >= 0 then
+    Exit;
+  FHoverAsked.Add(Key);
+  S.EvaluateFor(Expr, 'hover', procedure [Weak Self] (const AResult: string; AOk: Boolean)
+    begin
+      if Self = nil then
+        Exit;
+      if AOk then
+        Self.FHoverValues[Key] := AResult
+      else
+        Self.FHoverValues[Key] := '';
+      Self.RefreshTooltip();
+    end);
 end;
 
 procedure THexagramWindow.ClearExecutionPoint();
