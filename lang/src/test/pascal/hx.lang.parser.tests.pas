@@ -31,6 +31,7 @@ type
     procedure TestConditionalCompilation;
     procedure TestDeletingAnyTokenStillRoundTrips;
     procedure TestUnclosedBracketStaysInItsDeclaration;
+    procedure TestInlineMethodBodies;
   end;
 
 implementation
@@ -380,6 +381,30 @@ begin
   AssertTrue('B is still a field: ' + Names, Pos('B ', Names) >= 0);
   AssertTrue('U is still a type: ' + Names, Pos('U ', Names) >= 0);
   AssertTrue('Y is still a variable: ' + Names, Pos('Y ', Names) >= 0);
+end;
+
+{ A method in a class may have its body there; a var, const or type after
+  its heading opens the body only when a begin follows, as the compiler
+  reads it, and otherwise the class's next section. }
+procedure TParserTests.TestInlineMethodBodies;
+var
+  Src, D: string;
+  G: TGreen;
+begin
+  Src := 'program p;' + #10 + 'type' + #10 + '  TBox = class' + #10 +
+    '    procedure Grow();' + #10 + '  const' + #10 + '    Limit = 3;' + #10 +
+    '  var' + #10 + '    FSize: Int;' + #10 +
+    '    function Twice(): Int;' + #10 + '    type' + #10 + '      TPair = record A: Int; end;' + #10 +
+    '    var' + #10 + '      R: TPair;' + #10 + '    begin' + #10 + '      Result := 2' + #10 + '    end;' + #10 +
+    '    procedure Show();' + #10 + '    begin' + #10 + '    end;' + #10 +
+    '  end;' + #10 + 'begin' + #10 + 'end.';
+  G := Parse(Src);
+  AssertEquals('round trip', Src, GreenText(G));
+  AssertEquals('no errors: ' + DumpTree(G), 0, ErrorCount(G));
+  D := DumpTree(G);
+  AssertTrue('Limit is the class''s: ' + D, Has(D, '(RoutineHeader procedure Grow (ParamList ( )) ;)) (ConstSection const'));
+  AssertTrue('Twice has a body: ' + D, Has(D, '(Block (TypeSection type'));
+  AssertTrue('Show too: ' + D, Has(D, ';) (Block (CompoundStatement begin end)) ;)'));
 end;
 
 initialization

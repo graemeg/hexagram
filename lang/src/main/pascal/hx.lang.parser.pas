@@ -77,6 +77,7 @@ type
     function AtRoutine(): Boolean;
     function AtVisibility(): Boolean;
     function AtDirective(): Boolean;
+    function SectionOpensBody(): Boolean;
     function SkipAttributes(): Int;
     function StrayBracket(): Boolean;
     procedure QualifiedName();
@@ -789,6 +790,62 @@ begin
   end;
 end;
 
+{ At a var, const or type after a method heading in a type: True when it
+  opens the method's body (its locals, then begin), False when it opens the
+  type's next section.  The compiler's rule: the first begin outside a local
+  record or class means a body; the type's end, or the start of another
+  member (a routine after a ';', a constructor, a visibility section, a
+  property), means a section. }
+function TParser.SectionOpensBody(): Boolean;
+var
+  N, Depth: Int;
+  K, Prev: TSyntaxKind;
+  W: string;
+begin
+  Depth := 0;
+  N := 1;
+  Prev := Cur();
+  while True do
+  begin
+    K := Peek(N);
+    case K of
+      skEOF:
+        Exit(False);
+      skKwBegin:
+        if Depth = 0 then
+          Exit(True);
+      skKwRecord:
+        Depth := Depth + 1;
+      skKwClass, skKwInterface:
+        if (Prev = skEq) and not (Peek(N + 1) in [skKwOf, skSemi]) then
+          Depth := Depth + 1
+        else if (Depth = 0) and (Prev = skSemi) then
+          Exit(False);
+      skKwEnd:
+        if Depth = 0 then
+          Exit(False)
+        else
+          Depth := Depth - 1;
+      skKwConstructor, skKwDestructor:
+        if Depth = 0 then
+          Exit(False);
+      skKwProcedure, skKwFunction:
+        if (Depth = 0) and (Prev = skSemi) then
+          Exit(False);
+      skIdent:
+        if (Depth = 0) and (Prev = skSemi) and not (Peek(N + 1) in [skColon, skEq, skComma]) then
+        begin
+          W := LowerCase(PeekText(N));
+          if (W = 'private') or (W = 'protected') or (W = 'public') or (W = 'published') or
+            (W = 'strict') or (W = 'property') or (W = 'static') then
+            Exit(False);
+        end;
+    end;
+    Prev := K;
+    N := N + 1;
+  end;
+end;
+
 procedure TParser.RoutineDecl(AImpl, AMember: Boolean);
 var
   NoBody: Boolean;
@@ -801,7 +858,14 @@ begin
     Attribute();
   RoutineHeader();
   NoBody := Directives();
-  if AImpl and not NoBody then
+  { A method's body in its class: begin, or locals then begin. }
+  if AMember and not NoBody and ((Cur() = skKwBegin) or
+    ((Cur() in [skKwVar, skKwConst, skKwType]) and SectionOpensBody())) then
+  begin
+    Block();
+    Expect(skSemi);
+  end
+  else if AImpl and not NoBody then
   begin
     Block();
     Expect(skSemi);
