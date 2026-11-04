@@ -34,6 +34,18 @@ function Counterpart(ARoot: TGreen; AOffset: Int): Int;
   until) or a bracket, the opener's and closer's offsets and lengths. }
 function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, AOpenLength, ACloseLength: Int): Boolean;
 
+type
+  { A range the editor can fold: [Start, EndOffset). }
+  TFoldRange = record
+    Start, EndOffset: Int;
+  end;
+
+{ The foldable ranges over more than one line, in document order: uses
+  clauses, class, record and interface types, routines, begin ... end
+  blocks, try, case, repeat and asm statements, anonymous methods, and
+  comments. }
+function FoldRanges(ARoot: TGreen): TList<TFoldRange>;
+
 implementation
 
 uses
@@ -228,6 +240,66 @@ begin
       else if (Items[I].Depth = 0) and SameText(Items[I].Name, Name) then
         Exit(Items[I].Offset);
     end;
+end;
+
+
+function FoldRanges(ARoot: TGreen): TList<TFoldRange>;
+const
+  Foldable = [skUsesClause, skClassType, skRecordType, skInterfaceType, skRoutineDecl,
+    skCompoundStatement, skTryStatement, skCaseStatement, skRepeatStatement, skAsmStatement,
+    skAnonMethod];
+var
+  Ranges: TList<TFoldRange>;
+
+  function HasBreak(AGreen: TGreen): Boolean;
+  var
+    I: Int;
+  begin
+    if AGreen.IsToken() then
+      Exit(Pos(#10, AGreen.Text) >= 0);
+    for I := 0 to AGreen.Children.Count - 1 do
+      if HasBreak(AGreen.Children[I]) then
+        Exit(True);
+    Result := False;
+  end;
+
+  procedure Add(AStart, AEnd: Int);
+  var
+    R: TFoldRange;
+  begin
+    R.Start := AStart;
+    R.EndOffset := AEnd;
+    Ranges.Add(R);
+  end;
+
+  procedure Walk(AGreen: TGreen; AOffset: Int);
+  var
+    I, Off: Int;
+    C: TGreen;
+  begin
+    if AGreen.IsToken() then
+    begin
+      if (AGreen.Kind = skComment) and (Pos(#10, AGreen.Text) >= 0) then
+        Add(AOffset, AOffset + AGreen.Width);
+      Exit;
+    end;
+    { Only a node's breaks between its own tokens count: trailing line
+      breaks belong to what follows. }
+    if (AGreen.Kind in Foldable) and HasBreak(AGreen) then
+      Add(AOffset, AOffset + AGreen.Width);
+    Off := AOffset;
+    for I := 0 to AGreen.Children.Count - 1 do
+    begin
+      C := AGreen.Children[I];
+      Walk(C, Off);
+      Off := Off + C.Width;
+    end;
+  end;
+
+begin
+  Ranges := TList<TFoldRange>.Create();
+  Walk(ARoot, 0);
+  Result := Ranges;
 end;
 
 end.

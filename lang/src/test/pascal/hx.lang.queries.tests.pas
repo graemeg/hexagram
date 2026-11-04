@@ -19,6 +19,7 @@ type
     procedure TestExtendSelection;
     procedure TestCounterpart;
     procedure TestMatchingPair;
+    procedure TestFoldRanges;
   end;
 
 implementation
@@ -130,6 +131,43 @@ begin
   AssertEquals('one byte each', 1, LA);
   AssertEquals(1, L);
   AssertFalse('not on a pair', MatchingPair(G, Pos('X(', S), A, B, LA, L));
+end;
+
+function LineOf(const S: string; AOffset: Int): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to AOffset - 1 do
+    if S[I] = 10 then
+      Result := Result + 1;
+end;
+
+procedure TQueryTests.TestFoldRanges;
+var
+  S, Got: string;
+  R: TList<TFoldRange>;
+  I: Int;
+begin
+  S := 'unit u;' + #10 +                                  { 0 }
+    'interface' + #10 +
+    'uses' + #10 + '  a,' + #10 + '  b;' + #10 +           { 2..4 }
+    'type' + #10 +
+    '  T = class' + #10 + '    X: Int;' + #10 + '  end;' + #10 +  { 6..8 }
+    'implementation' + #10 +
+    '{ two' + #10 + '  lines }' + #10 +                    { 10..11 }
+    'procedure P();' + #10 +                               { 12 }
+    'begin' + #10 +                                        { 13 }
+    '  try X; finally Y; end;' + #10 +                     { one line: none }
+    'end;' + #10 +                                         { 15 }
+    'procedure Q(); begin end;' + #10 +                    { one line: none }
+    'end.';
+  R := FoldRanges(Parse(S));
+  Got := '';
+  for I := 0 to R.Count - 1 do
+    Got := Got + IntToStr(LineOf(S, R[I].Start)) + '-' + IntToStr(LineOf(S, R[I].EndOffset - 1)) + ' ';
+  AssertEquals('uses, the class, the comment, the routine and its body',
+    '2-4 6-8 10-11 12-15 13-15 ', Got);
 end;
 
 initialization

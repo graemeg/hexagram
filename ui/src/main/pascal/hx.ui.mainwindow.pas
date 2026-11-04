@@ -145,6 +145,9 @@ type
     procedure NarrowSelection();
     procedure CommentLines();
     procedure CommentBlock();
+    procedure UpdateFolds(ADoc: TEditorDoc);
+    procedure FoldAtCaret(AFold: Boolean);
+    procedure FoldEverything(AFold: Boolean);
     procedure GoToCounterpart();
     procedure GoToDeclaration();
     { A used unit's source, by unit name: an open editor's text, else the file. }
@@ -513,7 +516,15 @@ begin
         Self.UpdatePairMarks();
       end;
     end);
-  FEditors.ActiveChanged.Connect(procedure [Weak Self] () begin if Self <> nil then begin Self.UpdateStatus(); Self.RefreshStructure(); end; end);
+  FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.UpdateStatus();
+      Self.RefreshStructure();
+      if (Self.FEditors.Active() <> nil) and (Self.FEditors.Active().Editor.FoldRegionCount() = 0) then
+        Self.UpdateFolds(Self.FEditors.Active());
+    end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
       if (Self <> nil) and (Self.FEditors.Active() <> nil) then
@@ -854,10 +865,92 @@ begin
   if D = nil then
     Exit;
   FSyntaxErrors[APath] := SyntaxErrors(TreeOf(D));
+  UpdateFolds(D);
   ApplyProblems(D);
   UpdateStatus();
   if FEditors.Active() = D then
     RefreshStructure();
+end;
+
+{ The editor's fold regions from the file's tree (hx.lang.queries). }
+procedure THexagramWindow.UpdateFolds(ADoc: TEditorDoc);
+var
+  Ranges: TList<TFoldRange>;
+  Regions: TFoldRegions;
+  Starts: TList<Int>;
+  Text: string;
+  I: Int;
+
+  { The line holding AOffset: the last line start at or before it. }
+  function LineAt(AOffset: Int): Int;
+  var
+    Lo, Hi, Mid: Int;
+  begin
+    Lo := 0;
+    Hi := Starts.Count - 1;
+    while Lo < Hi do
+    begin
+      Mid := (Lo + Hi + 1) div 2;
+      if Starts[Mid] <= AOffset then
+        Lo := Mid
+      else
+        Hi := Mid - 1;
+    end;
+    Result := Lo;
+  end;
+
+begin
+  if (ADoc = nil) or not IsPascalPath(ADoc.Path) then
+    Exit;
+  Ranges := FoldRanges(TreeOf(ADoc));
+  Text := ADoc.Editor.Text;
+  Starts := TList<Int>.Create();
+  Starts.Add(0);
+  for I := 0 to Length(Text) - 1 do
+    if Text[I] = 10 then
+      Starts.Add(I + 1);
+  SetLength(Regions, Ranges.Count);
+  for I := 0 to Ranges.Count - 1 do
+    Regions[I] := FoldRegion(LineAt(Ranges[I].Start), LineAt(Ranges[I].EndOffset - 1));
+  ADoc.Editor.SetFoldRegions(Regions);
+end;
+
+{ Collapse: the innermost region at the caret not yet folded.  Expand:
+  the folded one starting on the caret's line, else the innermost folded
+  one around it. }
+procedure THexagramWindow.FoldAtCaret(AFold: Boolean);
+var
+  D: TEditorDoc;
+  E: TCodeEditor;
+  I, Best, Line: Int;
+  R: TFoldRegion;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  E := D.Editor;
+  Line := E.Caret.Line;
+  if not AFold and E.IsFolded(Line) then
+  begin
+    E.SetFolded(Line, False);
+    Exit;
+  end;
+  Best := -1;
+  for I := 0 to E.FoldRegionCount() - 1 do
+  begin
+    R := E.FoldRegionAt(I);
+    if (R.StartLine <= Line) and (Line <= R.EndLine) and (E.IsFolded(R.StartLine) <> AFold) then
+      if (Best < 0) or (R.EndLine - R.StartLine < E.FoldRegionAt(Best).EndLine - E.FoldRegionAt(Best).StartLine) then
+        Best := I;
+  end;
+  if Best >= 0 then
+    E.SetFolded(E.FoldRegionAt(Best).StartLine, AFold);
+end;
+
+procedure THexagramWindow.FoldEverything(AFold: Boolean);
+begin
+  if FEditors.Active() <> nil then
+    FEditors.Active().Editor.FoldAll(AFold);
 end;
 
 function Before(const A, B: TCodePos): Boolean;
@@ -2210,6 +2303,22 @@ begin
     begin
       if Self <> nil then Self.CommentBlock();
     end);
+  FActions.Add('code.fold', 'Collapse', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FoldAtCaret(True);
+    end);
+  FActions.Add('code.unfold', 'Expand', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FoldAtCaret(False);
+    end);
+  FActions.Add('code.foldAll', 'Collapse All', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FoldEverything(True);
+    end);
+  FActions.Add('code.unfoldAll', 'Expand All', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.FoldEverything(False);
+    end);
   FActions.Add('code.extendSelection', 'Extend Selection', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GrowSelection();
@@ -2595,6 +2704,12 @@ begin
   M := ABar.AddMenu('&Code');
   MenuAction(M, 'code.commentLine');
   MenuAction(M, 'code.commentBlock');
+  M.AddSeparator();
+  Sub := M.AddSubMenu('Folding');
+  MenuAction(Sub, 'code.fold');
+  MenuAction(Sub, 'code.unfold');
+  MenuAction(Sub, 'code.foldAll');
+  MenuAction(Sub, 'code.unfoldAll');
   M := ABar.AddMenu('&Build');
   MenuAction(M, 'build.buildProject');
   MenuAction(M, 'hexagram.runTests');

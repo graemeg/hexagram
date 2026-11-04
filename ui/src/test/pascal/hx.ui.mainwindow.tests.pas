@@ -57,6 +57,7 @@ type
     procedure TestTypingReparsesIncrementally;
     procedure TestCommentWithLineComment;
     procedure TestCommentWithBlockComment;
+    procedure TestFolding;
     procedure TestEditConfigurations;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
@@ -584,6 +585,36 @@ begin
   FWin.RunAction('code.commentBlock');
   AssertEquals('no selection: an empty comment', '  {}Result := Width * (Height + 1);', E.Line(9));
   AssertEquals('the caret inside it', 3, E.Caret.Col);
+end;
+
+procedure TMainWindowTests.TestFolding;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 2);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals('the class, the routine and its body', 3, E.FoldRegionCount());
+  AssertTrue(FWin.RunAction('code.fold'));
+  AssertTrue('the innermost: begin ... end', E.IsFolded(8));
+  FWin.RunAction('code.fold');
+  AssertTrue('then the routine around it', E.IsFolded(7));
+  FWin.RunAction('code.unfold');
+  AssertFalse('unfold the one at the caret', E.IsFolded(7));
+  FWin.RunAction('code.foldAll');
+  AssertTrue(E.IsFolded(3));
+  AssertTrue(E.IsFolded(7));
+  FWin.RunAction('code.unfoldAll');
+  AssertFalse(E.IsFolded(3));
+  AssertFalse(E.IsFolded(7));
+  AssertFalse(E.IsFolded(8));
+  { Typing refreshes the regions, after the syntax check's pause. }
+  E.SetCaret(6, 14);
+  E.InsertText(#10 + 'procedure Extra();' + #10 + 'begin' + #10 + '  X;' + #10 + 'end;');
+  D.AdvanceTime(500);
+  AssertEquals('the new routine and its body too', 5, E.FoldRegionCount());
 end;
 
 procedure TMainWindowTests.TestEditConfigurations;
