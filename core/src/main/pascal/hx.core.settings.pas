@@ -6,8 +6,8 @@
   See LICENSE file in the project root for full license terms.
 }
 { The IDE's own settings, the same for every project (docs/plan.adoc:
-  ~/.config/<ide>/): how another project is opened, and the projects
-  opened recently.  A file that is missing or unreadable gives the
+  ~/.config/<ide>/): the appearance, how another project is opened, and
+  the projects opened recently.  A file that is missing or unreadable gives the
   defaults. }
 
 unit hx.core.settings;
@@ -21,10 +21,13 @@ type
   { Opening a project: in place of this one, in a window of its own, or
     asking which each time. }
   TOpenProjectMode = (opSameWindow, opNewWindow, opAsk);
+  { The IDE's colours: the light theme or the dark one. }
+  TAppearance = (apLight, apDark);
 
   TIdeSettings = class
   public
     OpenProject: TOpenProjectMode;
+    Appearance: TAppearance;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
@@ -44,10 +47,12 @@ uses
 const
   MaxRecent = 20;
   ModeNames: array[opSameWindow..opAsk] of string = ('sameWindow', 'newWindow', 'ask');
+  AppearanceNames: array[apLight..apDark] of string = ('light', 'dark');
 
 constructor TIdeSettings.Create();
 begin
   OpenProject := opSameWindow;
+  Appearance := apLight;
   RecentProjects := TList<string>.Create();
 end;
 
@@ -78,6 +83,7 @@ var
   D, V: TJSONData;
   Root: TJSONObject;
   M: TOpenProjectMode;
+  A: TAppearance;
   L: TJSONArray;
   I: Int;
 begin
@@ -98,6 +104,11 @@ begin
     for M := opSameWindow to opAsk do
       if V.AsString = ModeNames[M] then
         Result.OpenProject := M;
+  V := Root.Find('appearance');
+  if (V <> nil) and (V.JSONType = jtString) then
+    for A := apLight to apDark do
+      if V.AsString = AppearanceNames[A] then
+        Result.Appearance := A;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -116,6 +127,7 @@ var
 begin
   Root := TJSONObject.Create();
   Root.Add('openProject', ModeNames[ASettings.OpenProject]);
+  Root.Add('appearance', AppearanceNames[ASettings.Appearance]);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);

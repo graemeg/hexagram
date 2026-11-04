@@ -106,6 +106,7 @@ type
     function AskWhereToOpen(const AFile: string): TDialog;
     procedure OpenProjectIn(const AFile: string; AReplace: Boolean);
     procedure SaveIdeSettings();
+    procedure ApplyAppearance();
     FChecker: ICodeChecker;
     FWatcher: IFileWatcher;
     FDiskWatch: TDiskWatch;
@@ -221,6 +222,10 @@ type
     function EditRunConfigs(): TRunConfigDialog;
     { Ask for a project file, then open it. }
     procedure ChooseProject();
+    { Open any file, in the project or not: the dialog starts beside the
+      active file, else in the project directory. }
+    function ChooseFile(): TFileDialog;
+    procedure OpenFile(const APath: string);
     { Watch open files for changes made outside the IDE (a worker thread;
       stopped when the window closes). }
     property Watcher: IFileWatcher read FWatcher write SetWatcher;
@@ -245,7 +250,7 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.widgets.codeedit,
+  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme, cui.widgets.codeedit,
   hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
 
 type
@@ -1683,7 +1688,9 @@ begin
       if Self = nil then
         Exit;
       Self.FSettings.OpenProject := ASettings.OpenProject;
+      Self.FSettings.Appearance := ASettings.Appearance;
       Self.SaveIdeSettings();
+      Self.ApplyAppearance();
       if (AKeymapId <> '') and (AKeymapId <> Self.FKeymapId) then
         Self.UseKeymap(AKeymapId);
     end);
@@ -1697,8 +1704,23 @@ procedure THexagramWindow.UseSettings(ASettings: TIdeSettings; const APath: stri
 begin
   FSettings := ASettings;
   FSettingsPath := APath;
+  ApplyAppearance();
   FSettings.AddRecentProject(ProjectFileName());
   SaveIdeSettings();
+end;
+
+{ The theme belongs to the application, so every open window repaints
+  in it. }
+procedure THexagramWindow.ApplyAppearance();
+var
+  I: Int;
+begin
+  if CurrentTheme().Dark = (FSettings.Appearance = apDark) then
+    Exit;
+  CurrentTheme().Dark := FSettings.Appearance = apDark;
+  UseDarkIcons(CurrentTheme().Dark);
+  for I := 0 to Self.Application.WindowCount() - 1 do
+    Self.Application.Window(I).InvalidateAll();
 end;
 
 procedure THexagramWindow.SaveIdeSettings();
@@ -1810,6 +1832,27 @@ begin
       if (Self <> nil) and AOk then
         Self.OpenProject(APath);
     end);
+end;
+
+function THexagramWindow.ChooseFile(): TFileDialog;
+var
+  Dir: string;
+begin
+  if FEditors.Active() <> nil then
+    Dir := ParentDir(FEditors.Active().Path)
+  else
+    Dir := FProject.ProjectDir;
+  Result := ShowFileDialog(Self, fdOpen, 'Open File', Dir, '*',
+    procedure [Weak Self] (AOk: Boolean; const APath: string)
+    begin
+      if (Self <> nil) and AOk then
+        Self.OpenFile(APath);
+    end);
+end;
+
+procedure THexagramWindow.OpenFile(const APath: string);
+begin
+  Jump(APath, 0, 0);
 end;
 
 procedure THexagramWindow.RunToCursor();
@@ -2239,6 +2282,11 @@ begin
         Self.FTree.Reveal(Self.FEditors.Active().Path);
       end;
     end);
+  FActions.Add('file.openFile', 'Open File…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ChooseFile();
+    end);
   FActions.Add('file.openProject', 'Open Project…', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -2285,6 +2333,7 @@ var
   KeyId: string;
 begin
   M := ABar.AddMenu('&File');
+  MenuAction(M, 'file.openFile');
   MenuAction(M, 'file.openProject');
   M.AddSeparator();
   MenuAction(M, 'file.settings');

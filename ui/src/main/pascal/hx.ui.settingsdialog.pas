@@ -7,8 +7,8 @@
 }
 { The IDE's Settings dialog (the toolbar's cog > Settings…), as IntelliJ
   IDEA's: pages listed on the left, the chosen page on the right, Cancel,
-  Apply and OK.  Pages so far: System Settings (how another project is
-  opened) and Keymap.  It edits a copy and hands it to OnApply. }
+  Apply and OK.  Pages so far: Appearance (the light or dark theme),
+  System Settings (how another project is opened) and Keymap.  It edits a copy and hands it to OnApply. }
 
 unit hx.ui.settingsdialog;
 
@@ -29,6 +29,7 @@ type
     FPages: TList<TWidget>;
     FTitles: TStringListModel;
     FList: TListView;
+    FLight, FDark: TRadioButton;
     FSame, FNew, FAsk: TRadioButton;
     FKeymaps: TComboBox;
     FKeymapIds: TList<string>;
@@ -41,6 +42,8 @@ type
     function PageCount(): Int;
     function PageTitle(AIndex: Int): string;
     function KeymapIndexOf(const AId: string): Int;
+    property LightTheme: TRadioButton read FLight;
+    property DarkTheme: TRadioButton read FDark;
     property SameWindow: TRadioButton read FSame;
     property NewWindow: TRadioButton read FNew;
     property AskEachTime: TRadioButton read FAsk;
@@ -75,6 +78,7 @@ begin
   { A copy, so Cancel leaves the settings as they were. }
   FSettings := TIdeSettings.Create();
   FSettings.OpenProject := ASettings.OpenProject;
+  FSettings.Appearance := ASettings.Appearance;
   FSettings.RecentProjects.AddRange(ASettings.RecentProjects);
   FPages := TList<TWidget>.Create();
   FKeymapIds := TList<string>.Create();
@@ -93,6 +97,19 @@ begin
     end);
   Right := TVBox.Create(Body);
   Right.Layout.MinSize := SizeF(440, 280);
+
+  { Appearance }
+  Page := TVBox.Create(Right);
+  Page.Spacing := 8;
+  Heading(Page, 'Theme');
+  FLight := TRadioButton.Create(Page, 'Light', 'theme');
+  FDark := TRadioButton.Create(Page, 'Dark', 'theme');
+  if FSettings.Appearance = apDark then
+    FDark.Checked := True
+  else
+    FLight.Checked := True;
+  FTitles.Add('Appearance');
+  FPages.Add(Page);
 
   { System Settings }
   Page := TVBox.Create(Right);
@@ -159,6 +176,10 @@ begin
     FSettings.OpenProject := opAsk
   else
     FSettings.OpenProject := opSameWindow;
+  if FDark.Checked then
+    FSettings.Appearance := apDark
+  else
+    FSettings.Appearance := apLight;
   Id := '';
   if (FKeymaps.ItemIndex >= 0) and (FKeymaps.ItemIndex < FKeymapIds.Count) then
     Id := FKeymapIds[FKeymaps.ItemIndex];

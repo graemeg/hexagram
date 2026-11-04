@@ -14,7 +14,7 @@ uses
   cui.core.geometry, cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing, cui.toolkit.layouts,
   cui.widgets.basic,
-  hx.ui.chooser, hx.ui.icons;
+  cui.graphics.hvif, hx.ui.chooser, hx.ui.icons, hx.ui.icondata;
 
 type
   TChooserTests = class(TTestCase)
@@ -30,6 +30,7 @@ type
     procedure TestArrowsAndEnterChoose;
     procedure TestEscapeCloses;
     procedure TestIconsResolve;
+    procedure TestIconsFollowTheTheme;
   end;
 
 implementation
@@ -136,6 +137,28 @@ begin
   AssertEquals('pascal', FileIconName('A.PAS'));
   AssertEquals('unknown', FileIconName('Makefile'));
   AssertTrue('missing icon', Icon('no-such-icon') = nil);
+end;
+
+{ Switching the theme keeps the icon objects that widgets hold and gives
+  them the other variant's shapes. }
+procedure TChooserTests.TestIconsFollowTheTheme;
+var
+  I, LightIcon, DarkIcon: THvifIcon;
+begin
+  LightIcon := THvifIcon.Parse(IconData('add', False));
+  DarkIcon := THvifIcon.Parse(IconData('add', True));
+  AssertTrue('the variants differ',
+    LightIcon.Style(0).Color.ToHex() <> DarkIcon.Style(0).Color.ToHex());
+  I := Icon('add');
+  try
+    UseDarkIcons(True);
+    AssertTrue('the same object', Icon('add') = I);
+    AssertEquals('drawn dark', DarkIcon.Style(0).Color.ToHex(), I.Style(0).Color.ToHex());
+    UseDarkIcons(False);
+    AssertEquals('and light again', LightIcon.Style(0).Color.ToHex(), I.Style(0).Color.ToHex());
+  finally
+    UseDarkIcons(False);
+  end;
 end;
 
 initialization

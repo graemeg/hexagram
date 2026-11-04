@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.fakes,
   hx.core.debugsession, cui.widgets.dialogs, cui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, cui.toolkit.theme, cui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -40,12 +40,14 @@ type
     procedure TestShell;
     procedure TestGoToFileByShortcut;
     procedure TestFileStructure;
+    procedure TestOpenFileOutsideTheProject;
     procedure TestOpenProject;
     procedure TestOpenProjectThatFails;
     procedure TestProjectSwitcher;
     procedure TestMainToolbar;
     procedure TestRunConfigurationMenu;
     procedure TestSettingsDialog;
+    procedure TestAppearance;
     procedure TestSyntaxErrorsAsYouType;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
@@ -143,6 +145,29 @@ begin
   AssertEquals('app.util.pas', TopChooser().Item(0).Text);
   D.PressKey(kcEnter, []);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+end;
+
+procedure TMainWindowTests.TestOpenFileOutsideTheProject;
+var
+  D: TTestDriver;
+  Dlg: TFileDialog;
+begin
+  D := Driver();
+  FFs.AddFile('/elsewhere/notes.txt', 'hello');
+  D.Click(srMenuItem, 'File');
+  AssertTrue('in the File menu', D.Exists(srMenuItem, 'Open File…'));
+  D.PressKey(kcEscape, []);
+  AssertTrue('the action exists', FWin.RunAction('file.openFile'));
+  AssertTrue('asks for the file', FWin.PopupCount() > 0);
+  Dlg := FWin.ChooseFile();
+  AssertEquals('with no file open, starts in the project', '/w/app', Dlg.Directory);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 0, 0);
+  Dlg := FWin.ChooseFile();
+  AssertEquals('starts beside the active file', '/w/app/src/main/pascal', Dlg.Directory);
+  FWin.OpenFile('/elsewhere/notes.txt');
+  AssertEquals('a file outside the project opens in a tab', '/elsewhere/notes.txt',
+    FWin.Editors.Active().Path);
+  AssertEquals('hello', FWin.Editors.Active().Editor.Text);
 end;
 
 procedure TMainWindowTests.TestFileStructure;
@@ -311,6 +336,36 @@ begin
   AssertTrue('applied', FWin.Settings.OpenProject = opNewWindow);
   AssertTrue('saved', Pos('"newWindow"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
   AssertEquals('keymap switched', BundledKeymap('intellij-windows').Name, FWin.StatusText(2));
+end;
+
+procedure TMainWindowTests.TestAppearance;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  S: TIdeSettings;
+begin
+  D := Driver();
+  try
+    S := TIdeSettings.Create();
+    S.Appearance := apDark;
+    FWin.UseSettings(S, '/home/u/.config/hexagram/settings.json');
+    AssertTrue('the saved theme is used from the start', CurrentTheme().Dark);
+    AssertEquals('with the dark icons', THvifIcon.Parse(IconData('add', True)).Style(0).Color.ToHex(),
+      Icon('add').Style(0).Color.ToHex());
+    Dlg := FWin.ShowSettings();
+    Dlg.LightTheme.Checked := True;
+    Dlg.Apply();
+    AssertFalse('Apply switches the theme', CurrentTheme().Dark);
+    AssertTrue('and saves it', Pos('"light"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
+    Dlg.DarkTheme.Checked := True;
+    Dlg.Done(drOK);
+    AssertTrue(CurrentTheme().Dark);
+  finally
+    { The theme and icons are the application's; leave them as the other
+      tests expect. }
+    CurrentTheme().Dark := False;
+    UseDarkIcons(False);
+  end;
 end;
 
 const

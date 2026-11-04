@@ -34,8 +34,9 @@ link:blaise-patches/README.adoc[blaise-patches].
 
 | Done | Tool-window shell | Stripe buttons, Project and Find tool windows (collapsible), menu bar, status bar.
 | Done | Open Project from `project.xml` | Argument, current directory, or the start window's file dialog.
+| Done | Open File | File > Open File…: any file, in the project or not, opens in a tab.  The dialog starts beside the active file, else in the project directory.
 | Done | Main toolbar | Below the menu bar, as IntelliJ IDEA's: a project switcher (recent projects, Open Project…), Build Project, the run configuration drop-down (configurations under a PasBuild heading, Edit Configurations…), Run, Debug and Stop with their shortcuts in the tooltips, and a settings cog (Settings…, Keymap).
-| Done | IDE settings | `~/.config/hexagram/settings.json` (`$XDG_CONFIG_HOME` honoured): opening another project replaces this window (the default), opens a new one, or asks each time (with Remember my choice); recent projects.  Settings dialog (File > Settings…, Ctrl+Alt+S / Cmd+,): System Settings and Keymap pages, Cancel, Apply, OK.
+| Done | IDE settings | `~/.config/hexagram/settings.json` (`$XDG_CONFIG_HOME` honoured): opening another project replaces this window (the default), opens a new one, or asks each time (with Remember my choice); recent projects; the appearance.  Settings dialog (File > Settings…, Ctrl+Alt+S / Cmd+,): Appearance (light or dark theme, applied to every window and icon at once), System Settings and Keymap pages, Cancel, Apply, OK.
 | Done | Project tool window with External Libraries | Lazy loading; module, source and test roots marked; build output hidden.
 | Done | Editor tabs | Closable, modified marker, save prompt, read-only library sources with a banner.
 | Done | Document/view split in `TCodeEditor` | canvas-ui `TTextDocument`: versioned edits with change ranges, operation-based undo (typing merged, explicit groups), shared by several editor views that keep their carets through each other's edits.  Lines are still a list behind a private storage; a piece table can replace it when large files need one.
@@ -88,7 +89,7 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Resolver, first slice; Go to Declaration | Ctrl+B: names through the enclosing routines (parameters, locals, nested routines, Result, inline vars), a method's class and its ancestors, the unit, and the used units' interfaces (last in uses wins); member chains through declared types, Self, type names and unit names.  Unresolved names are reported, never guessed.  Ctrl+Shift+Up/Down (Hexagram keymap) also jumps between declaration and implementation.
 | Open | Resolver: expression types (call results, indexing, generics), overloads, with-less record/class nesting beyond declared types; Find Usages |
 | Done | Structure tool window | Alt+7: the active file's declarations beside the editor, refreshed as it is edited and when another tab is chosen; activating one goes there.
-| Done | `begin`/`end` matching | With the caret on begin, try, case, repeat, record, class, asm, end, until or a bracket, it and its partner are highlighted (canvas-ui pair marks).  Each editor's tree is cached until its text changes.
+| Done | `begin`/`end` matching | With the caret on begin, try, case, repeat, record, class, asm, end, until or a bracket, it and its partner are highlighted (canvas-ui pair marks: a grey one step darker than the current line, outlined, so a pair never looks like selected text).  Each editor's tree is cached until its text changes.
 | Open | Incremental re-parse, folding |
 | Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
 |===

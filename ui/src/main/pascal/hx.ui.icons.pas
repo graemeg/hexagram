@@ -31,23 +31,10 @@ var
   Cache: TDictionary<string, THvifIcon>;
   Dark: Boolean;
 
-procedure UseDarkIcons(ADark: Boolean);
-begin
-  Dark := ADark;
-end;
-
-function Icon(const AName: string): THvifIcon;
+function Load(const AName: string): THvifIcon;
 var
-  Key: string;
   B: TBytes;
 begin
-  if Cache = nil then
-    Cache := TDictionary<string, THvifIcon>.Create();
-  Key := AName;
-  if Dark then
-    Key := Key + ':dark';
-  if Cache.TryGetValue(Key, Result) then
-    Exit;
   B := IconData(AName, Dark);
   if Length(B) = 0 then
     Exit(nil);
@@ -57,7 +44,39 @@ begin
     on E: EHvifError do
       Result := nil;
   end;
-  Cache[Key] := Result;
+end;
+
+{ The icons already handed out stay the same objects (widgets hold them)
+  and take the other variant's shapes, so a theme switch repaints them. }
+procedure UseDarkIcons(ADark: Boolean);
+var
+  Names: TList<string>;
+  I: Int;
+  Fresh: THvifIcon;
+begin
+  if ADark = Dark then
+    Exit;
+  Dark := ADark;
+  if Cache = nil then
+    Exit;
+  Names := Cache.Keys();
+  for I := 0 to Names.Count - 1 do
+    if Cache[Names[I]] <> nil then
+    begin
+      Fresh := Load(Names[I]);
+      if Fresh <> nil then
+        Cache[Names[I]].Assign(Fresh);
+    end;
+end;
+
+function Icon(const AName: string): THvifIcon;
+begin
+  if Cache = nil then
+    Cache := TDictionary<string, THvifIcon>.Create();
+  if Cache.TryGetValue(AName, Result) then
+    Exit;
+  Result := Load(AName);
+  Cache[AName] := Result;
 end;
 
 function Extension(const AFileName: string): string;

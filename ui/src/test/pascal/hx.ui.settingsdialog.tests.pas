@@ -13,7 +13,7 @@ uses
   SysUtils, blaise.testing,
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.dialogs,
+  cui.widgets.dialogs, cui.widgets.controls,
   hx.core.settings, hx.ui.settingsdialog;
 
 type
@@ -27,6 +27,7 @@ type
     function Driver(ASettings: TIdeSettings): TSettingsDialog;
   published
     procedure TestPages;
+    procedure TestAppearanceChoice;
     procedure TestOpenProjectChoice;
     procedure TestKeymap;
     procedure TestCancelChangesNothing;
@@ -59,10 +60,29 @@ var
   Dlg: TSettingsDialog;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  AssertEquals(2, Dlg.PageCount());
-  AssertEquals('System Settings', Dlg.PageTitle(0));
-  AssertEquals('Keymap', Dlg.PageTitle(1));
-  AssertTrue('the first page shown', Dlg.SameWindow.Visible);
+  AssertEquals(3, Dlg.PageCount());
+  AssertEquals('Appearance', Dlg.PageTitle(0));
+  AssertEquals('System Settings', Dlg.PageTitle(1));
+  AssertEquals('Keymap', Dlg.PageTitle(2));
+  AssertTrue('the first page shown', Dlg.LightTheme.IsEffectivelyVisible());
+  AssertFalse('the others hidden', Dlg.SameWindow.IsEffectivelyVisible());
+end;
+
+procedure TSettingsDialogTests.TestAppearanceChoice;
+var
+  Dlg: TSettingsDialog;
+  S: TIdeSettings;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertTrue('light by default', Dlg.LightTheme.Checked);
+  Dlg.DarkTheme.Checked := True;
+  AssertFalse('one theme at a time', Dlg.LightTheme.Checked);
+  Dlg.Done(drOK);
+  AssertTrue(FApplied.Appearance = apDark);
+  S := TIdeSettings.Create();
+  S.Appearance := apDark;
+  Dlg := Driver(S);
+  AssertTrue('shows the current theme', Dlg.DarkTheme.Checked);
 end;
 
 procedure TSettingsDialogTests.TestOpenProjectChoice;
@@ -83,7 +103,7 @@ var
   Dlg: TSettingsDialog;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  Dlg.ShowPage(1);
+  Dlg.ShowPage(2);
   AssertTrue(Dlg.KeymapList.Visible);
   AssertTrue(Dlg.KeymapList.ItemCount() >= 2);
   Dlg.KeymapList.ItemIndex := Dlg.KeymapIndexOf('intellij-macos');

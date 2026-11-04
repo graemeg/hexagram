@@ -19,6 +19,7 @@ type
     procedure TestSaveAndLoad;
     procedure TestRecentProjects;
     procedure TestBadFileGivesDefaults;
+    procedure TestAppearance;
   end;
 
 implementation
@@ -30,6 +31,7 @@ begin
   S := LoadSettings(TMemoryFileSystem.Create(), '/home/u/.config/hexagram/settings.json');
   AssertTrue('a project replaces the window by default', S.OpenProject = opSameWindow);
   AssertEquals(0, S.RecentProjects.Count);
+  AssertTrue('light by default', S.Appearance = apLight);
 end;
 
 procedure TSettingsTests.TestSaveAndLoad;
@@ -73,6 +75,21 @@ begin
   F := TMemoryFileSystem.Create();
   F.AddFile('/c/settings.json', '{ not json');
   AssertTrue(LoadSettings(F, '/c/settings.json').OpenProject = opSameWindow);
+end;
+
+procedure TSettingsTests.TestAppearance;
+var
+  F: TMemoryFileSystem;
+  S: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  S.Appearance := apDark;
+  SaveSettings(F, '/c/settings.json', S);
+  AssertTrue('saved as words', Pos('"dark"', F.ReadText('/c/settings.json')) >= 0);
+  AssertTrue(LoadSettings(F, '/c/settings.json').Appearance = apDark);
+  F.AddFile('/c/settings.json', '{ "appearance": "purple" }');
+  AssertTrue('an unknown value is light', LoadSettings(F, '/c/settings.json').Appearance = apLight);
 end;
 
 initialization
