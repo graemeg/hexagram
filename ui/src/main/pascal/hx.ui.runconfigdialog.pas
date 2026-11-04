@@ -250,7 +250,7 @@ begin
   AddButton('Run', drYes);
   AddButton('Debug', drNo);
   AddButton('Cancel', drCancel);
-  B := AddButton('Apply', drNone);
+  B := AddButton('Apply', drApply);
   AddButton('OK', drOK, True);
   OnResult := procedure [Weak Self] (AResult: TDialogResult)
     begin
@@ -421,7 +421,7 @@ procedure TRunConfigDialog.Finished_(AResult: TDialogResult);
 var
   Name: string;
 begin
-  if AResult = drNone then
+  if AResult = drApply then
   begin
     Apply();
     Exit;

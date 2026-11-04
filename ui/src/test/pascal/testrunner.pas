@@ -20,6 +20,7 @@ uses
   hx.ui.runpanel.tests,
   hx.ui.debugpanel.tests,
   hx.ui.runconfigdialog.tests,
+  hx.ui.settingsdialog.tests,
   hx.ui.testpanel.tests;
 
 begin

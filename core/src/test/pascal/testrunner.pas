@@ -24,7 +24,8 @@ uses
   hx.core.breakpoints.tests,
   hx.core.debugsession.tests,
   hx.core.diff.tests,
-  hx.core.diskchange.tests;
+  hx.core.diskchange.tests,
+  hx.core.settings.tests;
 
 begin
   Halt(RunAll());

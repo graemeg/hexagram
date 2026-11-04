@@ -127,7 +127,7 @@ begin
   AssertEquals('Unnamed', FDlg.NameEdit.Text);
   FDlg.RemoveConfig();
   AssertEquals(2, FDlg.ConfigCount());
-  FDlg.Apply();
+  FDlg.Done(drApply);
   AssertEquals('Apply saves without closing', 2, FSaved.Count);
   AssertTrue(FWin.PopupCount() > 0);
 end;
