@@ -107,6 +107,18 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   '.'"), inside a closure or not.
 | Fixed, `4d161291`
 | hx.ui.mainwindow used a local; no longer needed.
+
+| 12
+| A constant declared in a routine is "Undeclared" inside an anonymous
+  method written in it (the literal's body is analysed at module scope).
+| Fixed on `ci/closure-consts` (`8016e753`), awaiting CI
+| hx.index.usages.tests keeps its source text at unit level.
+
+| 13
+| `TDictionary.Remove` shifted every later entry and dropped the hash
+  index, so removing and looking up in turn was quadratic.
+| Fixed, `55e46944`
+| hexagram-cli token-check marked matches in a second dictionary.
 |===
 
 Language limits met (documented, not defects): every closure in one frame
