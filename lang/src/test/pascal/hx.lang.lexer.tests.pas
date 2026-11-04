@@ -70,6 +70,7 @@ begin
   AssertEquals('contextual words are identifiers', 'ident:property ident:private ident:static',
     Show('property private static'));
   AssertEquals('exit:Exit ident:_x1', Show('Exit _x1'));
+  AssertEquals('reserved, as the compiler has it', 'external:external virtual:virtual', Show('external virtual'));
 end;
 
 procedure TLexerTests.TestNumbers;

@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.resolve, hx.core.text;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.core.text;
 
 type
   TCliDebugView = class(IDebugView)
@@ -85,6 +85,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli parse-check [--fuzz <n>] [--seed <s>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli parse-bench <file>');
   WriteLn(StdErr, '       hexagram-cli resolve-check [--compiler <blaise>] [--unit-path <dir>]... [--show <n>] <file | directory>...');
+  WriteLn(StdErr, '       hexagram-cli token-check [--compiler <blaise>] [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -682,6 +683,216 @@ begin
     Result := 0;
 end;
 
+{ token-check: Hexagram's lexer (conditionals applied) against the
+  compiler's (`blaise --emit-tokens`), token by token at the same line and
+  column: the same class (identifier, number, string, asm block, or the
+  keyword or symbol itself).  Exit 0 when every token agrees. }
+function RunTokenCheck(): Int;
+var
+  I, J, K, Show, Shown, Compared, Agreed, Failed, OnlyCompiler, OnlyHexagram, Line, Col, AsmEnd: Int;
+  Compiler, Path, Text, TokPath, Key, Want, Got: string;
+  Inputs, Files, Fields, Lines: TList<string>;
+  Theirs: TDictionary<string, string>;
+  Matched, Directives: TDictionary<string, Boolean>;
+  Mine: TList<TLexToken>;
+  Starts: TList<Int>;
+  Fs: TLocalFileSystem;
+  Runner: TLocalProcessRunner;
+  Args: TArgs;
+  R: TProcessResult;
+  T: TLexToken;
+
+  function SplitTabs(const S: string): TList<string>;
+  var
+    P, Q: Int;
+  begin
+    Result := TList<string>.Create();
+    P := 0;
+    for Q := 0 to Length(S) do
+      if (Q = Length(S)) or (S[Q] = 9) then
+      begin
+        Result.Add(Copy(S, P, Q - P));
+        P := Q + 1;
+      end;
+  end;
+
+  function TheirClass(const AKind: string): string;
+  begin
+    if AKind = 'identifier' then
+      Result := 'identifier'
+    else if (AKind = 'integer literal') or (AKind = 'float literal') then
+      Result := 'number'
+    else if AKind = 'string literal' then
+      Result := 'string'
+    else
+      Result := LowerCase(AKind);
+  end;
+
+  function MyClass(const AToken: TLexToken): string;
+  begin
+    case AToken.Kind of
+      skIdent: Result := 'identifier';
+      skNumber: Result := 'number';
+      skString, skTextBlock: Result := 'string';
+    else
+      Result := LowerCase(Copy(Text, AToken.Start, AToken.Len));
+    end;
+  end;
+
+begin
+  Compiler := DefaultBlaiseCompiler();
+  Show := 30;
+  Inputs := TList<string>.Create();
+  I := 2;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--compiler') and (I < ParamCount()) then
+    begin
+      Compiler := ParamStr(I + 1);
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--show') and (I < ParamCount()) then
+    begin
+      Show := StrToIntDef(ParamStr(I + 1), 30);
+      I := I + 1;
+    end
+    else
+      Inputs.Add(ParamStr(I));
+    I := I + 1;
+  end;
+  if Inputs.Count = 0 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Fs := TLocalFileSystem.Create();
+  Files := TList<string>.Create();
+  for I := 0 to Inputs.Count - 1 do
+    if EndsWith(LowerCase(Inputs[I]), '.pas') then
+      Files.Add(ExpandFileName(Inputs[I]))
+    else
+    begin
+      Lines := FindFiles(ExpandFileName(Inputs[I]), '*.pas');
+      for J := 0 to Lines.Count - 1 do
+        Files.Add(Lines[J]);
+    end;
+  Runner := TLocalProcessRunner.Create();
+  TokPath := GetTempDir() + 'hexagram-token-check.tokens';
+  Compared := 0;
+  Agreed := 0;
+  Failed := 0;
+  OnlyCompiler := 0;
+  OnlyHexagram := 0;
+  Shown := 0;
+  for I := 0 to Files.Count - 1 do
+  begin
+    Path := Files[I];
+    { --emit-tokens on its own only lexes. }
+    SetLength(Args, 4);
+    Args[0] := '--emit-tokens';
+    Args[1] := TokPath;
+    Args[2] := '--source';
+    Args[3] := Path;
+    if Fs.Exists(TokPath) then
+      DeleteFile(TokPath);
+    R := Runner.Run(Compiler, Args);
+    if not Fs.Exists(TokPath) then
+    begin
+      WriteLn('not lexed: ', Path);
+      Failed := Failed + 1;
+      Continue;
+    end;
+    Text := Fs.ReadText(Path);
+    Starts := TList<Int>.Create();
+    Starts.Add(0);
+    for J := 0 to Length(Text) - 1 do
+      if Text[J] = 10 then
+        Starts.Add(J + 1);
+    Theirs := TDictionary<string, string>.Create();
+    Matched := TDictionary<string, Boolean>.Create();
+    Directives := TDictionary<string, Boolean>.Create();
+    Lines := SplitLines(Fs.ReadText(TokPath));
+    for J := 0 to Lines.Count - 1 do
+    begin
+      Fields := SplitTabs(Lines[J]);
+      if Fields.Count >= 3 then
+        Theirs[Fields[0] + ':' + Fields[1]] := TheirClass(Fields[2]);
+    end;
+    Mine := Lex(Text);
+    ApplyConditionals(Mine, Text, DefaultDefines());
+    AsmEnd := -1;
+    Line := 0;
+    for J := 0 to Mine.Count - 1 do
+    begin
+      T := Mine[J];
+      if T.Start < AsmEnd then
+        Continue;
+      { Tokens come in order: the line only moves on. }
+      while (Line + 1 < Starts.Count) and (Starts[Line + 1] <= T.Start) do
+        Line := Line + 1;
+      Col := T.Start - Starts[Line] + 1;
+      Key := IntToStr(Line + 1) + ':' + IntToStr(Col);
+      { The tokens an EMBED stands for sit at its directive. }
+      if T.Kind = skDirective then
+        Directives[Key] := True;
+      if IsTrivia(T.Kind) then
+        Continue;
+      Compared := Compared + 1;
+      Got := MyClass(T);
+      if not Theirs.TryGetValue(Key, Want) then
+      begin
+        OnlyHexagram := OnlyHexagram + 1;
+        Want := '(none)';
+      end
+      else
+      begin
+        Matched[Key] := True;
+        { The compiler takes an asm block whole: skip ours up to its end. }
+        if Want = 'asm block' then
+        begin
+          K := J + 1;
+          while (K < Mine.Count) and not ((Mine[K].Kind = skKwEnd)) do
+            K := K + 1;
+          if K < Mine.Count then
+            AsmEnd := Mine[K].Start + Mine[K].Len;
+          if Got = 'asm' then
+            Got := 'asm block';
+        end;
+      end;
+      if Got = Want then
+        Agreed := Agreed + 1
+      else if Shown < Show then
+      begin
+        WriteLn(Path, ':', Line + 1, ':', Col, ' ', Copy(Text, T.Start, T.Len), ': compiler ', Want,
+          '; hexagram ', Got);
+        Shown := Shown + 1;
+      end;
+    end;
+    for Key in Theirs.Keys() do
+    begin
+      if Matched.ContainsKey(Key) or Directives.ContainsKey(Key) then
+        Continue;
+      OnlyCompiler := OnlyCompiler + 1;
+      if Shown < Show then
+      begin
+        WriteLn(Path, ':', Key, ' compiler ', Theirs[Key], '; hexagram (none)');
+        Shown := Shown + 1;
+      end;
+    end;
+  end;
+  if Fs.Exists(TokPath) then
+    DeleteFile(TokPath);
+  WriteLn(Files.Count, ' files (', Failed, ' not lexed), ', Compared, ' tokens compared');
+  if Compared > 0 then
+    WriteLn('agreed ', Agreed, ' (', Format('%.2f', [100.0 * Agreed / Compared]), '%), only the compiler''s ', OnlyCompiler,
+      ', only Hexagram''s ', OnlyHexagram);
+  if (Agreed = Compared) and (OnlyCompiler = 0) and (Failed = 0) then
+    Result := 0
+  else
+    Result := 1;
+end;
+
+
 { The resolver against the compiler (docs/plan.adoc, "Language engine",
   parity test 3): each file is compiled with --check --emit-xref, and every
   name the compiler resolved is resolved by Hexagram too; the declarations
@@ -974,6 +1185,8 @@ begin
     Halt(RunParseBench());
   if ParamStr(1) = 'resolve-check' then
     Halt(RunResolveCheck());
+  if ParamStr(1) = 'token-check' then
+    Halt(RunTokenCheck());
   Usage();
   Halt(2);
 end.

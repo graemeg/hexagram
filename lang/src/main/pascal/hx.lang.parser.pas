@@ -332,7 +332,7 @@ function TParser.AtDirective(): Boolean;
 var
   I: Int;
 begin
-  if (Cur() = skKwVirtual) or (Cur() = skKwOverride) then
+  if (Cur() = skKwVirtual) or (Cur() = skKwOverride) or (Cur() = skKwExternal) then
     Exit(True);
   if Cur() <> skIdent then
     Exit(False);
@@ -782,7 +782,7 @@ begin
   Result := False;
   while AtDirective() do
   begin
-    if IsWord('forward') or IsWord('external') then
+    if IsWord('forward') or (Cur() = skKwExternal) then
       Result := True;
     while not AtEnd() and (Cur() <> skSemi) and not AtRoutine() and not AtDeclarationEnd() do
       Bump();

@@ -29,7 +29,7 @@ type
     skDot, skDotDot, skCaret, skAt, skAmp, skStarStar, skAtAt,
     skKwAnd, skKwArray, skKwAs, skKwAsm, skKwBegin, skKwBreak, skKwCase, skKwClass,
     skKwConst, skKwConstructor, skKwContinue, skKwDestructor, skKwDiv, skKwDo,
-    skKwDownto, skKwElse, skKwEnd, skKwExcept, skKwExit, skKwFinalization,
+    skKwDownto, skKwElse, skKwEnd, skKwExcept, skKwExit, skKwExternal, skKwFinalization,
     skKwFinally, skKwFor, skKwFunction, skKwIf, skKwImplementation, skKwIn,
     skKwInherited, skKwInitialization, skKwInterface, skKwIs, skKwMod, skKwNil,
     skKwNot, skKwOf, skKwOr, skKwOut, skKwOverride, skKwPacked, skKwProcedure,
@@ -73,7 +73,7 @@ const
   KeywordText: array[skKwAnd..skKwXor] of string = (
     'and', 'array', 'as', 'asm', 'begin', 'break', 'case', 'class',
     'const', 'constructor', 'continue', 'destructor', 'div', 'do',
-    'downto', 'else', 'end', 'except', 'exit', 'finalization',
+    'downto', 'else', 'end', 'except', 'exit', 'external', 'finalization',
     'finally', 'for', 'function', 'if', 'implementation', 'in',
     'inherited', 'initialization', 'interface', 'is', 'mod', 'nil',
     'not', 'of', 'or', 'out', 'override', 'packed', 'procedure',

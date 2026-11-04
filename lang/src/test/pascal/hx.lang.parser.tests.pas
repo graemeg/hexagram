@@ -405,6 +405,12 @@ begin
   AssertTrue('Limit is the class''s: ' + D, Has(D, '(RoutineHeader procedure Grow (ParamList ( )) ;)) (ConstSection const'));
   AssertTrue('Twice has a body: ' + D, Has(D, '(Block (TypeSection type'));
   AssertTrue('Show too: ' + D, Has(D, ';) (Block (CompoundStatement begin end)) ;)'));
+  { An external routine has no body. }
+  Src := 'unit u;' + #10 + 'interface' + #10 + 'implementation' + #10 +
+    'function getpid(): Int32; cdecl; external ''c'' name ''getpid'';' + #10 +
+    'procedure P();' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.';
+  G := Parse(Src);
+  AssertEquals('external: no errors: ' + DumpTree(G), 0, ErrorCount(G));
 end;
 
 initialization
