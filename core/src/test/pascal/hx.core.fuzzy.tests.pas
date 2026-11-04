@@ -69,6 +69,10 @@ begin
   AssertTrue('initials', Score('tce', 'TCodeEditor') >= Score('tce', 'xtcex'));
   AssertTrue('initials and more', Score('tcoded', 'TCodeEditor') > 0);
   AssertTrue('hump beats subsequence', Score('ce', 'TCodeEditor') > Score('ce', 'TColour'));
+  { A capital before a lower-case letter starts a word after another
+    capital too: TShape is T and Shape, HTMLParser HTML and Parser. }
+  AssertTrue('after a type''s T', Score('sha', 'TShape') > Score('sha', 'MaxShapes'));
+  AssertTrue('after an acronym', Score('parser', 'HTMLParser') > Score('parser', 'xparserx'));
 end;
 
 procedure TFuzzyTests.TestDottedUnitNames;

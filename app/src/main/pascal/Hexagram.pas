@@ -81,6 +81,7 @@ begin
     DefaultDebugAdapter(), DefaultKeymap());
   Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
   Result.ToolchainDirs := CompilerUnitPaths(TLocalProcessRunner.Create(), DefaultBlaiseCompiler());
+  Result.StartIndexing();
   Result.Watcher := TNativeFileWatcher.Create();
   Result.UseSettings(Settings, DefaultSettingsPath());
   Result.OnOpenProject := function (const AProjectFile: string): Boolean

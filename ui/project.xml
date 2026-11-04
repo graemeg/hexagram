@@ -12,6 +12,7 @@
   <moduleDependencies>
     <module>../project-model</module>
     <module>../lang</module>
+    <module>../index</module>
   </moduleDependencies>
 
   <dependencies>

@@ -24,7 +24,7 @@ uses
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals;
+  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.core.fuzzy;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -48,6 +48,22 @@ type
   public
     constructor Create(AChecker: ICodeChecker; AProject: TProject; AFiles: TList<TProjectFile>;
       const APath: string; APlatform: IPlatform; ADone: TCheckDone);
+  end;
+
+  TIndexDone = reference to procedure(AIndex: TCodeIndex);
+
+  { Builds the code index of a set of files on a worker thread; ADone runs
+    on the UI thread with it. }
+  TIndexJob = class(TThread)
+  private
+    FPaths: TList<string>;
+    FFs: IFileSystem;
+    FPlatform: IPlatform;
+    FDone: TIndexDone;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(APaths: TList<string>; AFs: IFileSystem; APlatform: IPlatform; ADone: TIndexDone);
   end;
 
   THexagramWindow = class(TWindow)
@@ -119,6 +135,11 @@ type
     FDiskWatch: TDiskWatch;
     procedure SetWatcher(AValue: IFileWatcher);
     FCheckJob: TThread;
+    FIndex: TCodeIndex;
+    FIndexJob: TThread;
+    function IndexPaths(): TList<string>;
+    procedure IndexReady(AIndex: TCodeIndex);
+    function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
     FCheckAgain: string;
     FProblems: TList<TDiagnostic>;
     { Syntax errors from the language engine, per path, as offsets. }
@@ -222,6 +243,10 @@ type
     { Where the compiler finds units on its own (its stdlib and RTL): Go to
       Declaration looks there after the project, and opens them read-only. }
     property ToolchainDirs: TList<string> read FToolchainDirs write FToolchainDirs;
+    { Index the project, its libraries and the toolchain's units for Go to
+      Class and Go to Symbol: on a worker thread, or here and now (tests). }
+    procedure StartIndexing(ABackground: Boolean = True);
+    property CodeIndex: TCodeIndex read FIndex;
     { The Structure tool window (Alt+7): the active file's declarations. }
     property Structure: TTreeView read FStructure;
     function StructureVisible(): Boolean;
@@ -320,6 +345,38 @@ begin
       Found := TList<TDiagnostic>.Create();
   end;
   Post(Found);
+end;
+
+constructor TIndexJob.Create(APaths: TList<string>; AFs: IFileSystem; APlatform: IPlatform; ADone: TIndexDone);
+begin
+  FPaths := APaths;
+  FFs := AFs;
+  FPlatform := APlatform;
+  FDone := ADone;
+  inherited Create(False);
+end;
+
+procedure TIndexJob.Execute;
+var
+  X: TCodeIndex;
+  P: string;
+  Done: TIndexDone;
+begin
+  X := TCodeIndex.Create();
+  for P in FPaths do
+    try
+      X.Update(P, FFs.ReadText(P));
+    except
+      on E: Exception do
+        ;
+    end;
+  Done := FDone;
+  FPlatform.InvokeLater(procedure () begin Done(X); end);
+end;
+
+function IsPascalSource(const APath: string): Boolean;
+begin
+  Result := EndsWith(LowerCase(APath), '.pas') or EndsWith(LowerCase(APath), '.pp');
 end;
 
 function IsWordByte(B: Int): Boolean;
@@ -895,6 +952,8 @@ begin
   if D = nil then
     Exit;
   FSyntaxErrors[APath] := SyntaxErrors(TreeOf(D));
+  if (FIndex <> nil) and IsPascalSource(APath) then
+    FIndex.Update(APath, D.Editor.Text, TreeOf(D));
   UpdateFolds(D);
   ApplyProblems(D);
   UpdateStatus();
@@ -1130,6 +1189,100 @@ begin
   FSelLastStart := S;
   FSelLastEnd := E;
   D.Editor.SetSelection(PosOfOffset(D.Editor.Text, S), PosOfOffset(D.Editor.Text, E));
+end;
+
+function THexagramWindow.IndexPaths(): TList<string>;
+var
+  I: Int;
+  D: string;
+  E: TDirEntry;
+begin
+  Result := TList<string>.Create();
+  for I := 0 to FFiles.Count - 1 do
+    if IsPascalSource(FFiles[I].Path) then
+      Result.Add(FFiles[I].Path);
+  for D in FToolchainDirs do
+    if FFs.IsDirectory(D) then
+      for E in FFs.List(D) do
+        if not E.IsDir and IsPascalSource(E.Name) then
+          Result.Add(JoinPath(D, E.Name));
+end;
+
+procedure THexagramWindow.StartIndexing(ABackground: Boolean);
+var
+  X: TCodeIndex;
+  P: string;
+begin
+  if not ABackground then
+  begin
+    X := TCodeIndex.Create();
+    for P in IndexPaths() do
+      try
+        X.Update(P, FFs.ReadText(P));
+      except
+        on E: EFileError do
+          ;
+      end;
+    IndexReady(X);
+    Exit;
+  end;
+  if FIndexJob <> nil then
+    Exit;
+  FStatus.SetField(0, 'Indexing…');
+  FIndexJob := TIndexJob.Create(IndexPaths(), FFs, Backend(),
+    procedure [Weak Self] (AIndex: TCodeIndex)
+    begin
+      if Self <> nil then
+        Self.IndexReady(AIndex);
+    end);
+end;
+
+procedure THexagramWindow.IndexReady(AIndex: TCodeIndex);
+begin
+  if FIndexJob <> nil then
+  begin
+    FIndexJob.WaitFor();
+    FIndexJob := nil;
+    FStatus.SetField(0, 'Indexed ' + IntToStr(AIndex.FileCount()) + ' files');
+  end;
+  FIndex := AIndex;
+end;
+
+function SymbolIcon(const S: TCodeSymbol): string;
+var
+  It: TOutlineItem;
+begin
+  It.Kind := S.Kind;
+  if S.Container <> '' then
+    It.Depth := 1
+  else
+    It.Depth := 0;
+  Result := OutlineIcon(It);
+end;
+
+{ Declarations from the index, as it ranks them: the name, then the type
+  it belongs to, its signature and its unit. }
+function THexagramWindow.SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
+var
+  S: TCodeSymbol;
+  It: TChooserItem;
+  Score: Int;
+begin
+  Result := TChooserItems.Create();
+  if FIndex = nil then
+    Exit;
+  for S in FIndex.FindSymbols(APattern, ATypesOnly, 100) do
+  begin
+    It.Text := S.Name;
+    It.Detail := S.Detail + '  ' + S.UnitName;
+    if S.Container <> '' then
+      It.Detail := S.Container + S.Detail + '  ' + S.UnitName;
+    It.Key := 'symbol:' + IntToStr(S.Offset) + ':' + S.Path;
+    It.Icon := Icon(SymbolIcon(S));
+    if not FuzzyMatch(APattern, S.Name, Score, It.Positions) then
+      SetLength(It.Positions, 0);
+    Result.Add(It);
+  end;
 end;
 
 function THexagramWindow.InToolchain(const APath: string): Boolean;
@@ -1995,6 +2148,9 @@ begin
     Initial := D.Editor.SelectedText();
   C := TChooserPopup.Create(ATitle, APlaceholder, AProvider,
     procedure [Weak Self] (const AItem: TChooserItem)
+    var
+      Rest: string;
+      Colon: Int;
     begin
       if Self = nil then
         Exit;
@@ -2004,6 +2160,13 @@ begin
         Self.DebugConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 6, Length(AItem.Key) - 6)))
       else if Pos('offset:', AItem.Key) = 0 then
         Self.JumpToOffset(StrToIntDef(Copy(AItem.Key, 7, Length(AItem.Key) - 7), 0))
+      else if Pos('symbol:', AItem.Key) = 0 then
+      begin
+        Rest := Copy(AItem.Key, 7, Length(AItem.Key) - 7);
+        Colon := Pos(':', Rest);
+        Self.Jump(Copy(Rest, Colon + 1, Length(Rest) - Colon - 1), -1, 0);
+        Self.JumpToOffset(StrToIntDef(Copy(Rest, 0, Colon), 0));
+      end
       else if Pos('run:', AItem.Key) = 0 then
         Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
       else
@@ -2552,16 +2715,41 @@ begin
   FActions.Add('navigate.searchEverywhere', 'Search Everywhere', procedure [Weak Self] ()
     begin
       if Self <> nil then
-        Self.ShowChooser('Search Everywhere', 'Files and actions',
+        Self.ShowChooser('Search Everywhere', 'Files, symbols and actions',
           function (const APattern: string): TChooserItems
           var
             A: TChooserItems;
             I: Int;
           begin
             Result := Self.FileItems(APattern);
+            if APattern <> '' then
+            begin
+              A := Self.SymbolItems(APattern, False);
+              for I := 0 to A.Count - 1 do
+                if I < 30 then
+                  Result.Add(A[I]);
+            end;
             A := Self.ActionItems(APattern);
             for I := 0 to A.Count - 1 do
               Result.Add(A[I]);
+          end);
+    end);
+  FActions.Add('navigate.gotoClass', 'Go to Class…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Classes', 'Type a class name',
+          function (const APattern: string): TChooserItems
+          begin
+            Result := Self.SymbolItems(APattern, True);
+          end);
+    end);
+  FActions.Add('navigate.gotoSymbol', 'Go to Symbol…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowChooser('Symbols', 'Type a symbol name (Type.member for a member)',
+          function (const APattern: string): TChooserItems
+          begin
+            Result := Self.SymbolItems(APattern, False);
           end);
     end);
   FActions.Add('navigate.gotoFile', 'Go to File…', procedure [Weak Self] ()
@@ -2968,7 +3156,9 @@ begin
   end;
   M := ABar.AddMenu('&Navigate');
   MenuAction(M, 'navigate.searchEverywhere');
+  MenuAction(M, 'navigate.gotoClass');
   MenuAction(M, 'navigate.gotoFile');
+  MenuAction(M, 'navigate.gotoSymbol');
   MenuAction(M, 'navigate.fileStructure');
   MenuAction(M, 'navigate.declaration');
   MenuAction(M, 'navigate.implementation');

@@ -64,7 +64,9 @@ begin
   C := AText[AIndex];
   P := AText[AIndex - 1];
   Result := IsSeparator(P) or (IsLower(P) and IsUpper(C)) or (IsDigit(C) and not IsDigit(P)) or
-    (IsDigit(P) and not IsDigit(C) and not IsSeparator(C));
+    (IsDigit(P) and not IsDigit(C) and not IsSeparator(C)) or
+    { The last capital of a run, before a lower-case letter: TShape's S. }
+    (IsUpper(P) and IsUpper(C) and (AIndex + 1 < Length(AText)) and IsLower(AText[AIndex + 1]));
 end;
 
 { Match ALower[APi..] in the text from ATi on, each character either at a

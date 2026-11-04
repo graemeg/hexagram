@@ -11,5 +11,6 @@
     <module>../project-model</module>
     <module>../adapters</module>
     <module>../lang</module>
+    <module>../index</module>
   </moduleDependencies>
 </project>

@@ -102,3 +102,17 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Done | Go to Declaration into the Blaise stdlib and RTL | After the project and its PasBuild libraries, unit look-up searches the directories the compiler reports with `blaise --print-unit-paths` (its `blaise.cfg` beside the binary and in the home directory, `$BLAISE_RTL_SRC`, the RTL default), asked once per window.  Those files open read-only with a "Blaise toolchain" banner.  A compiler too old for the flag gives none.
 | Done | Token parity with `uLexer` | Blaise `--emit-tokens FILE` writes the lexer's tokens as the parser receives them (conditionals applied; on its own it only lexes).  `hexagram-cli token-check [--compiler <blaise>] <file \| directory>...` lexes each file (conditionals applied with the default defines) and compares token by token at each line and column: the same class (identifier, number, string, asm block, or the keyword or symbol itself).  Hexagram, canvas-ui, and Blaise's stdlib, compiler and tests: 691 files, 1,957,738 tokens, all agreeing, in about 12 s.  `external` is reserved, as in the compiler.  The front end as a library is still wanted for `blaise-guard`.
 |===
+
+== Phase 4: code graph and navigation
+
+[cols="1,3,3", options="header"]
+|===
+| State | Item | Notes
+
+| Done | Code index, in memory | `hexagram-index` (`hx.index.code`): per file its unit name, declarations (kind, name, the type a member belongs to, signature, position; an implementation is not another symbol) and identifier occurrences (name → offsets); fuzzy queries as Go to File ranks (a dotted pattern matches `Type.member`), types only for Go to Class.  `hexagram-cli index [--find <pattern>] <directory>...`: canvas-ui and the Blaise stdlib (234 files, 94,765 lines, 9,224 symbols) index cold in 1.65 s; a query takes 4 ms.
+| Done | Go to Class, Go to Symbol | Ctrl+N / Cmd+O and Ctrl+Alt+Shift+N / Cmd+Alt+O (Navigate menu), and the symbols in Search Everywhere: the project, its PasBuild libraries and the compiler's own units (`--print-unit-paths`), indexed on a worker thread when the window opens ("Indexing…" in the status bar); a file is re-indexed with each re-parse as it is edited.
+| Open | Persisted index | `<project>/.ide/index/` and a shared cache for library artefacts, keyed by content hash; warm start under 1 s.
+| Open | Find Usages, Show Usages, Highlight Usages | Candidates from the occurrence index, confirmed by the resolver.
+| Open | Go to Implementation and Super Method; Type and Call Hierarchy; Recent Locations; breadcrumbs |
+| Open | Re-index on external changes | File watcher events and new or deleted files.
+|===

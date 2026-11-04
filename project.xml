@@ -17,6 +17,7 @@
     <module>core</module>
     <!-- The language engine (Phase 3): lexer, lossless tree, parser. -->
     <module>lang</module>
+    <module>index</module>
     <module>project-model</module>
     <module>adapters</module>
     <module>ui</module>

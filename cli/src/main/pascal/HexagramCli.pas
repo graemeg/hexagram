@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.core.text;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.index.code, hx.core.text;
 
 type
   TCliDebugView = class(IDebugView)
@@ -86,6 +86,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli parse-bench <file>');
   WriteLn(StdErr, '       hexagram-cli resolve-check [--compiler <blaise>] [--unit-path <dir>]... [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli token-check [--compiler <blaise>] [--show <n>] <file | directory>...');
+  WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -683,6 +684,74 @@ begin
     Result := 0;
 end;
 
+{ index: a cold index of the directories' .pas files (the code graph's
+  first measure, docs/plan.adoc "Performance targets"), and with --find
+  the symbols a pattern matches, with the time the query took. }
+function RunIndex(): Int;
+var
+  I, J, Lines: Int;
+  Find, Text: string;
+  Inputs, Files: TList<string>;
+  Fs: TLocalFileSystem;
+  X: TCodeIndex;
+  T0, T: Int64;
+  Found: TCodeSymbols;
+  S: TCodeSymbol;
+begin
+  Find := '';
+  Inputs := TList<string>.Create();
+  I := 2;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--find') and (I < ParamCount()) then
+    begin
+      Find := ParamStr(I + 1);
+      I := I + 1;
+    end
+    else
+      Inputs.Add(ExpandFileName(ParamStr(I)));
+    I := I + 1;
+  end;
+  if Inputs.Count = 0 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Fs := TLocalFileSystem.Create();
+  Files := TList<string>.Create();
+  for I := 0 to Inputs.Count - 1 do
+    for Text in FindFiles(Inputs[I], '*.pas') do
+      Files.Add(Text);
+  X := TCodeIndex.Create();
+  Lines := 0;
+  T0 := MonotonicNowNs();
+  for I := 0 to Files.Count - 1 do
+  begin
+    Text := Fs.ReadText(Files[I]);
+    for J := 0 to Length(Text) - 1 do
+      if Text[J] = 10 then
+        Lines := Lines + 1;
+    X.Update(Files[I], Text);
+  end;
+  T := MonotonicNowNs() - T0;
+  WriteLn(X.FileCount(), ' files, ', Lines, ' lines, ', X.SymbolCount(), ' symbols, indexed in ',
+    Format('%.2f', [T / 1000000000.0]), ' s');
+  if Find <> '' then
+  begin
+    T0 := MonotonicNowNs();
+    Found := X.FindSymbols(Find, False, 20);
+    T := MonotonicNowNs() - T0;
+    for S in Found do
+      if S.Container <> '' then
+        WriteLn('  ', S.Container, '.', S.Name, S.Detail, '  ', S.UnitName)
+      else
+        WriteLn('  ', S.Name, S.Detail, '  ', S.UnitName);
+    WriteLn('found in ', Format('%.1f', [T / 1000000.0]), ' ms');
+  end;
+  Result := 0;
+end;
+
+
 { token-check: Hexagram's lexer (conditionals applied) against the
   compiler's (`blaise --emit-tokens`), token by token at the same line and
   column: the same class (identifier, number, string, asm block, or the
@@ -1187,6 +1256,8 @@ begin
     Halt(RunResolveCheck());
   if ParamStr(1) = 'token-check' then
     Halt(RunTokenCheck());
+  if ParamStr(1) = 'index' then
+    Halt(RunIndex());
   Usage();
   Halt(2);
 end.

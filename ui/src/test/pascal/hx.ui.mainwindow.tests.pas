@@ -55,6 +55,7 @@ type
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
     procedure TestGoToDeclarationInTheToolchain;
+    procedure TestGoToClassAndSymbol;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -555,6 +556,48 @@ begin
   D.RunFrames(1);
   AssertTrue('banner', D.Exists(srLabel,
     'Library source (read-only). Blaise toolchain  /opt/blaise/stdlib/strutils.pas'));
+end;
+
+{ Go to Class (Ctrl+N) and Go to Symbol (Ctrl+Alt+Shift+N) over the
+  index of the project, its libraries and the compiler's own units. }
+procedure TMainWindowTests.TestGoToClassAndSymbol;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TWidgetBox = class' + #10 + '    procedure Pack();' + #10 + '  end;' + #10 + 'implementation' + #10 +
+    'procedure TWidgetBox.Pack();' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.');
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FFs.AddFile('/opt/blaise/stdlib/strutils.pas', 'unit strutils;' + #10 + 'interface' + #10 +
+    'function Reversed(const S: string): string;' + #10 + 'implementation' + #10 +
+    'function Reversed(const S: string): string; begin Result := S; end;' + #10 + 'end.');
+  FWin.ToolchainDirs := Dirs;
+  FWin.StartIndexing(False);
+  D.PressChar('n', [mdControl]);
+  AssertTrue('Go to Class open', TopChooser() <> nil);
+  D.TypeText('twb');
+  AssertEquals('TWidgetBox', TopChooser().Item(0).Text);
+  AssertEquals('a class', 1, TopChooser().ItemCount());
+  D.PressKey(kcEnter, []);
+  AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+  AssertEquals('at its name', 3, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Col);
+  D.PressChar('n', [mdControl, mdAlt, mdShift]);
+  D.TypeText('revers');
+  AssertEquals('Reversed', TopChooser().Item(0).Text);
+  AssertTrue('its signature and unit: ' + TopChooser().Item(0).Detail,
+    Pos('strutils', TopChooser().Item(0).Detail) >= 0);
+  D.PressKey(kcEnter, []);
+  AssertEquals('into the stdlib', '/opt/blaise/stdlib/strutils.pas', FWin.Editors.Active().Path);
+  AssertTrue('read-only', FWin.Editors.Active().ReadOnly);
+  { Members, by Type.member too. }
+  D.PressChar('n', [mdControl, mdAlt, mdShift]);
+  D.TypeText('twidgetbox.p');
+  AssertEquals('Pack', TopChooser().Item(0).Text);
+  D.PressKey(kcEscape, []);
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;
