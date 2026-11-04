@@ -22,6 +22,9 @@ uses
   cui.graphics.png,
   cui.platform, cui.platform.headless, cui.platform.native,
   cui.toolkit.widget, cui.toolkit.testing,
+  { Screen readers (AT-SPI on Linux, NSAccessibility on macOS) and the
+    Metal renderer on macOS ($CUI_RENDERER=software keeps software). }
+  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
   hx.core.paths, hx.core.process, hx.core.files, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.adapters.watch,
