@@ -60,6 +60,7 @@ type
     procedure TestUsagesHighlightedAtTheCaret;
     procedure TestShowUsages;
     procedure TestGoToSuperMethod;
+    procedure TestTypeHierarchy;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
@@ -699,6 +700,36 @@ begin
   D.PressChar('u', [mdControl]);
   AssertEquals('the virtual method', 4, FWin.Editors.Active().Editor.Caret.Line);
   AssertEquals(14, FWin.Editors.Active().Editor.Caret.Col);
+end;
+
+{ Ctrl+H: the type's ancestors (root first), the type, and its subtypes
+  indented below it; choosing one goes there. }
+procedure TMainWindowTests.TestTypeHierarchy;
+var
+  D: TTestDriver;
+  I: Int;
+  Texts: string;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TBase = class(TObject)' + #10 + '  end;' + #10 +
+    '  TMid = class(TBase)' + #10 + '  end;' + #10 +
+    '  TLeaf = class(TMid)' + #10 + '  end;' + #10 +
+    '  TOther = class(TBase)' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 5, 4);
+  D.PressChar('h', [mdControl]);
+  AssertTrue('a popup', TopChooser() <> nil);
+  Texts := '';
+  for I := 0 to TopChooser().ItemCount() - 1 do
+    Texts := Texts + TopChooser().Item(I).Text + '|';
+  AssertEquals('TObject|TBase|TMid|  TLeaf|', Texts);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcEnter, []);
+  AssertEquals('to the subtype', 7, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 procedure TMainWindowTests.TestStructureToolWindow;

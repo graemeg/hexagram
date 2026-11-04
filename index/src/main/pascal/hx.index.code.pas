@@ -69,6 +69,14 @@ type
       dot matches Container.Name), best first, at most AMax; types only when
       ATypesOnly. }
     function FindSymbols(const APattern: string; ATypesOnly: Boolean; AMax: Int): TCodeSymbols;
+    { A type's ancestors (the class or interfaces it names, a generic's
+      arguments and a unit qualifier dropped), as written; empty when it is
+      not indexed. }
+    function Ancestors(const ATypeName: string): TList<string>;
+    { The type named ATypeName (any case); False when it is not indexed. }
+    function TypeSymbol(const ATypeName: string; out ASymbol: TCodeSymbol): Boolean;
+    { The types that name ATypeName among their ancestors, by name. }
+    function Subtypes(const ATypeName: string): TCodeSymbols;
     { The files that write AName as an identifier (any case). }
     function FilesMentioning(const AName: string): TList<string>;
     { Where APath writes AName; empty when it does not. }
@@ -76,6 +84,9 @@ type
   end;
 
 function IsTypeKind(AKind: TOutlineKind): Boolean;
+{ The type names in a heritage list as the outline writes it:
+  '(TList<TBase>,cui.IDraw)' gives TList and IDraw. }
+function HeritageNames(const ADetail: string): TList<string>;
 
 implementation
 
@@ -285,6 +296,93 @@ begin
         Scores.Delete(J);
       end;
     end;
+end;
+
+function HeritageNames(const ADetail: string): TList<string>;
+var
+  I, Depth: Int;
+  Cur: string;
+
+  procedure Flush();
+  var
+    Dot: Int;
+  begin
+    Cur := Trim(Cur);
+    Dot := Length(Cur) - 1;
+    while (Dot >= 0) and (Cur[Dot] <> Ord('.')) do
+      Dot := Dot - 1;
+    if Dot >= 0 then
+      Cur := Copy(Cur, Dot + 1, Length(Cur) - Dot - 1);
+    if Cur <> '' then
+      Result.Add(Cur);
+    Cur := '';
+  end;
+
+begin
+  Result := TList<string>.Create();
+  if (Length(ADetail) < 2) or (ADetail[0] <> Ord('(')) then
+    Exit;
+  Depth := 0;
+  Cur := '';
+  for I := 1 to Length(ADetail) - 1 do
+    case ADetail[I] of
+      60: Depth := Depth + 1;   { < }
+      62: Depth := Depth - 1;   { > }
+      44: if Depth = 0 then Flush();   { , }
+      41: if Depth = 0 then             { ) }
+          begin
+            Flush();
+            Break;
+          end;
+    else
+      if Depth = 0 then
+        Cur := Cur + Copy(ADetail, I, 1);
+    end;
+end;
+
+function TCodeIndex.TypeSymbol(const ATypeName: string; out ASymbol: TCodeSymbol): Boolean;
+var
+  F: TIndexedFile;
+  S: TCodeSymbol;
+begin
+  for F in FFiles.Values() do
+    for S in F.Symbols do
+      if IsTypeKind(S.Kind) and (S.Container = '') and SameText(S.Name, ATypeName) then
+      begin
+        ASymbol := S;
+        Exit(True);
+      end;
+  Result := False;
+end;
+
+function TCodeIndex.Ancestors(const ATypeName: string): TList<string>;
+var
+  F: TIndexedFile;
+  S: TCodeSymbol;
+begin
+  for F in FFiles.Values() do
+    for S in F.Symbols do
+      if IsTypeKind(S.Kind) and (S.Container = '') and SameText(S.Name, ATypeName) then
+        Exit(HeritageNames(S.Detail));
+  Result := TList<string>.Create();
+end;
+
+function TCodeIndex.Subtypes(const ATypeName: string): TCodeSymbols;
+var
+  F: TIndexedFile;
+  S: TCodeSymbol;
+  A: string;
+begin
+  Result := TCodeSymbols.Create();
+  for F in FFiles.Values() do
+    for S in F.Symbols do
+      if IsTypeKind(S.Kind) and (S.Container = '') then
+        for A in HeritageNames(S.Detail) do
+          if SameText(A, ATypeName) then
+          begin
+            Result.Add(S);
+            Break;
+          end;
 end;
 
 function TCodeIndex.FilesMentioning(const AName: string): TList<string>;

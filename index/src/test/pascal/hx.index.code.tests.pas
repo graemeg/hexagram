@@ -22,6 +22,7 @@ type
     procedure TestQualifiedPattern;
     procedure TestUpdateAndRemove;
     procedure TestFilesMentioning;
+    procedure TestTypeHierarchy;
   end;
 
 implementation
@@ -59,6 +60,19 @@ const
     'begin' + #10 +
     '  WriteLn(S.Area(), ''Area'')' + #10 +
     'end.';
+
+function JoinNames(L: TList<string>): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to L.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + ' ';
+    Result := Result + L[I];
+  end;
+end;
 
 function TCodeIndexTests.Names(L: TList<TCodeSymbol>): string;
 var
@@ -148,6 +162,34 @@ begin
   AssertEquals(Pos('Area(), ', Main), X.OccurrencesIn('/w/main.pas', 'Area')[0]);
   AssertEquals(1, X.FilesMentioning('MaxShapes').Count);
   AssertEquals(0, X.FilesMentioning('Nowhere').Count);
+end;
+
+{ Ancestors from the heritage list (a generic's arguments and a unit
+  qualifier dropped); subtypes across files. }
+procedure TCodeIndexTests.TestTypeHierarchy;
+var
+  X: TCodeIndex;
+  S: TCodeSymbol;
+begin
+  X := TCodeIndex.Create();
+  X.Update('/w/a.pas', 'unit a;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  IDraw = interface' + #10 + '  end;' + #10 +
+    '  TBase = class(TObject, IDraw)' + #10 + '  end;' + #10 +
+    '  TItems = class(TList<TBase>)' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  X.Update('/w/b.pas', 'unit b;' + #10 + 'interface' + #10 + 'uses a;' + #10 + 'type' + #10 +
+    '  TMid = class(a.TBase)' + #10 + '  end;' + #10 +
+    '  TLeaf = class(TMid)' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  AssertEquals('TObject IDraw', JoinNames(X.Ancestors('TBase')));
+  AssertEquals('a generic''s base', 'TList', JoinNames(X.Ancestors('TItems')));
+  AssertEquals('a unit qualifier dropped', 'TBase', JoinNames(X.Ancestors('TMid')));
+  AssertEquals('direct subtypes', 'TMid', Names(X.Subtypes('tbase')));
+  AssertEquals('of an interface', 'TBase', Names(X.Subtypes('IDraw')));
+  AssertEquals('', Names(X.Subtypes('TLeaf')));
+  AssertTrue(X.TypeSymbol('tleaf', S));
+  AssertEquals('/w/b.pas', S.Path);
+  AssertFalse('not indexed', X.TypeSymbol('TObject', S));
+  X.Remove('/w/b.pas');
+  AssertEquals('kept current', '', Names(X.Subtypes('TBase')));
 end;
 
 initialization

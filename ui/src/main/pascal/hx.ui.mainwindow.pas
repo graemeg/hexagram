@@ -142,6 +142,7 @@ type
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
     procedure FindUsagesAtCaret();
     procedure GoToSuperMethod();
+    procedure ShowTypeHierarchy();
     procedure ShowUsagesAtCaret();
     function UsagesAtCaret(out AName: string): TList<TSearchHit>;
     FCheckAgain: string;
@@ -1394,6 +1395,108 @@ begin
   end;
 end;
 
+{ Ctrl+H: the type at the caret (the name there, else the type around it)
+  with its ancestors, root first, and its subtypes indented below it. }
+procedure THexagramWindow.ShowTypeHierarchy();
+var
+  D: TEditorDoc;
+  Text, Name, Cur: string;
+  At, S, E, I: Int;
+  Sym: TCodeSymbol;
+  Supers, A: TList<string>;
+  Items: TChooserItems;
+  Outl: TList<TOutlineItem>;
+
+  function ItemFor(const AName, AIndent: string): TChooserItem;
+  var
+    T: TCodeSymbol;
+  begin
+    Result.Text := AIndent + AName;
+    Result.Detail := '';
+    Result.Key := '';
+    Result.Icon := Icon('class');
+    SetLength(Result.Positions, 0);
+    if Self.FIndex.TypeSymbol(AName, T) then
+    begin
+      Result.Detail := T.UnitName;
+      Result.Key := 'symbol:' + IntToStr(T.Offset) + ':' + T.Path;
+      Result.Icon := Icon(SymbolIcon(T));
+    end;
+  end;
+
+  procedure AddSubtypes(const AName, AIndent: string; ADepth: Int);
+  var
+    T: TCodeSymbol;
+  begin
+    if ADepth > 12 then
+      Exit;
+    for T in Self.FIndex.Subtypes(AName) do
+    begin
+      Items.Add(ItemFor(T.Name, AIndent + '  '));
+      AddSubtypes(T.Name, AIndent + '  ', ADepth + 1);
+    end;
+  end;
+
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  if FIndex = nil then
+  begin
+    FStatus.SetField(0, 'Indexing: the hierarchy is available when it is done');
+    Exit;
+  end;
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  S := At;
+  while (S > 0) and IsWordByte(Text[S - 1]) do
+    S := S - 1;
+  E := At;
+  while (E < Length(Text)) and IsWordByte(Text[E]) do
+    E := E + 1;
+  Name := Copy(Text, S, E - S);
+  if not FIndex.TypeSymbol(Name, Sym) then
+  begin
+    { The type declared around the caret. }
+    Name := '';
+    Outl := Outline(TreeOf(D));
+    for I := 0 to Outl.Count - 1 do
+      if IsTypeKind(Outl[I].Kind) and (Outl[I].DeclStart <= At) and (At < Outl[I].DeclEnd) then
+        Name := Outl[I].Name;
+    if (Name = '') or not FIndex.TypeSymbol(Name, Sym) then
+    begin
+      FStatus.SetField(0, 'No type at the caret');
+      Exit;
+    end;
+  end;
+  Name := Sym.Name;
+  Supers := TList<string>.Create();
+  Cur := Name;
+  while True do
+  begin
+    A := FIndex.Ancestors(Cur);
+    if (A.Count = 0) or (Supers.IndexOf(A[0]) >= 0) or SameText(A[0], Name) then
+      Break;
+    Supers.Insert(0, A[0]);
+    Cur := A[0];
+  end;
+  Items := TChooserItems.Create();
+  for Cur in Supers do
+    Items.Add(ItemFor(Cur, ''));
+  Items.Add(ItemFor(Name, ''));
+  AddSubtypes(Name, '', 0);
+  ShowChooser('Hierarchy of ' + Name, 'Type to filter',
+    function (const APattern: string): TChooserItems
+    var
+      It: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for It in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(It.Text)) >= 0) then
+          Result.Add(It);
+    end);
+end;
+
 { Ctrl+U: the declaration of the method the one at the caret overrides. }
 procedure THexagramWindow.GoToSuperMethod();
 var
@@ -2434,7 +2537,7 @@ begin
       end
       else if Pos('run:', AItem.Key) = 0 then
         Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
-      else
+      else if AItem.Key <> '' then
         Self.Jump(AItem.Key, -1, 0);
     end);
   C.ShowIn(Self, Initial);
@@ -3003,6 +3106,10 @@ begin
     begin
       if Self <> nil then Self.UpdateUsageMarks();
     end);
+  FActions.Add('navigate.typeHierarchy', 'Type Hierarchy', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowTypeHierarchy();
+    end);
   FActions.Add('navigate.superMethod', 'Go to Super Method', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GoToSuperMethod();
@@ -3443,6 +3550,7 @@ begin
   MenuAction(M, 'navigate.gotoFile');
   MenuAction(M, 'navigate.gotoSymbol');
   MenuAction(M, 'navigate.superMethod');
+  MenuAction(M, 'navigate.typeHierarchy');
   MenuAction(M, 'navigate.fileStructure');
   MenuAction(M, 'navigate.declaration');
   MenuAction(M, 'navigate.implementation');
