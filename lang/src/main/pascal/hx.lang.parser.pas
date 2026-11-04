@@ -27,6 +27,14 @@ uses
 function Parse(const ASource: string): TGreen; overload;
 { With these conditional symbols defined (upper case). }
 function Parse(const ASource: string; ADefines: TList<string>): TGreen; overload;
+{ ASource as one node of AKind, for an incremental re-parse:
+  skCompoundStatement (begin ... end), skRoutineDecl (AImpl: in an
+  implementation, with its body) or skTypeDecl.  True, with the node in
+  ANode, only when ASource is exactly that: it starts as the parser
+  starts that node (begin; a routine keyword; a name and '='), it ends
+  with a real end or ';', nothing is left over, and it holds no compiler
+  directive, so it parses here as it does in its file. }
+function ParseFragment(const ASource: string; AKind: TSyntaxKind; AImpl: Boolean; out ANode: TGreen): Boolean;
 
 implementation
 
@@ -37,8 +45,19 @@ type
   TParser = class
   private
     FSrc: string;
-    FTokens: TList<TLexToken>;
+    { The tokens, as plain arrays (a TList of records copies the record
+      on every read). }
+    FKinds: array of TSyntaxKind;
+    FStarts, FLens: array of Int;
+    FCount: Int;
     FPos: Int;
+    { The significant (non-trivia) tokens: FSig[K] is the K-th one's
+      index and FSigKind[K] its kind; FSigFrom[I] is the ordinal of the
+      first one at or after token I.  Look-ahead is then O(1). }
+    FSig: array of Int;
+    FSigKind: array of TSyntaxKind;
+    FSigFrom: array of Int;
+    procedure IndexSignificant();
     B: TTreeBuilder;
     function SigIndex(AFrom: Int): Int;
     function Cur(): TSyntaxKind;
@@ -104,40 +123,81 @@ type
   public
     constructor Create(const ASource: string; ADefines: TList<string>);
     function Run(): TGreen;
+    function RunFragment(AKind: TSyntaxKind; AImpl: Boolean; out ANode: TGreen): Boolean;
   end;
 
 constructor TParser.Create(const ASource: string; ADefines: TList<string>);
+var
+  Tokens: TList<TLexToken>;
+  T: TLexToken;
+  I: Int;
 begin
   FSrc := ASource;
-  FTokens := Lex(ASource);
-  ApplyConditionals(FTokens, ASource, ADefines);
+  Tokens := Lex(ASource);
+  ApplyConditionals(Tokens, ASource, ADefines);
+  FCount := Tokens.Count;
+  SetLength(FKinds, FCount);
+  SetLength(FStarts, FCount);
+  SetLength(FLens, FCount);
+  for I := 0 to FCount - 1 do
+  begin
+    T := Tokens[I];
+    FKinds[I] := T.Kind;
+    FStarts[I] := T.Start;
+    FLens[I] := T.Len;
+  end;
+  IndexSignificant();
   FPos := 0;
   B := TTreeBuilder.Create();
+end;
+
+procedure TParser.IndexSignificant();
+var
+  I, K, N: Int;
+begin
+  N := 0;
+  for I := 0 to FCount - 1 do
+    if not IsTrivia(FKinds[I]) then
+      N := N + 1;
+  SetLength(FSig, N);
+  SetLength(FSigKind, N);
+  SetLength(FSigFrom, FCount + 1);
+  K := 0;
+  for I := 0 to FCount - 1 do
+  begin
+    FSigFrom[I] := K;
+    if not IsTrivia(FKinds[I]) then
+    begin
+      FSig[K] := I;
+      FSigKind[K] := FKinds[I];
+      K := K + 1;
+    end;
+  end;
+  FSigFrom[FCount] := K;
 end;
 
 { The index of the first non-trivia token at or after AFrom (the token
   count when there is none). }
 function TParser.SigIndex(AFrom: Int): Int;
+var
+  K: Int;
 begin
-  Result := AFrom;
-  while (Result < FTokens.Count) and IsTrivia(FTokens[Result].Kind) do
-    Result := Result + 1;
+  K := FSigFrom[AFrom];
+  if K < Length(FSig) then
+    Result := FSig[K]
+  else
+    Result := FCount;
 end;
 
 function TParser.Peek(N: Int): TSyntaxKind;
 var
-  I: Int;
+  K: Int;
 begin
-  I := SigIndex(FPos);
-  while (N > 0) and (I < FTokens.Count) do
-  begin
-    I := SigIndex(I + 1);
-    N := N - 1;
-  end;
-  if I >= FTokens.Count then
-    Result := skEOF
+  K := FSigFrom[FPos] + N;
+  if K < Length(FSig) then
+    Result := FSigKind[K]
   else
-    Result := FTokens[I].Kind;
+    Result := skEOF;
 end;
 
 function TParser.Cur(): TSyntaxKind;
@@ -147,18 +207,13 @@ end;
 
 function TParser.PeekText(N: Int): string;
 var
-  I: Int;
+  K: Int;
 begin
-  I := SigIndex(FPos);
-  while (N > 0) and (I < FTokens.Count) do
-  begin
-    I := SigIndex(I + 1);
-    N := N - 1;
-  end;
-  if I >= FTokens.Count then
-    Result := ''
+  K := FSigFrom[FPos] + N;
+  if K < Length(FSig) then
+    Result := Copy(FSrc, FStarts[FSig[K]], FLens[FSig[K]])
   else
-    Result := Copy(FSrc, FTokens[I].Start, FTokens[I].Len);
+    Result := '';
 end;
 
 function TParser.CurText(): string;
@@ -178,9 +233,9 @@ end;
 
 procedure TParser.Trivia();
 begin
-  while (FPos < FTokens.Count) and IsTrivia(FTokens[FPos].Kind) do
+  while (FPos < FCount) and IsTrivia(FKinds[FPos]) do
   begin
-    B.Token(FTokens[FPos].Kind, Copy(FSrc, FTokens[FPos].Start, FTokens[FPos].Len));
+    B.Token(FKinds[FPos], Copy(FSrc, FStarts[FPos], FLens[FPos]));
     FPos := FPos + 1;
   end;
 end;
@@ -188,9 +243,9 @@ end;
 procedure TParser.Bump();
 begin
   Trivia();
-  if FPos < FTokens.Count then
+  if FPos < FCount then
   begin
-    B.Token(FTokens[FPos].Kind, Copy(FSrc, FTokens[FPos].Start, FTokens[FPos].Len));
+    B.Token(FKinds[FPos], Copy(FSrc, FStarts[FPos], FLens[FPos]));
     FPos := FPos + 1;
   end;
 end;
@@ -1515,6 +1570,71 @@ begin
   Result := B.Finish();
 end;
 
+{ The last token of a green element, or nil. }
+function LastToken(AGreen: TGreen): TGreen;
+var
+  I: Int;
+begin
+  if AGreen.IsToken() then
+    Exit(AGreen);
+  for I := AGreen.Children.Count - 1 downto 0 do
+  begin
+    Result := LastToken(AGreen.Children[I]);
+    if Result <> nil then
+      Exit;
+  end;
+  Result := nil;
+end;
+
+function TParser.RunFragment(AKind: TSyntaxKind; AImpl: Boolean; out ANode: TGreen): Boolean;
+var
+  I: Int;
+  Root, Last: TGreen;
+begin
+  ANode := nil;
+  Result := False;
+  for I := 0 to FCount - 1 do
+    if FKinds[I] in [skDirective, skDisabled] then
+      Exit;
+  if (FCount = 0) or IsTrivia(FKinds[0]) then
+    Exit;
+  { The parser's own reasons for starting this node here. }
+  case AKind of
+    skCompoundStatement:
+      if Cur() <> skKwBegin then
+        Exit;
+    skRoutineDecl:
+      if not AtRoutine() then
+        Exit;
+    skTypeDecl:
+      if not ((Peek(SkipAttributes()) = skIdent) and ((Peek(SkipAttributes() + 1) = skEq) or
+        (Peek(SkipAttributes() + 1) = skLt))) or AtVisibility() then
+        Exit;
+  else
+    Exit;
+  end;
+  B.StartNode(skError);
+  case AKind of
+    skCompoundStatement: CompoundStatement();
+    skRoutineDecl: RoutineDecl(AImpl, False);
+    skTypeDecl: TypeDecl();
+  end;
+  B.FinishNode();
+  Root := B.Finish();
+  if (FPos <> FCount) or (Root.Children.Count <> 1) then
+    Exit;
+  ANode := Root.Children[0];
+  if ANode.Kind <> AKind then
+    Exit;
+  Last := LastToken(ANode);
+  if (Last = nil) or (Last.Width = 0) then
+    Exit;
+  if AKind = skCompoundStatement then
+    Result := Last.Kind = skKwEnd
+  else
+    Result := Last.Kind = skSemi;
+end;
+
 function Parse(const ASource: string): TGreen;
 begin
   Result := TParser.Create(ASource, DefaultDefines()).Run();
@@ -1523,6 +1643,11 @@ end;
 function Parse(const ASource: string; ADefines: TList<string>): TGreen;
 begin
   Result := TParser.Create(ASource, ADefines).Run();
+end;
+
+function ParseFragment(const ASource: string; AKind: TSyntaxKind; AImpl: Boolean; out ANode: TGreen): Boolean;
+begin
+  Result := TParser.Create(ASource, DefaultDefines()).RunFragment(AKind, AImpl, ANode);
 end;
 
 end.

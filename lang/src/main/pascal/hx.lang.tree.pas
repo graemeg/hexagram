@@ -87,6 +87,8 @@ function GreenText(AGreen: TGreen): string;
 function DumpTree(AGreen: TGreen): string;
 { The number of skError nodes. }
 function ErrorCount(AGreen: TGreen): Int;
+{ The same kinds and texts all the way down. }
+function SameGreen(A, B: TGreen): Boolean;
 
 implementation
 
@@ -315,6 +317,26 @@ begin
     Result := 1;
   for I := 0 to AGreen.Children.Count - 1 do
     Result := Result + ErrorCount(AGreen.Children[I]);
+end;
+
+
+function SameGreen(A, B: TGreen): Boolean;
+var
+  I: Int;
+begin
+  if A = B then
+    Exit(True);
+  if (A = nil) or (B = nil) or (A.Kind <> B.Kind) or (A.Width <> B.Width) or
+    (A.IsToken() <> B.IsToken()) then
+    Exit(False);
+  if A.IsToken() then
+    Exit(A.Text = B.Text);
+  if A.Children.Count <> B.Children.Count then
+    Exit(False);
+  for I := 0 to A.Children.Count - 1 do
+    if not SameGreen(A.Children[I], B.Children[I]) then
+      Exit(False);
+  Result := True;
 end;
 
 end.

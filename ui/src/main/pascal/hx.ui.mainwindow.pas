@@ -23,8 +23,8 @@ uses
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
-  hx.lang.tree, hx.lang.parser, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog;
+  hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.ui.runconfigdialog,
+  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -124,10 +124,20 @@ type
     FSelSteps: TList<Int>;
     FSelPath: string;
     FSelLastStart, FSelLastEnd: Int;
-    { Each Pascal editor's tree, kept until its text changes. }
+    { Each Pascal editor's tree, the document version it was made at, and
+      the edits since then as one (hx.lang.incremental), so the next tree
+      re-parses only the block or declaration that changed. }
     FTrees: TDictionary<string, TGreen>;
     FTreeVersions: TDictionary<string, Int64>;
+    FTreeEdits: TDictionary<string, TPendingEdit>;
+    { The document version the last merged edit made. }
+    FTreeSeen: TDictionary<string, Int64>;
+    FTreeLinks: TDictionary<string, TConnection>;
+    FTreeDocs: TDictionary<string, TTextDocument>;
+    FFullParses: Int;
     function TreeOf(ADoc: TEditorDoc): TGreen;
+    procedure TrackEdits(ADoc: TEditorDoc);
+    procedure TextEdited(const APath: string; const AChange: TTextChange);
     procedure UpdatePairMarks();
     procedure ScheduleSyntaxCheck(const APath: string);
     procedure CheckSyntax(const APath: string);
@@ -181,6 +191,9 @@ type
     procedure RunToCursor();
     procedure RestoreSession();
   public
+    { Full parses of a Pascal editor's text, for tests (typing re-parses
+      incrementally). }
+    property FullParseCount: Int read FFullParses;
     { ABuildTool may be nil (no builds), ALauncher nil (nothing runs). }
     { ADebugAdapter: the debug adapter program (pdr-dap). }
     constructor Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem; ABuildTool: IBuildTool;
@@ -250,7 +263,7 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme, cui.widgets.codeedit,
+  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme,
   hx.core.paths, hx.core.keys, hx.core.text, hx.ui.icons, hx.ui.keyboard;
 
 type
@@ -507,6 +520,10 @@ begin
   FSyntaxErrors := TDictionary<string, TList<TSyntaxError>>.Create();
   FTrees := TDictionary<string, TGreen>.Create();
   FTreeVersions := TDictionary<string, Int64>.Create();
+  FTreeEdits := TDictionary<string, TPendingEdit>.Create();
+  FTreeSeen := TDictionary<string, Int64>.Create();
+  FTreeLinks := TDictionary<string, TConnection>.Create();
+  FTreeDocs := TDictionary<string, TTextDocument>.Create();
   FSelSteps := TList<Int>.Create();
   FEditors.Edited.Connect(procedure [Weak Self] (APath: string)
     begin
@@ -694,13 +711,94 @@ end;
 function THexagramWindow.TreeOf(ADoc: TEditorDoc): TGreen;
 var
   V: Int64;
+  E: TPendingEdit;
 begin
-  if FTrees.TryGetValue(ADoc.Path, Result) and FTreeVersions.TryGetValue(ADoc.Path, V) and
-    (V = ADoc.Editor.Document.Version) then
-    Exit;
-  Result := Parse(ADoc.Editor.Text);
+  TrackEdits(ADoc);
+  if FTrees.TryGetValue(ADoc.Path, Result) and FTreeVersions.TryGetValue(ADoc.Path, V) then
+  begin
+    if V = ADoc.Editor.Document.Version then
+      Exit;
+    if FTreeEdits.TryGetValue(ADoc.Path, E) and E.Valid then
+    begin
+      Result := Reparse(Result, ADoc.Editor.Text, E.Start, E.OldLength, E.NewLength).Tree;
+      if Result.Width <> Length(ADoc.Editor.Text) then
+        Result := nil;
+    end
+    else
+      Result := nil;
+  end;
+  if Result = nil then
+  begin
+    Result := Parse(ADoc.Editor.Text);
+    FFullParses := FFullParses + 1;
+  end;
   FTrees[ADoc.Path] := Result;
   FTreeVersions[ADoc.Path] := ADoc.Editor.Document.Version;
+  FTreeSeen[ADoc.Path] := ADoc.Editor.Document.Version;
+  FTreeEdits[ADoc.Path] := NoEdit();
+end;
+
+{ Listen to a Pascal editor's document once, to know each edit's range. }
+procedure THexagramWindow.TrackEdits(ADoc: TEditorDoc);
+var
+  Link: TConnection;
+  Doc: TTextDocument;
+  Path: string;
+begin
+  Path := ADoc.Path;
+  if FTreeDocs.TryGetValue(Path, Doc) then
+  begin
+    if Doc = ADoc.Editor.Document then
+      Exit;
+    { The file was closed and opened again: a new document, so the tree
+      and the listener on the old one go. }
+    if FTreeLinks.TryGetValue(Path, Link) then
+      Doc.Changed.Disconnect(Link);
+    FTrees.Remove(Path);
+    FTreeVersions.Remove(Path);
+  end;
+  FTreeDocs[Path] := ADoc.Editor.Document;
+  FTreeLinks[Path] := ADoc.Editor.Document.Changed.Connect(
+    procedure [Weak Self] (C: TTextChange)
+    begin
+      if Self <> nil then
+        Self.TextEdited(Path, C);
+    end);
+end;
+
+{ An edit since the cached tree joins the pending one; a replaced text,
+  or an edit after one the tree has not seen, drops the tree. }
+procedure THexagramWindow.TextEdited(const APath: string; const AChange: TTextChange);
+var
+  Seen: Int64;
+  E: TPendingEdit;
+  D: TEditorDoc;
+  T: TGreen;
+  Start, NewEnd, Len, Before: Int;
+begin
+  if not FTrees.TryGetValue(APath, T) then
+    Exit;
+  D := FEditors.DocOf(APath);
+  if AChange.Reset or (D = nil) or not FTreeEdits.TryGetValue(APath, E) or
+    not FTreeSeen.TryGetValue(APath, Seen) or (Seen <> AChange.Version - 1) then
+  begin
+    FTrees.Remove(APath);
+    FTreeVersions.Remove(APath);
+    Exit;
+  end;
+  { Offsets in the text after the edit.  What follows the edit is
+    unchanged, so its old end is as far from the old text's end as its
+    new end is from the new text's; the old text is the tree's with the
+    pending edits applied. }
+  Start := OffsetOfPos(D.Editor, AChange.Start);
+  NewEnd := OffsetOfPos(D.Editor, AChange.NewEnd);
+  Len := Length(D.Editor.Text);
+  Before := T.Width;
+  if E.Valid then
+    Before := Before + E.NewLength - E.OldLength;
+  MergeEdit(E, Start, Before - (Len - NewEnd) - Start, NewEnd - Start);
+  FTreeSeen[APath] := AChange.Version;
+  FTreeEdits[APath] := E;
 end;
 
 { Highlight the partner of the block keyword or bracket at the caret. }

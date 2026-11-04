@@ -64,6 +64,8 @@ begin
       AssertTrue('at most one more: ' + M.Description,
         (After.Count <= Before.Count + 1) and (After.Count >= Before.Count - 1));
     AssertTrue('the comment is trivia, never touched: ' + M.Description, Pos('{ note }', M.Text) >= 0);
+    AssertEquals('the edit it describes', M.Text,
+      Copy(Src, 0, M.Start) + Copy(M.Text, M.Start, M.Inserted) + Copy(Src, M.Start + M.Removed, Length(Src)));
   end;
 end;
 

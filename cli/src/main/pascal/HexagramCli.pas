@@ -30,7 +30,15 @@
       With --fuzz, each file is also mutated n times (a random token
       deleted, or a copy inserted: hx.lang.fuzz); every mutant must parse
       without an exception, round-trip, and take no more than twice the
-      clean parse (plus 2 ms, for timer noise).  Exit code 1 otherwise.
+      clean parse (plus 2 ms, for timer noise), and an incremental
+      re-parse of it (hx.lang.incremental) must give the tree a full parse
+      does.  Exit code 1 otherwise.
+
+    hexagram-cli parse-bench <file>
+      Times a full parse of the file (the quickest of ten), then a
+      keystroke's re-parse: an 'x' typed before 200 identifiers chosen
+      at random, each re-parsed incrementally from the clean tree; prints
+      the median and the slowest, for the Phase 3 target of 16 ms.
 
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
@@ -41,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer;
 
 type
   TCliDebugView = class(IDebugView)
@@ -75,6 +83,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli check <project.xml | directory> <file>');
   WriteLn(StdErr, '       hexagram-cli debug <project.xml | directory> --break <file>:<line> [--condition <expr>] [--watch <expr>] [--run-to <file>:<line>] [--config <name>]');
   WriteLn(StdErr, '       hexagram-cli parse-check [--fuzz <n>] [--seed <s>] <directory>...');
+  WriteLn(StdErr, '       hexagram-cli parse-bench <file>');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -547,6 +556,9 @@ var
   Clean, T0, T: Int64;
   Worst: Float64;
   Ok: Boolean;
+  Old: TGreen;
+  R: TReparse;
+  Reparsed, Incremental: Int;
 begin
   Fuzz := 0;
   Seed := 1;
@@ -582,6 +594,8 @@ begin
   Crashed := 0;
   Slow := 0;
   Worst := 0;
+  Reparsed := 0;
+  Incremental := 0;
   for I := 0 to Dirs.Count - 1 do
   begin
     Paths := FindFiles(Dirs[I], '*.pas');
@@ -605,6 +619,7 @@ begin
       if Fuzz > 0 then
       begin
         Clean := CleanParseNs(Text);
+        Old := G;
         for K := 1 to Fuzz do
         begin
           First := Int(Seed);
@@ -635,6 +650,15 @@ begin
           if Clean > 0 then
             if T / Clean > Worst then
               Worst := T / Clean;
+          R := Reparse(Old, M.Text, M.Start, M.Removed, M.Inserted);
+          Reparsed := Reparsed + 1;
+          if R.Incremental then
+            Incremental := Incremental + 1;
+          if not SameGreen(R.Tree, G) then
+          begin
+            WriteLn('REPARSE DIFFERS ', Paths[J], ' (seed ', First, ', ', M.Description, ')');
+            Broken := Broken + 1;
+          end;
           if T > 2 * Clean + SlackNs then
           begin
             WriteLn('SLOW ', Paths[J], ' (seed ', First, ', ', M.Description, '): ',
@@ -649,11 +673,84 @@ begin
     ' with errors, ', Broken, ' not round-tripped');
   if Fuzz > 0 then
     WriteLn(Mutants, ' mutants; ', Crashed, ' crashed, ', Slow, ' slow; worst ',
-      Format('%.2f', [Worst]), 'x the clean parse');
+      Format('%.2f', [Worst]), 'x the clean parse; ', Reparsed, ' re-parsed, ', Incremental,
+      ' of them incrementally, all as a full parse');
   if (Broken > 0) or (Crashed > 0) or (Slow > 0) then
     Result := 1
   else
     Result := 0;
+end;
+
+function RunParseBench(): Int;
+var
+  Text, Typed: string;
+  I, At, Hits: Int;
+  T0, T, Best: Int64;
+  G: TGreen;
+  R: TReparse;
+  Toks: TList<TLexToken>;
+  Idents: TList<Int>;
+  Times: TList<Int64>;
+  Seed: UInt32;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Text := TLocalFileSystem.Create().ReadText(ParamStr(2));
+  Best := High(Int64);
+  for I := 1 to 10 do
+  begin
+    T0 := MonotonicNowNs();
+    Parse(Text);
+    T := MonotonicNowNs() - T0;
+    if T < Best then
+      Best := T;
+  end;
+  WriteLn(ParamStr(2), ': ', Length(Text), ' bytes; full parse ', Format('%.2f', [Best / 1000000]), ' ms');
+  G := Parse(Text);
+  Toks := Lex(Text);
+  Idents := TList<Int>.Create();
+  for I := 0 to Toks.Count - 1 do
+    if Toks[I].Kind = skIdent then
+      Idents.Add(Toks[I].Start);
+  Times := TList<Int64>.Create();
+  Hits := 0;
+  Seed := 1;
+  if Idents.Count > 0 then
+    for I := 1 to 200 do
+    begin
+      Seed := Seed xor (Seed shl 13);
+      Seed := Seed xor (Seed shr 17);
+      Seed := Seed xor (Seed shl 5);
+      At := Idents[Int(Seed mod UInt32(Idents.Count))];
+      Typed := Copy(Text, 0, At) + 'x' + Copy(Text, At, Length(Text));
+      T0 := MonotonicNowNs();
+      R := Reparse(G, Typed, At, 0, 1);
+      Times.Add(MonotonicNowNs() - T0);
+      if R.Incremental then
+        Hits := Hits + 1;
+    end;
+  if Times.Count > 0 then
+  begin
+    { Insertion sort: two hundred numbers. }
+    for I := 1 to Times.Count - 1 do
+    begin
+      T := Times[I];
+      At := I - 1;
+      while (At >= 0) and (Times[At] > T) do
+      begin
+        Times[At + 1] := Times[At];
+        At := At - 1;
+      end;
+      Times[At + 1] := T;
+    end;
+    WriteLn('keystroke re-parse: median ', Format('%.2f', [Times[Times.Count div 2] / 1000000]),
+      ' ms, slowest ', Format('%.2f', [Times[Times.Count - 1] / 1000000]), ' ms; ',
+      Hits, ' of ', Times.Count, ' incremental');
+  end;
+  Result := 0;
 end;
 
 begin
@@ -677,6 +774,8 @@ begin
     Halt(RunCheck());
   if ParamStr(1) = 'parse-check' then
     Halt(RunParseCheck());
+  if ParamStr(1) = 'parse-bench' then
+    Halt(RunParseBench());
   Usage();
   Halt(2);
 end.

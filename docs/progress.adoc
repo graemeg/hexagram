@@ -91,6 +91,7 @@ Tests: 223 across the Hexagram modules (`pasbuild test`), all headless.
 | Open | Resolver: expression types (call results, indexing, generics), overloads, with-less record/class nesting beyond declared types; Find Usages |
 | Done | Structure tool window | Alt+7: the active file's declarations beside the editor, refreshed as it is edited and when another tab is chosen; activating one goes there.
 | Done | `begin`/`end` matching | With the caret on begin, try, case, repeat, record, class, asm, end, until or a bracket, it and its partner are highlighted (canvas-ui pair marks: a grey one step darker than the current line, outlined, so a pair never looks like selected text).  Each editor's tree is cached until its text changes.
-| Open | Incremental re-parse, folding |
+| Done | Incremental re-parse | `hx.lang.incremental`: after an edit, the innermost `begin` ... `end` block, routine declaration or type declaration around it is parsed alone and spliced into a copy of the path from the root; everything else is shared.  It falls back outwards, then to a full parse, when the text is no longer exactly one such node (an `end` typed, a comment or string running out of it, a directive).  Each editor keeps its edits since the last tree as one (`MergeEdit`).  Corpus check (`parse-check --fuzz`, three seeds, 41,220 mutants): every incremental tree equals a full parse; 78% are incremental.  `hexagram-cli parse-bench`: a keystroke in Blaise's `uParser.pas` (7,055 lines) re-parses in 0.14 ms (median), 3.6 ms at worst, against 22 ms for a full parse; a full parse of a 5,000-line unit is about 16 ms (token look-ahead is O(1) over plain arrays).
+| Open | Folding |
 | Open | Token parity with `uLexer` | Needs the compiler's front end as a library (upstream).
 |===

@@ -54,6 +54,7 @@ type
     procedure TestGoToDeclaration;
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
+    procedure TestTypingReparsesIncrementally;
     procedure TestEditConfigurations;
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
@@ -494,6 +495,36 @@ begin
   AssertEquals(20, E.PairMark(0).Col);
   AssertEquals('only the bracket, not the name after it', 1, E.PairMark(0).Length);
   AssertEquals(1, E.PairMark(1).Length);
+end;
+
+{ Typing re-parses only the block or declaration around the caret; the
+  tree is still the one a full parse gives (the pair marks and the
+  syntax errors are read from it). }
+procedure TMainWindowTests.TestTypingReparsesIncrementally;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Before: Int;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 2);
+  E := FWin.Editors.Active().Editor;
+  Before := FWin.FullParseCount;
+  AssertTrue('the file was parsed once', Before >= 1);
+  D.TypeText('X := 1; ');
+  E.SetCaret(8, 1);
+  AssertEquals('begin and its end, from the re-parsed tree', 2, E.PairMarkCount());
+  AssertEquals(10, E.PairMark(1).Line);
+  AssertEquals('no full parse while typing in a body', Before, FWin.FullParseCount);
+  E.SetCaret(9, 2);
+  D.TypeText('if then ');
+  D.AdvanceTime(500);
+  AssertTrue('the error, from the re-parsed tree', E.ProblemCount() >= 1);
+  AssertEquals(Before, FWin.FullParseCount);
+  E.Text := 'unit other;' + #10 + 'end.';
+  E.SetCaret(0, 0);
+  AssertEquals('new text: a full parse', Before + 1, FWin.FullParseCount);
 end;
 
 procedure TMainWindowTests.TestEditConfigurations;

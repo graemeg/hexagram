@@ -24,6 +24,8 @@ type
   TMutation = record
     Kind: TMutationKind;
     Text: string;
+    { The edit: Removed bytes at Start became Inserted bytes. }
+    Start, Removed, Inserted: Int;
     { Where and what, for a report: "delete 'begin' at 12". }
     Description: string;
   end;
@@ -63,6 +65,9 @@ begin
   Result.Kind := mkNone;
   Result.Text := ASource;
   Result.Description := 'nothing to mutate';
+  Result.Start := 0;
+  Result.Removed := 0;
+  Result.Inserted := 0;
   All := Lex(ASource);
   Words := TList<TLexToken>.Create();
   for I := 0 to All.Count - 1 do
@@ -75,6 +80,8 @@ begin
   if NextRandom(ASeed) mod 2 = 0 then
   begin
     Result.Kind := mkDelete;
+    Result.Start := T.Start;
+    Result.Removed := T.Len;
     Result.Text := Copy(ASource, 0, T.Start) + Copy(ASource, T.Start + T.Len, Length(ASource));
     Result.Description := 'delete ''' + Piece + ''' at ' + IntToStr(T.Start);
   end
@@ -82,6 +89,8 @@ begin
   begin
     Before := Words[Int(NextRandom(ASeed) mod UInt32(Words.Count))];
     Result.Kind := mkInsert;
+    Result.Start := Before.Start;
+    Result.Inserted := T.Len;
     Result.Text := Copy(ASource, 0, Before.Start) + Piece + Copy(ASource, Before.Start, Length(ASource));
     Result.Description := 'insert ''' + Piece + ''' at ' + IntToStr(Before.Start);
   end;
