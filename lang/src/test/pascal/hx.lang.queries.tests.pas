@@ -111,22 +111,25 @@ end;
 procedure TQueryTests.TestMatchingPair;
 var
   G: TGreen;
-  A, B, L: Int;
+  A, B, L, LA: Int;
   S: string;
 begin
   S := 'program p;' + #10 + 'begin' + #10 + '  try X(1) finally Y end;' + #10 + 'end.';
   G := Parse(S);
-  AssertTrue('on begin', MatchingPair(G, Pos('begin', S) + 2, A, B, L));
+  AssertTrue('on begin', MatchingPair(G, Pos('begin', S) + 2, A, B, LA, L));
   AssertEquals(Pos('begin', S), A);
+  AssertEquals('begin is five bytes', 5, LA);
+  AssertEquals('end three', 3, L);
   AssertEquals('its end', Pos('end.', S), B);
-  AssertTrue('on that end', MatchingPair(G, Pos('end.', S), A, B, L));
+  AssertTrue('on that end', MatchingPair(G, Pos('end.', S), A, B, LA, L));
   AssertEquals(Pos('begin', S), A);
-  AssertTrue('try and its end', MatchingPair(G, Pos('try', S), A, B, L));
+  AssertTrue('try and its end', MatchingPair(G, Pos('try', S), A, B, LA, L));
   AssertEquals(Pos('end;', S), B);
-  AssertTrue('a bracket', MatchingPair(G, Pos('(1)', S), A, B, L));
+  AssertTrue('a bracket', MatchingPair(G, Pos('(1)', S), A, B, LA, L));
   AssertEquals(Pos(')', S), B);
-  AssertEquals('one byte each', 1, L);
-  AssertFalse('not on a pair', MatchingPair(G, Pos('X(', S), A, B, L));
+  AssertEquals('one byte each', 1, LA);
+  AssertEquals(1, L);
+  AssertFalse('not on a pair', MatchingPair(G, Pos('X(', S), A, B, LA, L));
 end;
 
 initialization

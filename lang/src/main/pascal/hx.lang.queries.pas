@@ -31,9 +31,8 @@ function ExtendSelection(ARoot: TGreen; AStart, AEnd: Int; out ANewStart, ANewEn
   other way round; -1 when there is none. }
 function Counterpart(ARoot: TGreen; AOffset: Int): Int;
 { At a block keyword (begin, try, case, repeat, record, class, asm, end,
-  until) or a bracket, the opener's and closer's offsets; ALength is the
-  closer's length (the opener's is its token's). }
-function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, ALength: Int): Boolean;
+  until) or a bracket, the opener's and closer's offsets and lengths. }
+function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, AOpenLength, ACloseLength: Int): Boolean;
 
 implementation
 
@@ -138,7 +137,7 @@ begin
     end;
 end;
 
-function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, ALength: Int): Boolean;
+function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, AOpenLength, ACloseLength: Int): Boolean;
 const
   Openers = [skKwBegin, skKwTry, skKwCase, skKwRepeat, skKwRecord, skKwClass, skKwAsm, skKwInterface,
     skLParen, skLBracket];
@@ -149,7 +148,8 @@ begin
   Result := False;
   AOpen := -1;
   AClose := -1;
-  ALength := 0;
+  AOpenLength := 0;
+  ACloseLength := 0;
   Root := TSyntaxNode.Create(ARoot, 0, nil);
   Tok := Root.TokenAt(AOffset);
   if ((Tok = nil) or not ((Tok.Kind() in Openers) or (Tok.Kind() in Closers))) and (AOffset > 0) then
@@ -177,7 +177,8 @@ begin
     Exit;
   AOpen := First.Start();
   AClose := Last.Start();
-  ALength := Last.Width();
+  AOpenLength := First.Width();
+  ACloseLength := Last.Width();
   Result := True;
 end;
 

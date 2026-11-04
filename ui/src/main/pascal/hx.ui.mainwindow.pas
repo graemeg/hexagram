@@ -707,28 +707,22 @@ end;
 procedure THexagramWindow.UpdatePairMarks();
 var
   D: TEditorDoc;
-  A, B, L, N: Int;
+  A, B, LA, LB: Int;
   M: TCodeMarks;
   PA, PB: TCodePos;
-  Line: string;
 begin
   D := FEditors.Active();
   if D = nil then
     Exit;
   SetLength(M, 0);
   if IsPascalPath(D.Path) and
-    MatchingPair(TreeOf(D), OffsetOfPos(D.Editor, D.Editor.Caret), A, B, L) then
+    MatchingPair(TreeOf(D), OffsetOfPos(D.Editor, D.Editor.Caret), A, B, LA, LB) then
   begin
     PA := PosOfOffset(D.Editor.Text, A);
     PB := PosOfOffset(D.Editor.Text, B);
-    { The opener's length: a bracket, or the keyword's letters. }
-    Line := D.Editor.Line(PA.Line);
-    N := 1;
-    while (PA.Col + N < Length(Line)) and IsWordByte(Line[PA.Col + N]) do
-      N := N + 1;
     SetLength(M, 2);
-    M[0] := CodeMark(PA.Line, PA.Col, N);
-    M[1] := CodeMark(PB.Line, PB.Col, L);
+    M[0] := CodeMark(PA.Line, PA.Col, LA);
+    M[1] := CodeMark(PB.Line, PB.Col, LB);
   end;
   D.Editor.SetPairMarks(M);
 end;

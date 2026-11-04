@@ -488,6 +488,12 @@ begin
   AssertEquals(10, E.PairMark(1).Line);
   E.SetCaret(9, 4);
   AssertEquals('none elsewhere', 0, E.PairMarkCount());
+  { '  Result := Width * (Height + 1);': a bracket before a name. }
+  E.SetCaret(9, 20);
+  AssertEquals('a bracket and its partner', 2, E.PairMarkCount());
+  AssertEquals(20, E.PairMark(0).Col);
+  AssertEquals('only the bracket, not the name after it', 1, E.PairMark(0).Length);
+  AssertEquals(1, E.PairMark(1).Length);
 end;
 
 procedure TMainWindowTests.TestEditConfigurations;
