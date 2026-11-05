@@ -33,8 +33,7 @@ type
     Positions: TMatchPositions;
   end;
 
-  { A named list type: a closure returning TList<TChooserItem> written out
-    in another unit does not match (docs/blaise-patches, issue 1). }
+  { The list a provider returns. }
   TChooserItems = TList<TChooserItem>;
 
   TChooserProvider = reference to function(const APattern: string): TChooserItems;
