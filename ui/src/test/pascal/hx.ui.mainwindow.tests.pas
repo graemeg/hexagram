@@ -76,6 +76,10 @@ type
     procedure TestReplaceInFile;
     procedure TestBackReturns;
     procedure TestSessionRestores;
+    { A closed window is freed, with its project, index and editors:
+      Open Project in this window opens a new window and closes this one,
+      and the old project stayed in memory. }
+    procedure TestClosedWindow_IsFreed;
     procedure TestBuildShowsProblems;
     procedure TestRunBuildsAndRuns;
     procedure TestRunAfterFailedBuildShowsProblems;
@@ -1052,6 +1056,24 @@ begin
   AssertEquals(2, W2.Editors.DocCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
+end;
+
+procedure TMainWindowTests.TestClosedWindow_IsFreed;
+var
+  D: TTestDriver;
+  W2: THexagramWindow;
+  [Weak] Watch: THexagramWindow;
+begin
+  D := Driver();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  W2.Show();
+  W2.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FPlatform.ProcessPending();
+  Watch := W2;
+  W2.Close();
+  W2 := nil;
+  FPlatform.ProcessPending();
+  AssertTrue('window freed', Watch = nil);
 end;
 
 procedure TMainWindowTests.TestBuildShowsProblems;

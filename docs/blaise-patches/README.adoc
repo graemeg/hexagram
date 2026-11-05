@@ -1,6 +1,6 @@
 = Blaise Compiler Issues
 :author: Graeme Geldenhuys
-:date: 2026-11-04
+:date: 2026-11-05
 :toc: left
 :sectnums:
 
@@ -119,8 +119,31 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   index, so removing and looking up in turn was quadratic.
 | Fixed, `55e46944`
 | hexagram-cli token-check marked matches in a second dictionary.
+
+| 14
+| `for C in Call() do ... Exit(C)` leaked the collection the call
+  returned, and everything in it, when the routine left from inside the
+  loop (`Exit`, `Exit(X)`).  x86-64 also leaked one reference per
+  iteration of any enumerator loop.
+  `BUG-20261105-forin-owned-coll-exit`,
+  `BUG-20261105-x86-forin-current-retain`.
+| Fixed, `aa9cd667`
+| `TSyntaxNode.Child` is this loop: every outline leaked a red tree, and
+  their `[Weak]` parents slowed every release (3 GB and 7% idle CPU).
+
+| 15
+| A routine unwound by an exception, without a `try` of its own (and,
+  for class locals, even with one), does not release its managed locals,
+  by-value parameters or argument temporaries.
+  `BUG-20261028-money-mismatch-raise-leaks`.
+| Open (table-driven unwinding decided)
+| Bounded per raise: an exception caught in the index job, a parse or
+  file error, leaks the frames it passes.
 |===
 
 Language limits met (documented, not defects): every closure in one frame
 must agree on `[Weak Self]`; a nested closure cannot capture the enclosing
-closure's locals; `[Weak Self]` is only allowed directly in a method.
+closure's locals; `[Weak Self]` is only allowed directly in a method.  A closure written in an instance method captures `Self` strongly
+whether or not it uses it, so one stored in `Self`'s own object graph is a
+cycle unless it is `[Weak Self]` (canvas-ui's `TNotifySignal` wrappers
+were; fixed in `ed881bf`).
