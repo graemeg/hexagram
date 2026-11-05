@@ -139,11 +139,28 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | Open (table-driven unwinding decided)
 | Bounded per raise: an exception caught in the index job, a parse or
   file error, leaks the frames it passes.
+
+| 16
+| `for F in Handlers do F()` over a `TList` of closures crashed (arm64
+  copied the closure `Current` returned through x8 as a scalar; x86-64
+  dropped the captures); a literal nested in a literal could not reach
+  `Self`'s members without `Self.`.
+| Fixed, `9c23da64`, `735a85d1`, `e15189ea`
+| Found while fixing row 17; Hexagram had not hit them.
+
+| 17
+| A closure written in an instance method held `Self` strongly whether
+  or not it used it, so one stored in `Self`'s own object graph was a
+  cycle.  A frame whose closures never use `Self` now holds it
+  unretained; one that does use it still keeps `Self` alive.
+| Fixed, `e31f2c01`
+| canvas-ui's `TNotifySignal` wrappers were this cycle (`[Weak Self]`
+  since `ed881bf`).
 |===
 
 Language limits met (documented, not defects): every closure in one frame
 must agree on `[Weak Self]`; a nested closure cannot capture the enclosing
-closure's locals; `[Weak Self]` is only allowed directly in a method.  A closure written in an instance method captures `Self` strongly
-whether or not it uses it, so one stored in `Self`'s own object graph is a
-cycle unless it is `[Weak Self]` (canvas-ui's `TNotifySignal` wrappers
-were; fixed in `ed881bf`).
+closure's locals; `[Weak Self]` is only allowed directly in a method.  A closure that uses
+`Self` (a field, a method, `Self` itself) keeps it alive, so one stored
+in `Self`'s own object graph is a cycle unless it is `[Weak Self]` (row 17
+covers closures that never use `Self`).
