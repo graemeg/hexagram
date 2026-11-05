@@ -10,36 +10,25 @@ Open compiler defects that affect Hexagram, as in blaise-canvas-ui's
 the id given.  A defect is removed from this page once it is fixed on
 Blaise `master`; the fixing commit is the record.
 
-Minimum compiler: Blaise `master` at `88b45b57` or later.  Every defect
+Minimum compiler: Blaise `master` at `88b45b57` or later (`c2fbb72a` for
+the unwind fixes of issue 15).  Every defect
 Hexagram met before that commit is fixed there.
 
 [cols="1,3,1,2", options="header"]
 |===
 | Issue | Defect | State | Hexagram impact
 
-| 9
-| A unit compiled as the top-level source (`--source unit.pas`) with
-  prebuilt dependencies that use a generic signal type fails with "Unknown
-  type 'TAction<Int64>' for field in 'TSignalSlot<Int64>' at line 0
-  col 0", without the dependencies' sources on the unit path.  Builds go
-  through a program and are not affected.
-  `BUG-20261103-unit-mode-generic-instance`.
-| Open
-| The checker checks the program or bootstrap program, with the complete
-  unit path (PasBuild P6).
-
 | 15
-| A routine unwound by an exception leaks some managed temporaries.
-  Locals, by-value parameters, `Result`, and call-argument and operand
-  temporaries are released since `c1060110` (table-driven unwinding).
-  Still leaked: x86-64 interface results returned through a stack
-  buffer, record call arguments, the instance of a raising constructor,
-  and temporaries of unit initialisation sections (Blaise
-  `docs/exception-unwind-cleanup-design.adoc`, Progress).
+| A routine unwound by an exception leaks a few managed temporaries.
+  Since `c2fbb72a` the tables release locals, by-value parameters,
+  `Result`, call-argument, operand and receiver temporaries, a raising
+  constructor's instance, record-call arguments, unit sections, and the
+  fields a raising destructor leaves.  Left: x86-64 `main`'s other `.bss`
+  scratches, and any arm64 operand still pushed below `sp` outside those
+  families (Blaise `docs/exception-unwind-cleanup-design.adoc`, Remaining).
   `BUG-20261028-money-mismatch-raise-leaks`.
 | Open (residuals)
-| An exception caught in the index job (a parse or file error) can leak
-  those temporaries; no workaround is needed.
+| None known in Hexagram; no workaround is needed.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the
