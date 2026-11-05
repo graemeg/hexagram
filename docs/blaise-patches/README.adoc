@@ -132,13 +132,16 @@ fixes below are needed to build Hexagram and the current canvas-ui).
   their `[Weak]` parents slowed every release (3 GB and 7% idle CPU).
 
 | 15
-| A routine unwound by an exception, without a `try` of its own (and,
-  for class locals, even with one), does not release its managed locals,
+| A routine unwound by an exception did not release its managed locals,
   by-value parameters or argument temporaries.
   `BUG-20261028-money-mismatch-raise-leaks`.
-| Open (table-driven unwinding decided)
-| Bounded per raise: an exception caught in the index job, a parse or
-  file error, leaks the frames it passes.
+| Mostly fixed, `c1060110` (table-driven unwinding): locals, by-value
+  parameters, `Result`, call-argument and operand temporaries.  Still
+  leaked: x86-64 interface results through a stack buffer, record call
+  arguments, a raising constructor's instance, unit initialisation
+  (docs/exception-unwind-cleanup-design.adoc, Progress)
+| An exception caught in the index job (a parse or file error) no longer
+  leaks the frames it passes, bar the residual temporaries.
 
 | 16
 | `for F in Handlers do F()` over a `TList` of closures crashed (arm64
@@ -156,6 +159,14 @@ fixes below are needed to build Hexagram and the current canvas-ui).
 | Fixed, `e31f2c01`
 | canvas-ui's `TNotifySignal` wrappers were this cycle (`[Weak Self]`
   since `ed881bf`).
+
+| 18
+| A `[Weak]` or `[Unretained]` class field of a record took a strong
+  reference (its target leaked); a discarded dynamic-array result of a
+  receiver or interface call was never released; the `--debug` leak report
+  could not see dynamic arrays built by `SetLength`.
+| Fixed, `edad6893`, `8c6b24d6`, `bcc2688f`
+| Found by the unwind work; Hexagram had not hit them.
 |===
 
 Language limits met (documented, not defects): every closure in one frame
