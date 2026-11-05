@@ -10,7 +10,7 @@ Open compiler defects that affect Hexagram, as in blaise-canvas-ui's
 the id given.  A defect is removed from this page once it is fixed on
 Blaise `master`; the fixing commit is the record.
 
-Minimum compiler: Blaise `master` at `88b45b57` or later (`c2fbb72a` for
+Minimum compiler: Blaise `master` at `88b45b57` or later (`5ba5f9fa` for
 the unwind fixes of issue 15).  Every defect
 Hexagram met before that commit is fixed there.
 
@@ -19,15 +19,15 @@ Hexagram met before that commit is fixed there.
 | Issue | Defect | State | Hexagram impact
 
 | 15
-| A routine unwound by an exception leaks a few managed temporaries.
-  Since `c2fbb72a` the tables release locals, by-value parameters,
-  `Result`, call-argument, operand and receiver temporaries, a raising
-  constructor's instance, record-call arguments, unit sections, and the
-  fields a raising destructor leaves.  Left: x86-64 `main`'s other `.bss`
-  scratches, and any arm64 operand still pushed below `sp` outside those
-  families (Blaise `docs/exception-unwind-cleanup-design.adoc`, Remaining).
+| A routine unwound by an exception leaked managed temporaries.  Since
+  `5ba5f9fa` no case is known to leak: locals, by-value parameters,
+  `Result`, call-argument, operand, receiver and closure-callee
+  temporaries, a raising constructor's instance, record-call arguments,
+  array literals, unit sections and the fields a raising destructor leaves
+  are released.  It stays open while two families are covered only as far
+  as probed (Blaise `docs/exception-unwind-cleanup-design.adoc`, Remaining).
   `BUG-20261028-money-mismatch-raise-leaks`.
-| Open (residuals)
+| Open (no known case)
 | None known in Hexagram; no workaround is needed.
 |===
 
