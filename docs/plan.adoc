@@ -292,6 +292,8 @@ for reference; the default keymap is defined in <<keymaps>>.  Priority:
 | Ctrl+Alt+L, Ctrl+Alt+O | P3 | Needs the lossless syntax tree.
 | Code folding, sticky lines, inlay hints
 | Ctrl+-, Ctrl++ | P2 |
+| Parameter name hints
+| — | P2 | Inlay before each positional argument naming the parameter it binds to (`Show(+AText:+ 'Hi', +AFlags:+ 0)`), as IntelliJ IDEA.  The call is resolved to its declaration (overload by argument count, later by type) and the names come from its parameter list.  Shown for literals, `nil` and other arguments whose meaning is not obvious; omitted when the argument is a name equal to the parameter's, for single-parameter routines with an obvious name, and while the call does not resolve.  Switchable in Settings › Editor › Inlay Hints (on by default), with an exclusion list of routines (`*.Create(*)`, `Writeln`, …) as IntelliJ IDEA's.  Needs mid-line inlays in canvas-ui.
 | Local History
 | — | P2 | Snapshots on save and before refactorings; diff against any snapshot.
 |===
@@ -802,7 +804,8 @@ blaise-ide                       ← aggregator
 * Run configurations are derived: one per application module (Run, Debug),
   one per module with tests (Test), plus user-defined ones (arguments,
   environment, working directory) stored in `.ide/`.
-* IDE settings (compiler path, keymap, theme, fonts, AI) live in
+* IDE settings (compiler path, keymap, theme, fonts, editor behaviour
+  such as inlay hints, AI) live in
   `~/.config/<ide>/`; per-project state (open tabs, layout, breakpoints,
   watches, bookmarks, run configurations, index) in `.ide/`.
 
@@ -1046,7 +1049,7 @@ needs.
 | Key release events for modifier keys; chord and double-tap support in the shortcut dispatcher | Double Shift, chords. | 1
 | Notifications (balloons) and an in-editor banner | Read-only dependency banner, "file changed on disk", exception notification. | 1
 | macOS global menu bar | Pending in canvas-ui. | 1
-| Editor: folding, multiple carets, rectangular selection, inline ghost text, inlay hints, sticky lines | | 3–5
+| Editor: folding, multiple carets, rectangular selection, inline ghost text, inlay hints, sticky lines | Inlay hints: zero-width-in-the-document spans drawn mid-line as rounded grey labels (as IntelliJ IDEA's); the caret, selection, hit testing and column maths skip them.  End-of-line notes (`SetLineNote`) exist; mid-line inlays do not. | 3–5
 | Diff view (two synchronised editors, connector band, inline word diff) | | 6
 | Rich document view (styled flowing text, tables, code blocks, images) | AsciiDoc preview, help. | 9
 | Terminal widget (PTY, VT parser) | | 9
@@ -1162,7 +1165,8 @@ repository.
 Scope: completion (basic, then smart), Parameter Info, Quick
 Documentation, Quick Definition; Alt+Enter intentions; Class Completion;
 Generate, Override and Implement; live templates and Surround With; Rename
-with preview; multiple carets; inlay hints; Local History; Lazarus,
+with preview; multiple carets; inlay hints (parameter name hints first,
+user-switchable in Settings › Editor › Inlay Hints); Local History; Lazarus,
 Delphi and VS Code keymaps; keymap editor.
 
 Exit criteria: rename of any project symbol produces a build that compiles
