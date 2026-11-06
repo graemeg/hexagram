@@ -12,7 +12,8 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   hx.index.code.tests,
-  hx.index.usages.tests;
+  hx.index.usages.tests,
+  hx.index.store.tests;
 
 begin
   Halt(RunAll());

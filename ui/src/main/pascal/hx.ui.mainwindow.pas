@@ -24,7 +24,7 @@ uses
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.usages, hx.core.fuzzy;
+  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.core.fuzzy;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -58,12 +58,15 @@ type
   private
     FPaths: TList<string>;
     FFs: IFileSystem;
+    FProjectDir: string;
+    FCacheDir: string;
     FPlatform: IPlatform;
     FDone: TIndexDone;
   protected
     procedure Execute; override;
   public
-    constructor Create(APaths: TList<string>; AFs: IFileSystem; APlatform: IPlatform; ADone: TIndexDone);
+    constructor Create(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string;
+      APlatform: IPlatform; ADone: TIndexDone);
   end;
 
   THexagramWindow = class(TWindow)
@@ -130,6 +133,7 @@ type
     procedure ApplyAppearance();
     FChecker: ICodeChecker;
     FToolchainDirs: TList<string>;
+    FIndexCacheDir: string;
     function InToolchain(const APath: string): Boolean;
     FWatcher: IFileWatcher;
     FDiskWatch: TDiskWatch;
@@ -252,6 +256,9 @@ type
     { Where the compiler finds units on its own (its stdlib and RTL): Go to
       Declaration looks there after the project, and opens them read-only. }
     property ToolchainDirs: TList<string> read FToolchainDirs write FToolchainDirs;
+    { Where the shared index stores are kept (hx.index.store); '' keeps the
+      index in memory only. }
+    property IndexCacheDir: string read FIndexCacheDir write FIndexCacheDir;
     { Index the project, its libraries and the toolchain's units for Go to
       Class and Go to Symbol: on a worker thread, or here and now (tests). }
     procedure StartIndexing(ABackground: Boolean = True);
@@ -356,10 +363,13 @@ begin
   Post(Found);
 end;
 
-constructor TIndexJob.Create(APaths: TList<string>; AFs: IFileSystem; APlatform: IPlatform; ADone: TIndexDone);
+constructor TIndexJob.Create(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string;
+  APlatform: IPlatform; ADone: TIndexDone);
 begin
   FPaths := APaths;
   FFs := AFs;
+  FProjectDir := AProjectDir;
+  FCacheDir := ACacheDir;
   FPlatform := APlatform;
   FDone := ADone;
   inherited Create(False);
@@ -368,17 +378,9 @@ end;
 procedure TIndexJob.Execute;
 var
   X: TCodeIndex;
-  P: string;
   Done: TIndexDone;
 begin
-  X := TCodeIndex.Create();
-  for P in FPaths do
-    try
-      X.Update(P, FFs.ReadText(P));
-    except
-      on E: Exception do
-        ;
-    end;
+  X := BuildIndex(FPaths, FFs, FProjectDir, FCacheDir);
   Done := FDone;
   FPlatform.InvokeLater(procedure () begin Done(X); end);
 end;
@@ -1319,27 +1321,16 @@ begin
 end;
 
 procedure THexagramWindow.StartIndexing(ABackground: Boolean);
-var
-  X: TCodeIndex;
-  P: string;
 begin
   if not ABackground then
   begin
-    X := TCodeIndex.Create();
-    for P in IndexPaths() do
-      try
-        X.Update(P, FFs.ReadText(P));
-      except
-        on E: EFileError do
-          ;
-      end;
-    IndexReady(X);
+    IndexReady(BuildIndex(IndexPaths(), FFs, FProject.ProjectDir, FIndexCacheDir));
     Exit;
   end;
   if FIndexJob <> nil then
     Exit;
   FStatus.SetField(0, 'Indexing…');
-  FIndexJob := TIndexJob.Create(IndexPaths(), FFs, Backend(),
+  FIndexJob := TIndexJob.Create(IndexPaths(), FFs, FProject.ProjectDir, FIndexCacheDir, Backend(),
     procedure [Weak Self] (AIndex: TCodeIndex)
     begin
       if Self <> nil then

@@ -440,6 +440,10 @@ begin
   AssertEquals('a class''s const', 'member|k|TK.Delay',
     Identity('unit k;' + #10 + 'interface' + #10 + 'type' + #10 + '  TK = class' + #10 +
       '    const Delay = 400;' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.', 'Delay', 0, 'Delay'));
+  AssertEquals('a handler''s name in the main block is local', 'local||E',
+    Identity('program h;' + #10 + 'begin' + #10 + '  try' + #10 + '  except' + #10 +
+      '    on E: TObject do' + #10 + '      WriteLn(E.ClassName());' + #10 + '  end;' + #10 + 'end.',
+      'E: TObject', 0, 'E'));
   AssertEquals('an enum member', 'enum|e|TColour.cRed',
     Identity('unit e;' + #10 + 'interface' + #10 + 'type' + #10 + '  TColour = (cRed, cBlue);' + #10 +
       'implementation' + #10 + 'end.', 'cRed', 0, 'cRed'));

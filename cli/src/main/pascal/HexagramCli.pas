@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.index.code, hx.core.text;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.index.code, hx.index.store, hx.core.text;
 
 type
   TCliDebugView = class(IDebugView)
@@ -86,7 +86,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli parse-bench <file>');
   WriteLn(StdErr, '       hexagram-cli resolve-check [--compiler <blaise>] [--unit-path <dir>]... [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli token-check [--compiler <blaise>] [--show <n>] <file | directory>...');
-  WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] <directory>...');
+  WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] [--cache <dir>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -690,7 +690,9 @@ end;
 function RunIndex(): Int;
 var
   I, J, Lines: Int;
-  Find, Text: string;
+  Find, Text, Cache: string;
+  Stores: TIndexStores;
+  Stats: TIndexStats;
   Inputs, Files: TList<string>;
   Fs: TLocalFileSystem;
   X: TCodeIndex;
@@ -699,6 +701,7 @@ var
   S: TCodeSymbol;
 begin
   Find := '';
+  Cache := '';
   Inputs := TList<string>.Create();
   I := 2;
   while I <= ParamCount() do
@@ -706,6 +709,11 @@ begin
     if (ParamStr(I) = '--find') and (I < ParamCount()) then
     begin
       Find := ParamStr(I + 1);
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--cache') and (I < ParamCount()) then
+    begin
+      Cache := ExpandFileName(ParamStr(I + 1));
       I := I + 1;
     end
     else
@@ -725,17 +733,31 @@ begin
   X := TCodeIndex.Create();
   Lines := 0;
   T0 := MonotonicNowNs();
-  for I := 0 to Files.Count - 1 do
+  if Cache <> '' then
   begin
-    Text := Fs.ReadText(Files[I]);
-    for J := 0 to Length(Text) - 1 do
-      if Text[J] = 10 then
-        Lines := Lines + 1;
-    X.Update(Files[I], Text);
+    { Through the persisted stores (hx.index.store), as the IDE starts. }
+    Stores := TIndexStores.Create(Fs, '', Cache);
+    Stats := IndexFiles(X, Files, Fs, Stores);
+    Stores.SaveAll();
+    T := MonotonicNowNs() - T0;
+    WriteLn(X.FileCount(), ' files (', Stats.Parsed, ' parsed, ', Stats.Reused, ' from the cache, ',
+      Stats.Failed, ' unreadable), ', X.SymbolCount(), ' symbols, indexed and saved in ',
+      Format('%.2f', [T / 1000000000.0]), ' s');
+  end
+  else
+  begin
+    for I := 0 to Files.Count - 1 do
+    begin
+      Text := Fs.ReadText(Files[I]);
+      for J := 0 to Length(Text) - 1 do
+        if Text[J] = 10 then
+          Lines := Lines + 1;
+      X.Update(Files[I], Text);
+    end;
+    T := MonotonicNowNs() - T0;
+    WriteLn(X.FileCount(), ' files, ', Lines, ' lines, ', X.SymbolCount(), ' symbols, indexed in ',
+      Format('%.2f', [T / 1000000000.0]), ' s');
   end;
-  T := MonotonicNowNs() - T0;
-  WriteLn(X.FileCount(), ' files, ', Lines, ' lines, ', X.SymbolCount(), ' symbols, indexed in ',
-    Format('%.2f', [T / 1000000000.0]), ' s');
   if Find <> '' then
   begin
     T0 := MonotonicNowNs();

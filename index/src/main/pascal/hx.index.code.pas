@@ -41,6 +41,8 @@ type
   public
     Path: string;
     UnitName: string;
+    { ContentHash of the text it was built from (hx.index.store). }
+    Hash: string;
     Symbols: TCodeSymbols;
     { Lower-cased identifier -> the offsets where it is written. }
     Occurrences: TDictionary<string, TList<Int>>;
@@ -59,7 +61,11 @@ type
     procedure Update(const APath, AText: string); overload;
     { The same with its tree, when the caller has parsed it already. }
     procedure Update(const APath, AText: string; ARoot: TGreen); overload;
+    { Take AFile as its path's entry (one read back from a store). }
+    procedure Add(AFile: TIndexedFile);
     procedure Remove(const APath: string);
+    { The entry for APath; nil when it is not indexed. }
+    function FileAt(const APath: string): TIndexedFile;
     function FileCount(): Int;
     function SymbolCount(): Int;
     function Paths(): TList<string>;
@@ -87,6 +93,10 @@ function IsTypeKind(AKind: TOutlineKind): Boolean;
 { The type names in a heritage list as the outline writes it:
   '(TList<TBase>,cui.IDraw)' gives TList and IDraw. }
 function HeritageNames(const ADetail: string): TList<string>;
+{ A key for a file's text: its length and 64-bit FNV-1a hash, in hex.  It
+  tells an edited file from an unchanged one; it is not a cryptographic
+  digest (SHA-256 would take most of a warm start's budget). }
+function ContentHash(const AText: string): string;
 
 implementation
 
@@ -169,6 +179,7 @@ var
 begin
   Result := TIndexedFile.Create(APath);
   Result.UnitName := HeaderName(ARoot);
+  Result.Hash := ContentHash(AText);
   Items := Outline(ARoot);
   Seen := TDictionary<string, Boolean>.Create();
   Container := '';
@@ -210,15 +221,42 @@ begin
 end;
 
 procedure TCodeIndex.Update(const APath, AText: string; ARoot: TGreen);
-var
-  F: TIndexedFile;
 begin
-  Remove(APath);
-  F := Build(APath, AText, ARoot);
-  FFiles[APath] := F;
-  FSymbolCount := FSymbolCount + F.Symbols.Count;
-  if F.UnitName <> '' then
-    FUnits[LowerCase(F.UnitName)] := APath;
+  Add(Build(APath, AText, ARoot));
+end;
+
+procedure TCodeIndex.Add(AFile: TIndexedFile);
+begin
+  Remove(AFile.Path);
+  FFiles[AFile.Path] := AFile;
+  FSymbolCount := FSymbolCount + AFile.Symbols.Count;
+  if AFile.UnitName <> '' then
+    FUnits[LowerCase(AFile.UnitName)] := AFile.Path;
+end;
+
+function TCodeIndex.FileAt(const APath: string): TIndexedFile;
+begin
+  if not FFiles.TryGetValue(APath, Result) then
+    Result := nil;
+end;
+
+function ContentHash(const AText: string): string;
+const
+  Digits = '0123456789abcdef';
+var
+  H: UInt64;
+  I: Int;
+begin
+  H := 14695981039346656037;
+  for I := 0 to Length(AText) - 1 do
+    H := (H xor AText[I]) * 1099511628211;
+  Result := '';
+  for I := 0 to 15 do
+  begin
+    Result := Copy(Digits, Int(H and 15), 1) + Result;
+    H := H shr 4;
+  end;
+  Result := IntToStr(Length(AText)) + '-' + Result;
 end;
 
 procedure TCodeIndex.Remove(const APath: string);

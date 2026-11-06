@@ -12,7 +12,7 @@ unit hx.ui.mainwindow.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing,
+  SysUtils, Generics.Collections, blaise.testing, hx.core.files,
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
   cui.widgets.codeedit, cui.widgets.containers,
@@ -56,6 +56,7 @@ type
     procedure TestGoToDeclaration;
     procedure TestGoToDeclarationInTheToolchain;
     procedure TestGoToClassAndSymbol;
+    procedure TestIndexIsPersisted;
     procedure TestFindUsages;
     procedure TestUsagesHighlightedAtTheCaret;
     procedure TestShowUsages;
@@ -565,6 +566,34 @@ begin
   D.RunFrames(1);
   AssertTrue('banner', D.Exists(srLabel,
     'Library source (read-only). Blaise toolchain  /opt/blaise/stdlib/strutils.pas'));
+end;
+
+{ The index is kept between sessions: the project's files in its .ide
+  directory, the toolchain's in the shared cache; the next window takes
+  them from there. }
+procedure TMainWindowTests.TestIndexIsPersisted;
+var
+  Dirs: TList<string>;
+  Cached: TList<TDirEntry>;
+begin
+  Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TWidgetBox = class' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FFs.AddFile('/opt/blaise/stdlib/strutils.pas', 'unit strutils;' + #10 + 'interface' + #10 +
+    'function Reversed(const S: string): string;' + #10 + 'implementation' + #10 +
+    'function Reversed(const S: string): string; begin Result := S; end;' + #10 + 'end.');
+  FWin.ToolchainDirs := Dirs;
+  FWin.IndexCacheDir := '/cache/index';
+  FWin.StartIndexing(False);
+  AssertTrue('the project''s store', FFs.Exists('/w/app/.ide/index/files.idx'));
+  AssertTrue('holds its unit', Pos('app.util', FFs.ReadText('/w/app/.ide/index/files.idx')) >= 0);
+  AssertTrue('not the toolchain''s', Pos('strutils', FFs.ReadText('/w/app/.ide/index/files.idx')) < 0);
+  Cached := FFs.List('/cache/index');
+  AssertEquals('one shared store for the stdlib directory', 1, Cached.Count);
+  AssertTrue('holds its unit', Pos('strutils', FFs.ReadText('/cache/index/' + Cached[0].Name)) >= 0);
+  AssertEquals('TWidgetBox', FWin.CodeIndex.FindSymbols('TWidgetBox', True, 5)[0].Name);
 end;
 
 { Go to Class (Ctrl+N) and Go to Symbol (Ctrl+Alt+Shift+N) over the

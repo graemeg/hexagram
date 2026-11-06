@@ -1610,7 +1610,7 @@ begin
   while N <> nil do
   begin
     case N.Kind() of
-      skParamList, skVarStatement, skForStatement, skAnonMethod, skLambda:
+      skParamList, skVarStatement, skForStatement, skAnonMethod, skLambda, skExceptHandler:
         begin
           Result.Kind := 'local';
           Result.Qualified := Name;
