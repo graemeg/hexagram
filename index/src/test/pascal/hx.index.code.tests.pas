@@ -23,6 +23,7 @@ type
     procedure TestUpdateAndRemove;
     procedure TestFilesMentioning;
     procedure TestTypeHierarchy;
+    procedure TestTopLevelNamed;
   end;
 
 implementation
@@ -190,6 +191,28 @@ begin
   AssertFalse('not indexed', X.TypeSymbol('TObject', S));
   X.Remove('/w/b.pas');
   AssertEquals('kept current', '', Names(X.Subtypes('TBase')));
+end;
+
+{ The unit-level declarations of a name, wherever they are: what Go to
+  Declaration offers when the name is not visible from the file. }
+procedure TCodeIndexTests.TestTopLevelNamed;
+var
+  X: TCodeIndex;
+  L: TCodeSymbols;
+begin
+  X := TCodeIndex.Create();
+  X.Update('/s/numerics.money.pas', 'unit numerics.money;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TMoney = record' + #10 + '    Amount: Int;' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  X.Update('/w/ledger.pas', 'unit ledger;' + #10 + 'interface' + #10 +
+    'function TMoney(): Int;' + #10 + 'type' + #10 + '  TBook = class' + #10 +
+    '    TMoney: Int;' + #10 + '  end;' + #10 + 'implementation' + #10 +
+    'function TMoney(): Int; begin Result := 0; end;' + #10 + 'end.');
+  L := X.TopLevelNamed('tmoney');
+  AssertEquals('the type first, the routine once, no member', 2, L.Count);
+  AssertEquals('numerics.money', L[0].UnitName);
+  AssertEquals('TMoney', L[0].Name);
+  AssertEquals('ledger', L[1].UnitName);
+  AssertEquals('none', 0, X.TopLevelNamed('Amount').Count);
 end;
 
 initialization

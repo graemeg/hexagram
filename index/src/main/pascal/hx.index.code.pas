@@ -81,6 +81,8 @@ type
     function Ancestors(const ATypeName: string): TList<string>;
     { The type named ATypeName (any case); False when it is not indexed. }
     function TypeSymbol(const ATypeName: string; out ASymbol: TCodeSymbol): Boolean;
+    { The top-level declarations named AName (any case), types first. }
+    function TopLevelNamed(const AName: string): TCodeSymbols;
     { The types that name ATypeName among their ancestors, by name. }
     function Subtypes(const ATypeName: string): TCodeSymbols;
     { The files that write AName as an identifier (any case). }
@@ -391,6 +393,24 @@ begin
         Exit(True);
       end;
   Result := False;
+end;
+
+function TCodeIndex.TopLevelNamed(const AName: string): TCodeSymbols;
+var
+  F: TIndexedFile;
+  S: TCodeSymbol;
+  Others: TCodeSymbols;
+begin
+  Result := TCodeSymbols.Create();
+  Others := TCodeSymbols.Create();
+  for F in FFiles.Values() do
+    for S in F.Symbols do
+      if (S.Container = '') and SameText(S.Name, AName) then
+        if IsTypeKind(S.Kind) then
+          Result.Add(S)
+        else
+          Others.Add(S);
+  Result.AddRange(Others);
 end;
 
 function TCodeIndex.Ancestors(const ATypeName: string): TList<string>;

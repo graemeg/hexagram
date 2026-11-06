@@ -273,7 +273,7 @@ for reference; the default keymap is defined in <<keymaps>>.  Priority:
 | Parameter Info, Quick Documentation, Quick Definition
 | Ctrl+P, Ctrl+Q, Ctrl+Shift+I | P2 | Doc comments above declarations.
 | Intentions and quick fixes
-| Alt+Enter | P2 | First set: add unit to `uses`, create method body, declare variable, remove unused unit.
+| Alt+Enter | P2 | First set: add unit to `uses`, create method body, declare variable, remove unused unit.  Add unit to `uses` comes first: on a name that does not resolve, the units that declare it (from the index; the compiler's "declared in unit X" hint agrees) are offered, one chosen directly, several in a list; the unit is added to the interface `uses` when the name is used there, else to the implementation's (created when missing), in the clause's existing layout.  Go to Declaration on such a name already opens the declaration and names its unit (Phase 4).
 | Class Completion (Pascal)
 | — | P2 | Delphi/Lazarus habit: generate missing method bodies from declarations and vice versa.
 | Generate / Override / Implement methods
@@ -1163,7 +1163,8 @@ repository.
 === Phase 5: code insight and refactoring
 
 Scope: completion (basic, then smart), Parameter Info, Quick
-Documentation, Quick Definition; Alt+Enter intentions; Class Completion;
+Documentation, Quick Definition; Alt+Enter intentions (add unit to
+`uses` for an unresolved name first); Class Completion;
 Generate, Override and Implement; live templates and Surround With; Rename
 with preview; multiple carets; inlay hints (parameter name hints first,
 user-switchable in Settings › Editor › Inlay Hints); Local History; Lazarus,

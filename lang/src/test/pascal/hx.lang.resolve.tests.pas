@@ -10,7 +10,7 @@ unit hx.lang.resolve.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.lang.resolve;
+  SysUtils, Generics.Collections, blaise.testing, hx.lang.parser, hx.lang.resolve;
 
 type
   TResolveTests = class(TTestCase)
@@ -38,6 +38,7 @@ type
     procedure TestForwardClassAndVisibility;
     procedure TestGenericInstances;
     procedure TestDeclIdentity;
+    procedure TestUsedUnitNames;
     procedure TestLambdasAndAnonymousMethods;
     procedure TestFinderReusesUnits;
     procedure TestHandlersLocalTypesAndOperators;
@@ -591,6 +592,24 @@ begin
   T := Find(Src, 'Result :=', 0);
   AssertTrue('an anonymous function''s Result', T.Found);
   AssertEquals('local||A', Identity(Src, 'A, B) ->', 0, 'A'));
+end;
+
+{ The units a file uses at an offset: the implementation's only after it
+  begins, dotted names whole. }
+procedure TResolveTests.TestUsedUnitNames;
+var
+  Src: string;
+  L: TList<string>;
+begin
+  Src := 'unit a;' + #10 + 'interface' + #10 + 'uses cui.toolkit.widget, SysUtils;' + #10 +
+    'implementation' + #10 + 'uses numerics.money;' + #10 + 'end.';
+  L := UsedUnitNames(Parse(Src), 10);
+  AssertEquals(2, L.Count);
+  AssertEquals('cui.toolkit.widget', L[0]);
+  AssertEquals('SysUtils', L[1]);
+  L := UsedUnitNames(Parse(Src), Length(Src) - 2);
+  AssertEquals(3, L.Count);
+  AssertEquals('numerics.money', L[2]);
 end;
 
 initialization

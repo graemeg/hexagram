@@ -177,6 +177,7 @@ type
     FTreeDocs: TDictionary<string, TTextDocument>;
     FFullParses: Int;
     function TreeOf(ADoc: TEditorDoc): TGreen;
+    function GoToIndexedDeclaration(ADoc: TEditorDoc): Boolean;
     procedure TrackEdits(ADoc: TEditorDoc);
     procedure TextEdited(const APath: string; const AChange: TTextChange);
     procedure UpdatePairMarks();
@@ -1693,6 +1694,84 @@ begin
 end;
 
 { The declaration of the name at the caret, in this file or a used unit. }
+{ For a name the resolver cannot see from here (most often: its unit is
+  not in the uses clause), the unit-level declarations of that name the
+  index knows.  One is opened, saying why the name is not visible; more
+  are offered.  False when the name is a member (after a dot) or the
+  index has none. }
+function THexagramWindow.GoToIndexedDeclaration(ADoc: TEditorDoc): Boolean;
+var
+  Text, Name, UnitName: string;
+  At, S, E: Int;
+  Found, Cands: TCodeSymbols;
+  Sym: TCodeSymbol;
+  Items: TChooserItems;
+  It: TChooserItem;
+  Used: TList<string>;
+  InUses: Boolean;
+begin
+  Result := False;
+  if FIndex = nil then
+    Exit;
+  Text := ADoc.Editor.Text;
+  At := OffsetOfPos(ADoc.Editor, ADoc.Editor.Caret);
+  S := At;
+  while (S > 0) and IsWordByte(Text[S - 1]) do
+    S := S - 1;
+  E := At;
+  while (E < Length(Text)) and IsWordByte(Text[E]) do
+    E := E + 1;
+  if (E = S) or ((S > 0) and (Text[S - 1] = Ord('.'))) or ((Text[S] >= Ord('0')) and (Text[S] <= Ord('9'))) then
+    Exit;
+  Name := Copy(Text, S, E - S);
+  Found := FIndex.TopLevelNamed(Name);
+  Cands := TCodeSymbols.Create();
+  for Sym in Found do
+    if Sym.Path <> ADoc.Path then
+      Cands.Add(Sym);
+  if Cands.Count = 0 then
+    Exit;
+  Result := True;
+  if Cands.Count = 1 then
+  begin
+    Sym := Cands[0];
+    UnitName := Sym.UnitName;
+    InUses := False;
+    Used := UsedUnitNames(TreeOf(ADoc), At);
+    for Text in Used do
+      if SameText(Text, UnitName) then
+        InUses := True;
+    Jump(Sym.Path, -1, 0);
+    JumpToOffset(Sym.Offset);
+    if InUses then
+      FStatus.SetField(0, Sym.Name + ' is declared in ' + UnitName)
+    else
+      FStatus.SetField(0, Sym.Name + ' is declared in ' + UnitName + ', which is not in the uses clause');
+    Exit;
+  end;
+  Items := TChooserItems.Create();
+  for Sym in Cands do
+  begin
+    It.Text := Sym.Name;
+    It.Detail := Sym.Detail + '  ' + Sym.UnitName;
+    It.Key := 'symbol:' + IntToStr(Sym.Offset) + ':' + Sym.Path;
+    It.Icon := Icon(SymbolIcon(Sym));
+    SetLength(It.Positions, 0);
+    Items.Add(It);
+  end;
+  FStatus.SetField(0, Name + ' is not visible here; it is declared in ' + IntToStr(Cands.Count) + ' units');
+  ShowChooser('Declarations of ' + Name, 'Type to filter',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Detail)) >= 0) then
+          Result.Add(C);
+    end);
+end;
+
 procedure THexagramWindow.GoToDeclaration();
 var
   D: TEditorDoc;
@@ -1710,7 +1789,8 @@ begin
     end);
   if not T.Found then
   begin
-    FStatus.SetField(0, 'Cannot find the declaration');
+    if not GoToIndexedDeclaration(D) then
+      FStatus.SetField(0, 'Cannot find the declaration');
     Exit;
   end;
   if T.Path = D.Path then

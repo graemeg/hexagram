@@ -55,6 +55,8 @@ type
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
     procedure TestGoToDeclarationInTheToolchain;
+    procedure TestGoToDeclarationOutsideTheUses;
+    procedure TestGoToDeclarationOutsideTheUsesChooses;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -566,6 +568,63 @@ begin
   D.RunFrames(1);
   AssertTrue('banner', D.Exists(srLabel,
     'Library source (read-only). Blaise toolchain  /opt/blaise/stdlib/strutils.pas'));
+end;
+
+{ A name the file cannot see (its unit is not in the uses clause) still
+  goes to the declaration the index knows, and says why it is not visible. }
+procedure TMainWindowTests.TestGoToDeclarationOutsideTheUses;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/numerics.money.pas', 'unit numerics.money;' + #10 + 'interface' + #10 +
+    'type' + #10 + '  TMoney = record' + #10 + '    Amount: Int;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main4.pas', 'program main4;' + #10 + 'var' + #10 +
+    '  M: TMoney;' + #10 + '  N: TNowhere;' + #10 + 'begin' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/main4.pas', 2, 6);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('into the unit that declares it', '/opt/blaise/stdlib/numerics.money.pas',
+    FWin.Editors.Active().Path);
+  AssertEquals(3, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Col);
+  AssertEquals('TMoney is declared in numerics.money, which is not in the uses clause',
+    FWin.StatusText(0));
+  FWin.Editors.Open('/w/app/src/main/pascal/main4.pas', 3, 6);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('nowhere to go', '/w/app/src/main/pascal/main4.pas', FWin.Editors.Active().Path);
+  AssertEquals('Cannot find the declaration', FWin.StatusText(0));
+end;
+
+{ Declared in more than one unit: the choice is offered. }
+procedure TMainWindowTests.TestGoToDeclarationOutsideTheUsesChooses;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  Dirs.Add('/opt/blaise/rtl');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/numerics.money.pas', 'unit numerics.money;' + #10 + 'interface' + #10 +
+    'type' + #10 + '  TMoney = class' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  FFs.AddFile('/opt/blaise/rtl/rtl.cash.pas', 'unit rtl.cash;' + #10 + 'interface' + #10 +
+    'type' + #10 + '  TMoney = record' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main5.pas', 'program main5;' + #10 + 'var' + #10 +
+    '  M: TMoney;' + #10 + 'begin' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/main5.pas', 2, 6);
+  D.PressChar('b', [mdControl]);
+  AssertTrue('a chooser', TopChooser() <> nil);
+  AssertEquals(2, TopChooser().ItemCount());
+  AssertEquals('TMoney', TopChooser().Item(0).Text);
+  AssertEquals('main5.pas still active', '/w/app/src/main/pascal/main5.pas', FWin.Editors.Active().Path);
 end;
 
 { The index is kept between sessions: the project's files in its .ide

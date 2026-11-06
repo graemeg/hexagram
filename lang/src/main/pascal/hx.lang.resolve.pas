@@ -30,6 +30,9 @@ unit hx.lang.resolve;
 
 interface
 
+uses
+  Generics.Collections, hx.lang.tree;
+
 type
   TDeclTarget = record
     Found: Boolean;
@@ -46,6 +49,9 @@ function FindDeclaration(const APath, AText: string; AOffset: Int; AUnits: TUnit
   or its implementation), the declaration of the method it overrides in an
   ancestor; not Found when there is none. }
 function SuperMethod(const APath, AText: string; AOffset: Int; AUnits: TUnitSourceFunc): TDeclTarget;
+{ The units the file uses as seen from AtOffset: the program's or
+  interface's uses, and the implementation's from where it begins. }
+function UsedUnitNames(ARoot: TGreen; AtOffset: Int): TList<string>;
 
 type
   { What a declaration is, as Blaise's --emit-xref names it: Kind is
@@ -597,7 +603,7 @@ end;
 
 { The units F uses (the interface's, and the implementation's when
   AIncludeImpl and AtOffset lies after it). }
-function TResolver.UsedUnits(F: TParsedFile; AIncludeImpl: Boolean; AtOffset: Int): TList<string>;
+function UsedUnitsOf(ARoot: TSyntaxNode; AIncludeImpl: Boolean; AtOffset: Int): TList<string>;
 var
   Sec, C: TSyntaxNode;
   Name: string;
@@ -626,7 +632,7 @@ var
 
 begin
   Result := TList<string>.Create();
-  for Sec in F.Root.Children() do
+  for Sec in ARoot.Children() do
   begin
     if Sec.Kind() = skUsesClause then
       FromClause(Sec)
@@ -636,6 +642,17 @@ begin
         if C.Kind() = skUsesClause then
           FromClause(C);
   end;
+end;
+
+
+function UsedUnitNames(ARoot: TGreen; AtOffset: Int): TList<string>;
+begin
+  Result := UsedUnitsOf(TSyntaxNode.Create(ARoot, 0, nil), True, AtOffset);
+end;
+
+function TResolver.UsedUnits(F: TParsedFile; AIncludeImpl: Boolean; AtOffset: Int): TList<string>;
+begin
+  Result := UsedUnitsOf(F.Root, AIncludeImpl, AtOffset);
 end;
 
 { A declaration named AName directly in a section (type, const, var,
