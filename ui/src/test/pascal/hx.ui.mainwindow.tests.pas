@@ -57,6 +57,7 @@ type
     procedure TestGoToDeclarationInTheToolchain;
     procedure TestGoToDeclarationOutsideTheUses;
     procedure TestGoToDeclarationOutsideTheUsesChooses;
+    procedure TestStopBackgroundWork;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -625,6 +626,29 @@ begin
   AssertEquals(2, TopChooser().ItemCount());
   AssertEquals('TMoney', TopChooser().Item(0).Text);
   AssertEquals('main5.pas still active', '/w/app/src/main/pascal/main5.pas', FWin.Editors.Active().Path);
+end;
+
+{ Before the program ends (its units are finalised under any thread still
+  running), the window stops its background work: indexing ends between
+  files and a partial index is not installed. }
+procedure TMainWindowTests.TestStopBackgroundWork;
+var
+  D: TTestDriver;
+  I: Int;
+begin
+  D := Driver();
+  for I := 0 to 199 do
+    FFs.AddFile('/w/app/src/main/pascal/gen' + IntToStr(I) + '.pas', 'unit gen' + IntToStr(I) + ';' + #10 +
+      'interface' + #10 + 'type' + #10 + '  TGen' + IntToStr(I) + ' = class' + #10 + '  end;' + #10 +
+      'implementation' + #10 + 'end.');
+  FWin.IndexCacheDir := '/cache/index';
+  FWin.StartIndexing(True);
+  AssertTrue('indexing', FWin.Indexing());
+  FWin.StopBackgroundWork();
+  AssertFalse('stopped', FWin.Indexing());
+  D.RunFrames(2);
+  AssertTrue('no partial index', FWin.CodeIndex = nil);
+  FWin.StopBackgroundWork();
 end;
 
 { The index is kept between sessions: the project's files in its .ide

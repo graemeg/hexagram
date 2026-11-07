@@ -10,7 +10,7 @@ unit hx.lang.lexer.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.lang.syntax, hx.lang.lexer;
+  SysUtils, Classes, Generics.Collections, blaise.testing, hx.lang.syntax, hx.lang.lexer;
 
 type
   TLexerTests = class(TTestCase)
@@ -27,6 +27,15 @@ type
     procedure TestPunctuation;
     procedure TestTrivia;
     procedure TestBrokenInputStillCoversEveryByte;
+    procedure TestKeywordsOnTwoThreadsAtOnce;
+  end;
+
+  { Looks keywords up in a loop, counting the ones not recognised. }
+  TKeywordHammer = class(TThread)
+  public
+    Misses: Int;
+  protected
+    procedure Execute; override;
   end;
 
 implementation
@@ -131,6 +140,32 @@ begin
   AssertEquals(Src, RoundTrip(Src));
   AssertEquals('é§ ≠', RoundTrip('é§ ≠'));
   AssertEquals('', RoundTrip(''));
+end;
+
+procedure TKeywordHammer.Execute;
+var
+  I: Int;
+begin
+  Misses := 0;
+  for I := 1 to 200000 do
+    if (KeywordKind(Copy('xunitx', 1, 4)) <> skKwUnit) or (KeywordKind(LowerCase('BEGIN')) <> skKwBegin) or
+      (KeywordKind(Copy('Moneybags', 0, 5)) <> skIdent) then
+      Misses := Misses + 1;
+end;
+
+{ The index is built on a worker thread while the editors lex on the UI
+  thread: the keyword table is shared and must stay intact. }
+procedure TLexerTests.TestKeywordsOnTwoThreadsAtOnce;
+var
+  A, B: TKeywordHammer;
+begin
+  A := TKeywordHammer.Create(False);
+  B := TKeywordHammer.Create(False);
+  A.WaitFor();
+  B.WaitFor();
+  AssertEquals('first thread', 0, A.Misses);
+  AssertEquals('second thread', 0, B.Misses);
+  AssertEquals('afterwards', Ord(skKwUnit), Ord(KeywordKind('unit')));
 end;
 
 initialization

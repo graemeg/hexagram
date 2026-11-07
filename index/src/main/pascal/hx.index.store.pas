@@ -25,7 +25,11 @@
   line feed.  A store that is unreadable, damaged or of another version is
   discarded and rebuilt; bump IndexFormatVersion when the content of an
   entry changes meaning (the outline, the occurrence rules).  Stores belong
-  to one thread at a time. }
+  to one thread at a time.
+
+  Version 2: version 1 stores could hold entries lexed without keywords
+  (a race over the keyword table between the indexing thread and the UI
+  thread), reused for as long as the file's text did not change. }
 
 unit hx.index.store;
 
@@ -35,7 +39,7 @@ uses
   SysUtils, Generics.Collections, hx.core.files, hx.index.code;
 
 const
-  IndexFormatVersion = 1;
+  IndexFormatVersion = 2;
 
 type
   EIndexFormat = class(Exception);
@@ -95,7 +99,12 @@ type
     Reused: Int;
     { Files that could not be read. }
     Failed: Int;
+    { Stopped early when asked (the stores were not pruned). }
+    Cancelled: Boolean;
   end;
+
+  { Asked between files; True stops the indexing. }
+  TIndexCancelled = reference to function(): Boolean;
 
 function EncodeIndexedFile(AFile: TIndexedFile): string;
 { The file record at APos, which is left after it; raises EIndexFormat. }
@@ -103,11 +112,18 @@ function DecodeIndexedFile(const AText: string; var APos: Int): TIndexedFile;
 { Index APaths into AIndex, reusing the stored entry of each file whose
   text is unchanged and storing the rest; then prune the stores. }
 function IndexFiles(AIndex: TCodeIndex; APaths: TList<string>; AFs: IFileSystem;
-  AStores: TIndexStores): TIndexStats;
+  AStores: TIndexStores): TIndexStats; overload;
+{ As above, stopping between files once ACancelled says so: what was done
+  is kept and the stores are not pruned. }
+function IndexFiles(AIndex: TCodeIndex; APaths: TList<string>; AFs: IFileSystem;
+  AStores: TIndexStores; ACancelled: TIndexCancelled): TIndexStats; overload;
 { The index of APaths: through the stores of AProjectDir and ACacheDir,
   which are saved afterwards, or parsed afresh when ACacheDir is ''.  A
   file that cannot be read or parsed is left out. }
-function BuildIndex(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string): TCodeIndex;
+function BuildIndex(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string): TCodeIndex; overload;
+{ As above, stopping between files once ACancelled says so. }
+function BuildIndex(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string;
+  ACancelled: TIndexCancelled): TCodeIndex; overload;
 { ~/.cache/hexagram/index ($XDG_CACHE_HOME when set). }
 function DefaultIndexCacheDir(): string;
 { <project>/.ide/index/files.idx }
@@ -546,6 +562,12 @@ end;
 
 function IndexFiles(AIndex: TCodeIndex; APaths: TList<string>; AFs: IFileSystem;
   AStores: TIndexStores): TIndexStats;
+begin
+  Result := IndexFiles(AIndex, APaths, AFs, AStores, nil);
+end;
+
+function IndexFiles(AIndex: TCodeIndex; APaths: TList<string>; AFs: IFileSystem;
+  AStores: TIndexStores; ACancelled: TIndexCancelled): TIndexStats;
 var
   P, Text, H: string;
   St: TIndexStore;
@@ -554,8 +576,14 @@ begin
   Result.Parsed := 0;
   Result.Reused := 0;
   Result.Failed := 0;
+  Result.Cancelled := False;
   for P in APaths do
   begin
+    if (ACancelled <> nil) and ACancelled() then
+    begin
+      Result.Cancelled := True;
+      Exit;
+    end;
     try
       Text := AFs.ReadText(P);
     except
@@ -591,6 +619,12 @@ begin
 end;
 
 function BuildIndex(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string): TCodeIndex;
+begin
+  Result := BuildIndex(APaths, AFs, AProjectDir, ACacheDir, nil);
+end;
+
+function BuildIndex(APaths: TList<string>; AFs: IFileSystem; const AProjectDir, ACacheDir: string;
+  ACancelled: TIndexCancelled): TCodeIndex;
 var
   Stores: TIndexStores;
   P: string;
@@ -599,17 +633,21 @@ begin
   if ACacheDir <> '' then
   begin
     Stores := TIndexStores.Create(AFs, AProjectDir, ACacheDir);
-    IndexFiles(Result, APaths, AFs, Stores);
+    IndexFiles(Result, APaths, AFs, Stores, ACancelled);
     Stores.SaveAll();
     Exit;
   end;
   for P in APaths do
+  begin
+    if (ACancelled <> nil) and ACancelled() then
+      Exit;
     try
       Result.Update(P, AFs.ReadText(P));
     except
       on E: Exception do
         ;
     end;
+  end;
 end;
 
 function DefaultIndexCacheDir(): string;

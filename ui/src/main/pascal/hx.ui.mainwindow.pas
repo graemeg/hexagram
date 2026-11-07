@@ -263,6 +263,12 @@ type
     { Index the project, its libraries and the toolchain's units for Go to
       Class and Go to Symbol: on a worker thread, or here and now (tests). }
     procedure StartIndexing(ABackground: Boolean = True);
+    { True while the index is being built in the background. }
+    function Indexing(): Boolean;
+    { Stops the background work (indexing, the file watcher) and waits for
+      it.  Called before the program ends: units are finalised while a
+      thread still running would use them. }
+    procedure StopBackgroundWork();
     property CodeIndex: TCodeIndex read FIndex;
     { The Structure tool window (Alt+7): the active file's declarations. }
     property Structure: TTreeView read FStructure;
@@ -381,7 +387,14 @@ var
   X: TCodeIndex;
   Done: TIndexDone;
 begin
-  X := BuildIndex(FPaths, FFs, FProjectDir, FCacheDir);
+  X := BuildIndex(FPaths, FFs, FProjectDir, FCacheDir,
+    function (): Boolean
+    begin
+      Result := Self.Terminated;
+    end);
+  { Stopped (the window is closing): a partial index is not installed. }
+  if Terminated then
+    Exit;
   Done := FDone;
   FPlatform.InvokeLater(procedure () begin Done(X); end);
 end;
@@ -1337,6 +1350,26 @@ begin
       if Self <> nil then
         Self.IndexReady(AIndex);
     end);
+end;
+
+function THexagramWindow.Indexing(): Boolean;
+begin
+  Result := FIndexJob <> nil;
+end;
+
+procedure THexagramWindow.StopBackgroundWork();
+var
+  J: TThread;
+begin
+  J := FIndexJob;
+  FIndexJob := nil;
+  if J <> nil then
+  begin
+    J.Terminate();
+    J.WaitFor();
+  end;
+  if FDiskWatch <> nil then
+    FDiskWatch.Stop();
 end;
 
 procedure THexagramWindow.IndexReady(AIndex: TCodeIndex);

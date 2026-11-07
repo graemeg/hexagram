@@ -32,6 +32,7 @@ type
     procedure TestIndexFilesReusesUnchanged;
     procedure TestIndexFilesDropsVanishedEntries;
     procedure TestStoreForPath;
+    procedure TestIndexFilesStopsWhenCancelled;
   end;
 
 implementation
@@ -207,7 +208,7 @@ begin
   St := TIndexStore.Create(FFs, '/w/.ide/index/files.idx');
   St.Load();
   AssertEquals('truncated', 0, St.Count());
-  FFs.AddFile('/w/.ide/index/files.idx', 'hexagram-index 1' + #10 + 'F 99999:x');
+  FFs.AddFile('/w/.ide/index/files.idx', 'hexagram-index ' + IntToStr(IndexFormatVersion) + #10 + 'F 99999:x');
   St := TIndexStore.Create(FFs, '/w/.ide/index/files.idx');
   St.Load();
   AssertEquals('a length past the end', 0, St.Count());
@@ -311,6 +312,46 @@ begin
   AssertTrue('in the cache', Pos('/cache/', C.Path) = 0);
   AssertTrue('not the project''s', C <> A);
   AssertTrue('another directory, another store', Stores.StoreFor('/opt/blaise/rtl/system.pas') <> C);
+end;
+
+{ Asked to stop (the window is closing), indexing ends between files:
+  what it did is kept, nothing is pruned, and the rest is left as it was. }
+procedure TIndexStoreTests.TestIndexFilesStopsWhenCancelled;
+var
+  X: TCodeIndex;
+  Stores: TIndexStores;
+  Paths: TList<string>;
+  Stats: TIndexStats;
+  Asked: Int;
+  St: TIndexStore;
+begin
+  FFs.AddFile('/w/src/demo.shapes.pas', Shapes);
+  FFs.AddFile('/w/src/main.pas', Main);
+  Paths := TList<string>.Create();
+  Paths.Add('/w/src/demo.shapes.pas');
+  Paths.Add('/w/src/main.pas');
+  Stores := TIndexStores.Create(FFs, '/w', '/cache');
+  IndexFiles(TCodeIndex.Create(), Paths, FFs, Stores);
+  Stores.SaveAll();
+
+  FFs.AddFile('/w/src/demo.shapes.pas', Shapes + #10);
+  Stores := TIndexStores.Create(FFs, '/w', '/cache');
+  X := TCodeIndex.Create();
+  Asked := 0;
+  Stats := IndexFiles(X, Paths, FFs, Stores,
+    function (): Boolean
+    begin
+      Asked := Asked + 1;
+      Result := Asked > 1;
+    end);
+  AssertTrue('stopped', Stats.Cancelled);
+  AssertEquals('the first file only', 1, Stats.Parsed);
+  AssertEquals(1, X.FileCount());
+  Stores.SaveAll();
+  St := TIndexStore.Create(FFs, '/w/.ide/index/files.idx');
+  St.Load();
+  AssertEquals('the file not reached is not pruned', 2, St.Count());
+  AssertTrue('the edit is kept', St.Lookup('/w/src/demo.shapes.pas', ContentHash(Shapes + #10)) <> nil);
 end;
 
 initialization

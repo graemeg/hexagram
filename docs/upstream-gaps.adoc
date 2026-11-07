@@ -1,6 +1,6 @@
 = Upstream Defects and Gaps
 :author: Graeme Geldenhuys
-:date: 2026-11-06
+:date: 2026-11-07
 :toc: left
 :sectnums:
 
@@ -58,6 +58,29 @@ owner reviews them.
 | The persisted index keys files by an FNV-1a content hash instead: hashing
   the 15 MB corpus with SHA-256 would take most of the 1 s warm-start
   budget.
+| Open
+| B9
+| A program's own global variables are released after every unit's
+  `finalization` section has run (`main` calls each `<unit>_final`, then
+  releases the program's globals).  An object held by a program global
+  (the `TApplication`, and through it the windows) is therefore destroyed
+  after the units it uses have been finalised, and a thread it owns keeps
+  running through their finalisation.
+| The indexing thread kept lexing after `hx.lang.syntax` had freed its
+  keyword table, and stored entries without a unit name or declarations
+  (reused while the file's text was unchanged).  The app now stops each
+  window's background work when its event loop ends; the store format
+  went to version 2 to discard the damaged stores.
+| Open
+| B10
+| `TDictionary`, `TOrderedDictionary` and `TSet` build their hash index
+  lazily in a lookup (`FindKey` calls `HashRebuild` when the index was
+  dropped), so a read can write.  Two threads reading a collection whose
+  index was dropped by its last insert (a count of 17, 33, 65, ...) can
+  race to rebuild it.  Delphi's collections are safe for concurrent readers.
+| None seen: the keyword table (60 entries) keeps its index.  Shared
+  read-only tables are filled at unit initialisation.  A two-thread test
+  did not reproduce a miss, so no change was made upstream yet.
 | Open
 |===
 

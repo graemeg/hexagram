@@ -114,15 +114,7 @@ begin
 end;
 
 function KeywordKind(const AWord: string): TSyntaxKind;
-var
-  K: TSyntaxKind;
 begin
-  if Keywords = nil then
-  begin
-    Keywords := TDictionary<string, TSyntaxKind>.Create();
-    for K := skKwAnd to skKwXor do
-      Keywords[UpperCase(KeywordText[K])] := K;
-  end;
   if not Keywords.TryGetValue(UpperCase(AWord), Result) then
     Result := skIdent;
 end;
@@ -151,4 +143,21 @@ begin
   end;
 end;
 
+{ The keyword table is filled here, once, before any thread can lex: the
+  index is built on a worker thread while the editors lex on the UI
+  thread, and filling it lazily let both threads create and assign it at
+  once (the loser freed under the other's feet; a crash).  It is freed by
+  this unit's finalisation, so no thread may lex after the program ends
+  (the app stops its background work first). }
+procedure FillKeywords();
+var
+  K: TSyntaxKind;
+begin
+  Keywords := TDictionary<string, TSyntaxKind>.Create();
+  for K := skKwAnd to skKwXor do
+    Keywords[UpperCase(KeywordText[K])] := K;
+end;
+
+initialization
+  FillKeywords();
 end.

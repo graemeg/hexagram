@@ -136,6 +136,18 @@ begin
     end);
 end;
 
+{ Before the program ends: its units are finalised (the lexer's keyword
+  table among them) while a background thread still running would use
+  them, so each window's indexing and file watching is stopped first. }
+procedure StopBackgroundWork();
+var
+  I: Int;
+begin
+  for I := 0 to App.WindowCount() - 1 do
+    if App.Window(I) is THexagramWindow then
+      THexagramWindow(App.Window(I)).StopBackgroundWork();
+end;
+
 procedure RunHeadless();
 var
   P: THeadlessPlatform;
@@ -148,6 +160,7 @@ begin
   D.RunFrames(2);
   SavePng(D.Screenshot(), 'hexagram.png');
   WriteLn('headless: wrote hexagram.png');
+  StopBackgroundWork();
 end;
 
 var
@@ -167,4 +180,5 @@ begin
   App := TApplication.Create(Native);
   StartingWindow().Show();
   App.Run();
+  StopBackgroundWork();
 end.
