@@ -78,6 +78,8 @@ type
     FKeymapId: string;
     FDispatcher: TKeyDispatcher;
     FHistory: TNavigationHistory;
+    FRecent: TRecentLocations;
+    procedure ShowRecentLocations();
     FFiles: TList<TProjectFile>;
     FMenuItems: TList<TMenuItem>;
     FMenuActions: TList<string>;
@@ -442,6 +444,7 @@ begin
   FBuildTool := ABuildTool;
   FActions := TActionRegistry.Create();
   FHistory := TNavigationHistory.Create();
+  FRecent := TRecentLocations.Create();
   FMenuItems := TList<TMenuItem>.Create();
   FMenuActions := TList<string>.Create();
   FKeymapItems := TList<TMenuItem>.Create();
@@ -720,8 +723,13 @@ var
   L: TLocation;
 begin
   if CurrentLocation(L) then
+  begin
     FHistory.Remember(L);
+    FRecent.Visit(L);
+  end;
   FEditors.Open(APath, ALine, ACol);
+  if CurrentLocation(L) then
+    FRecent.Visit(L);
 end;
 
 procedure THexagramWindow.UpdateStatus();
@@ -912,6 +920,11 @@ var
   T: TGreen;
   Start, NewEnd, Len, Before: Int;
 begin
+  if not AChange.Reset then
+  begin
+    FRecent.Edited(APath, AChange.Start.Line, AChange.OldEnd.Line, AChange.NewEnd.Line);
+    FRecent.Change(Location(APath, AChange.NewEnd.Line, AChange.NewEnd.Col));
+  end;
   if not FTrees.TryGetValue(APath, T) then
     Exit;
   D := FEditors.DocOf(APath);
@@ -1858,6 +1871,75 @@ begin
       on E: EFileError do
         Result := False;
     end;
+end;
+
+{ Ctrl+Shift+E: the places visited and edited, the latest first: each
+  one's line of code, then its file, line and the declaration around it. }
+procedure THexagramWindow.ShowRecentLocations();
+var
+  Items: TChooserItems;
+  It: TChooserItem;
+  R: TRecentLocation;
+  Cur: TLocation;
+  HasCur: Boolean;
+  I, J, At: Int;
+  Text, Where: string;
+  Lines: TList<string>;
+  Outl: TList<TOutlineItem>;
+  Texts: TDictionary<string, string>;
+  Outlines: TDictionary<string, TList<TOutlineItem>>;
+begin
+  HasCur := CurrentLocation(Cur);
+  Items := TChooserItems.Create();
+  Texts := TDictionary<string, string>.Create();
+  Outlines := TDictionary<string, TList<TOutlineItem>>.Create();
+  for I := 0 to FRecent.Count() - 1 do
+  begin
+    R := FRecent.Item(I);
+    if HasCur and (R.Path = Cur.Path) and (R.Line = Cur.Line) then
+      Continue;
+    if not Texts.TryGetValue(R.Path, Text) then
+    begin
+      if not SourceText(R.Path, Text) then
+        Continue;
+      Texts[R.Path] := Text;
+      if IsPascalPath(R.Path) then
+        Outlines[R.Path] := Outline(Parse(Text));
+    end;
+    Lines := SplitLines(Text);
+    if R.Line >= Lines.Count then
+      Continue;
+    It.Text := Trim(Lines[R.Line]);
+    Where := BaseName(R.Path) + ':' + IntToStr(R.Line + 1);
+    if Outlines.TryGetValue(R.Path, Outl) then
+    begin
+      At := 0;
+      for J := 0 to R.Line - 1 do
+        At := At + Length(Lines[J]) + 1;
+      for J := 0 to Outl.Count - 1 do
+        if (Outl[J].DeclStart <= At) and (At < Outl[J].DeclEnd) then
+          Text := Outl[J].Name;
+      if Text <> Texts[R.Path] then
+        Where := Where + '  ' + Text;
+    end;
+    if R.Changed then
+      Where := Where + '  changed';
+    It.Detail := Where;
+    It.Key := 'line:' + IntToStr(R.Line) + ':' + IntToStr(R.Col) + ':' + R.Path;
+    It.Icon := FileIcon(R.Path);
+    SetLength(It.Positions, 0);
+    Items.Add(It);
+  end;
+  ShowChooser('Recent Locations', 'Type to filter',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Text + ' ' + C.Detail)) >= 0) then
+          Result.Add(C);
+    end);
 end;
 
 { Go to Implementation: from a type to its descendants, from a method to
@@ -3435,6 +3517,10 @@ begin
             Result := Self.ActionItems(APattern);
           end);
     end);
+  FActions.Add('navigate.recentLocations', 'Recent Locations', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowRecentLocations();
+    end);
   FActions.Add('navigate.recentFiles', 'Recent Files', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -3776,6 +3862,7 @@ begin
   MenuAction(M, 'navigate.implementation');
   MenuAction(M, 'navigate.findAction');
   MenuAction(M, 'navigate.recentFiles');
+  MenuAction(M, 'navigate.recentLocations');
   M.AddSeparator();
   MenuAction(M, 'navigate.back');
   MenuAction(M, 'navigate.forward');

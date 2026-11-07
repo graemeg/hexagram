@@ -39,6 +39,33 @@ type
     function BackCount(): Int;
   end;
 
+  TRecentLocation = record
+    Path: string;
+    Line, Col: Int;
+    { Edited there, not only visited. }
+    Changed: Boolean;
+  end;
+
+  { Recent Locations (Ctrl+Shift+E): the places visited and edited, the
+    latest first.  A place within a few lines of one already listed in
+    the same file is that place (moved to the front, changed if either
+    was); places follow the lines inserted and deleted above them. }
+  TRecentLocations = class
+  private
+    FItems: TList<TRecentLocation>;
+    FCapacity: Int;
+    procedure Add(const ALocation: TLocation; AChanged: Boolean);
+  public
+    constructor Create(ACapacity: Int = 50);
+    procedure Visit(const ALocation: TLocation);
+    procedure Change(const ALocation: TLocation);
+    { APath's lines AStartLine to AOldEndLine were replaced by text now
+      ending at ANewEndLine. }
+    procedure Edited(const APath: string; AStartLine, AOldEndLine, ANewEndLine: Int);
+    function Count(): Int;
+    function Item(AIndex: Int): TRecentLocation;
+  end;
+
 function Location(const APath: string; ALine, ACol: Int): TLocation;
 
 implementation
@@ -110,6 +137,74 @@ end;
 function TNavigationHistory.BackCount(): Int;
 begin
   Result := FBack.Count;
+end;
+
+const
+  { Places closer than this many lines are one. }
+  NearLines = 3;
+
+constructor TRecentLocations.Create(ACapacity: Int);
+begin
+  FItems := TList<TRecentLocation>.Create();
+  FCapacity := ACapacity;
+end;
+
+procedure TRecentLocations.Add(const ALocation: TLocation; AChanged: Boolean);
+var
+  I: Int;
+  R: TRecentLocation;
+begin
+  R.Path := ALocation.Path;
+  R.Line := ALocation.Line;
+  R.Col := ALocation.Col;
+  R.Changed := AChanged;
+  for I := FItems.Count - 1 downto 0 do
+    if (FItems[I].Path = ALocation.Path) and (Abs(FItems[I].Line - ALocation.Line) < NearLines) then
+    begin
+      R.Changed := R.Changed or FItems[I].Changed;
+      FItems.Delete(I);
+    end;
+  FItems.Insert(0, R);
+  while FItems.Count > FCapacity do
+    FItems.Delete(FItems.Count - 1);
+end;
+
+procedure TRecentLocations.Visit(const ALocation: TLocation);
+begin
+  Add(ALocation, False);
+end;
+
+procedure TRecentLocations.Change(const ALocation: TLocation);
+begin
+  Add(ALocation, True);
+end;
+
+procedure TRecentLocations.Edited(const APath: string; AStartLine, AOldEndLine, ANewEndLine: Int);
+var
+  I: Int;
+  R: TRecentLocation;
+begin
+  for I := 0 to FItems.Count - 1 do
+  begin
+    R := FItems[I];
+    if R.Path <> APath then
+      Continue;
+    if R.Line > AOldEndLine then
+      R.Line := R.Line + ANewEndLine - AOldEndLine
+    else if (R.Line > AStartLine) and (R.Line > ANewEndLine) then
+      R.Line := ANewEndLine;
+    FItems[I] := R;
+  end;
+end;
+
+function TRecentLocations.Count(): Int;
+begin
+  Result := FItems.Count;
+end;
+
+function TRecentLocations.Item(AIndex: Int): TRecentLocation;
+begin
+  Result := FItems[AIndex];
 end;
 
 end.

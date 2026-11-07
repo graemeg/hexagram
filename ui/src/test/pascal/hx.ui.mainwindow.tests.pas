@@ -60,6 +60,7 @@ type
     procedure TestStopBackgroundWork;
     procedure TestIndexFollowsTheDisk;
     procedure TestGoToImplementation;
+    procedure TestRecentLocations;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -748,6 +749,46 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/main6.pas', 6, 3);
   FWin.RunAction('navigate.implementation');
   AssertEquals('a plain routine: its body', 18, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ Ctrl+Shift+E: the places visited and edited, the latest first, each with
+  its line of code; the caret's own line is not offered. }
+procedure TMainWindowTests.TestRecentLocations;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', '''
+    unit app.util;
+    interface
+    function Helper(): Int;
+    implementation
+    function Helper(): Int; begin Result := 1; end;
+    end.
+    ''');
+  FFs.AddFile('/w/app/src/main/pascal/main2.pas', '''
+    program main2;
+    uses app.util;
+    var
+      N: Int;
+    begin
+      N := Helper();
+    end.
+    ''');
+  FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 8);
+  D.PressChar('b', [mdControl]);
+  AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+  D.TypeText('x');
+  FWin.Editors.Open('/w/app/src/main/pascal/main2.pas', 5, 8);
+  AssertTrue(FWin.RunAction('navigate.recentLocations'));
+  AssertTrue('a popup', TopChooser() <> nil);
+  AssertEquals('not the caret''s own line', 1, TopChooser().ItemCount());
+  AssertEquals('function xHelper(): Int;', TopChooser().Item(0).Text);
+  AssertTrue(TopChooser().Item(0).Detail, Pos('app.util.pas:3', TopChooser().Item(0).Detail) >= 0);
+  AssertTrue('edited there', Pos('changed', TopChooser().Item(0).Detail) >= 0);
+  D.PressKey(kcEnter, []);
+  AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 { The index is kept between sessions: the project's files in its .ide

@@ -20,6 +20,10 @@ type
     procedure TestSameLineIsNotRecordedTwice;
     procedure TestCapacity;
     procedure TestEmpty;
+    procedure TestRecentLocationsMostRecentFirst;
+    procedure TestRecentLocationsMergeNearby;
+    procedure TestRecentLocationsFollowEdits;
+    procedure TestRecentLocationsCapacity;
   end;
 
 implementation
@@ -88,6 +92,80 @@ begin
   H := TNavigationHistory.Create(10);
   AssertFalse(H.Back(Location('/a.pas', 1, 0), L));
   AssertFalse(H.Forward(Location('/a.pas', 1, 0), L));
+end;
+
+function Shown(R: TRecentLocations): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to R.Count() - 1 do
+  begin
+    if I > 0 then
+      Result := Result + ' ';
+    Result := Result + R.Item(I).Path + ':' + IntToStr(R.Item(I).Line);
+    if R.Item(I).Changed then
+      Result := Result + '*';
+  end;
+end;
+
+{ Ctrl+Shift+E: the places visited and changed, the latest first. }
+procedure THistoryTests.TestRecentLocationsMostRecentFirst;
+var
+  R: TRecentLocations;
+begin
+  R := TRecentLocations.Create();
+  R.Visit(Location('/a.pas', 10, 0));
+  R.Visit(Location('/b.pas', 4, 2));
+  R.Change(Location('/c.pas', 7, 0));
+  AssertEquals('/c.pas:7* /b.pas:4 /a.pas:10', Shown(R));
+  R.Visit(Location('/a.pas', 40, 0));
+  AssertEquals('/a.pas:40 /c.pas:7* /b.pas:4 /a.pas:10', Shown(R));
+end;
+
+{ A place a few lines from one already there is the same place: it moves
+  to the front, and stays changed once it was. }
+procedure THistoryTests.TestRecentLocationsMergeNearby;
+var
+  R: TRecentLocations;
+begin
+  R := TRecentLocations.Create();
+  R.Change(Location('/a.pas', 10, 0));
+  R.Visit(Location('/b.pas', 1, 0));
+  R.Visit(Location('/a.pas', 12, 5));
+  AssertEquals('/a.pas:12* /b.pas:1', Shown(R));
+  R.Visit(Location('/a.pas', 20, 0));
+  AssertEquals('far enough to be another', '/a.pas:20 /a.pas:12* /b.pas:1', Shown(R));
+end;
+
+{ Lines inserted or deleted above a place move it with its text; a place
+  inside text that was replaced stays at its start. }
+procedure THistoryTests.TestRecentLocationsFollowEdits;
+var
+  R: TRecentLocations;
+begin
+  R := TRecentLocations.Create();
+  R.Visit(Location('/a.pas', 50, 0));
+  R.Visit(Location('/a.pas', 20, 0));
+  R.Visit(Location('/a.pas', 5, 0));
+  R.Visit(Location('/b.pas', 50, 0));
+  { Three lines typed at line 10. }
+  R.Edited('/a.pas', 10, 10, 13);
+  AssertEquals('/b.pas:50 /a.pas:5 /a.pas:23 /a.pas:53', Shown(R));
+  { Lines 20 to 30 deleted. }
+  R.Edited('/a.pas', 20, 30, 20);
+  AssertEquals('/b.pas:50 /a.pas:5 /a.pas:20 /a.pas:43', Shown(R));
+end;
+
+procedure THistoryTests.TestRecentLocationsCapacity;
+var
+  R: TRecentLocations;
+  I: Int;
+begin
+  R := TRecentLocations.Create(3);
+  for I := 0 to 9 do
+    R.Visit(Location('/f' + IntToStr(I) + '.pas', 1, 0));
+  AssertEquals('/f9.pas:1 /f8.pas:1 /f7.pas:1', Shown(R));
 end;
 
 initialization
