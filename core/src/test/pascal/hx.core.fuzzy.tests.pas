@@ -25,6 +25,8 @@ type
     procedure TestPositionsForHighlighting;
     procedure TestNoMatch;
     procedure TestShorterNamesWinWithinATier;
+    procedure TestCouldMatch;
+    procedure TestFuzzyBound;
   end;
 
 implementation
@@ -108,6 +110,53 @@ end;
 procedure TFuzzyTests.TestShorterNamesWinWithinATier;
 begin
   AssertTrue(Score('main', 'main.pas') > Score('main', 'main.form.long.name.pas'));
+end;
+
+{ The cheap test before scoring: the pattern's letters in order, in any
+  case, with no allocation; whatever FuzzyMatch accepts passes it. }
+procedure TFuzzyTests.TestCouldMatch;
+const
+  Texts: array[0..4] of string = ('TCodeIndex', 'cui.widgets.codeedit', 'FindSymbols', 'x', 'TList.Add');
+  Patterns: array[0..6] of string = ('tci', 'cwcode', 'CODE', 'fs', 'x', 'tlist.add', 'zz');
+var
+  P, T: string;
+  Score: Int;
+  Positions: TMatchPositions;
+begin
+  AssertTrue(CouldMatch('tci', 'TCodeIndex'));
+  AssertTrue(CouldMatch('', 'anything'));
+  AssertFalse('order matters', CouldMatch('ict', 'TCodeIndex'));
+  AssertFalse(CouldMatch('zz', 'TCodeIndex'));
+  AssertFalse('longer than the text', CouldMatch('xx', 'x'));
+  AssertTrue('across a type and its member', CouldMatchJoined('tlist.add', 'TList', 'Add'));
+  AssertTrue(CouldMatchJoined('tl.a', 'TList', 'Add'));
+  AssertFalse('the dot between them', CouldMatchJoined('tlistadd.', 'TList', 'Add'));
+  AssertFalse(CouldMatchJoined('add.tlist', 'TList', 'Add'));
+  for P in Patterns do
+    for T in Texts do
+      if FuzzyMatch(P, T, Score, Positions) then
+        AssertTrue(P + ' in ' + T, CouldMatch(LowerCase(P), T));
+end;
+
+{ A score FuzzyMatch cannot beat, found without allocating: a search
+  keeping the best hundred skips any text whose bound is below them. }
+procedure TFuzzyTests.TestFuzzyBound;
+const
+  Texts: array[0..6] of string = ('TCodeIndex', 'cui.widgets.codeedit', 'T', 'tcode', 'Text', 'x', 'TList.Add');
+  Patterns: array[0..6] of string = ('t', 'tc', 'TCode', 'cwcode', 'x', 'ext', 'tlist.add');
+var
+  P, T: string;
+  Score: Int;
+  Positions: TMatchPositions;
+begin
+  for P in Patterns do
+    for T in Texts do
+      if FuzzyMatch(P, T, Score, Positions) then
+        AssertTrue(P + ' in ' + T, FuzzyBound(LowerCase(P), T) >= Score);
+  FuzzyMatch('t', 'Text', Score, Positions);
+  AssertEquals('a prefix is bounded by its own score', Score, FuzzyBound('t', 'Text'));
+  FuzzyMatch('x', 'Text', Score, Positions);
+  AssertTrue('not a prefix: below any prefix', FuzzyBound('x', 'Text') < FuzzyBound('t', 'Text'));
 end;
 
 initialization

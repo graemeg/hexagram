@@ -47,6 +47,13 @@ type
     { Lower-cased identifier -> the offsets where it is written. }
     Occurrences: TDictionary<string, TList<Int>>;
     constructor Create(const APath: string);
+    { Each symbol's name, in order: a search tests these before copying a
+      symbol (made on first use, as the entry does not change). }
+    function Names(): TList<string>;
+    { Each symbol's container, in order, likewise. }
+    function Containers(): TList<string>;
+  private
+    FNames, FContainers: TList<string>;
   end;
 
   TCodeIndex = class
@@ -128,28 +135,36 @@ begin
   FUnits := TDictionary<string, string>.Create();
 end;
 
-procedure AddOccurrences(N: TSyntaxNode; F: TIndexedFile);
+{ Each identifier token's offset under its lower-case name.  Walks the
+  green tree, adding up widths: no red nodes are made (a 28,000-line unit
+  has hundreds of thousands), so an edit's index update stays cheap. }
+procedure AddOccurrences(N: TGreen; AOffset: Int; F: TIndexedFile);
 var
-  C: TSyntaxNode;
+  C: TGreen;
+  At: Int;
   Key: string;
   L: TList<Int>;
 begin
   if N.IsToken() then
   begin
-    if N.Kind() = skIdent then
+    if N.Kind = skIdent then
     begin
-      Key := LowerCase(N.Text());
+      Key := LowerCase(N.Text);
       if not F.Occurrences.TryGetValue(Key, L) then
       begin
         L := TList<Int>.Create();
         F.Occurrences[Key] := L;
       end;
-      L.Add(N.Start());
+      L.Add(AOffset);
     end;
     Exit;
   end;
-  for C in N.Children() do
-    AddOccurrences(C, F);
+  At := AOffset;
+  for C in N.Children do
+  begin
+    AddOccurrences(C, At, F);
+    At := At + C.Width;
+  end;
 end;
 
 function TCodeIndex.Build(const APath, AText: string; ARoot: TGreen): TIndexedFile;
@@ -196,7 +211,7 @@ begin
     S.Offset := It.Offset;
     Result.Symbols.Add(S);
   end;
-  AddOccurrences(TSyntaxNode.Create(ARoot, 0, nil), Result);
+  AddOccurrences(ARoot, 0, Result);
 end;
 
 procedure TCodeIndex.Update(const APath, AText: string);
@@ -277,6 +292,40 @@ begin
     Result := '';
 end;
 
+{ A sorts after B among equal scores: by container, then name. }
+function After(const A, B: TCodeSymbol): Boolean;
+var
+  C: Int;
+begin
+  C := CompareText(A.Container, B.Container);
+  if C = 0 then
+    C := CompareText(A.Name, B.Name);
+  Result := C > 0;
+end;
+
+function TIndexedFile.Names(): TList<string>;
+var
+  I: Int;
+begin
+  if (FNames = nil) or (FNames.Count <> Symbols.Count) then
+  begin
+    FNames := TList<string>.Create();
+    FContainers := TList<string>.Create();
+    for I := 0 to Symbols.Count - 1 do
+    begin
+      FNames.Add(Symbols[I].Name);
+      FContainers.Add(Symbols[I].Container);
+    end;
+  end;
+  Result := FNames;
+end;
+
+function TIndexedFile.Containers(): TList<string>;
+begin
+  Names();
+  Result := FContainers;
+end;
+
 function TCodeIndex.FindSymbols(const APattern: string; ATypesOnly: Boolean; AMax: Int): TCodeSymbols;
 var
   F: TIndexedFile;
@@ -285,27 +334,66 @@ var
   Score, I, J: Int;
   Positions: TMatchPositions;
   Dotted: Boolean;
-  Text: string;
+  Text, Lower, Before, After_: string;
+  DotAt, K: Int;
+  Names, Conts: TList<string>;
 begin
   Result := TCodeSymbols.Create();
   Scores := TList<Int>.Create();
   Dotted := Pos('.', APattern) >= 0;
+  Lower := LowerCase(APattern);
+  { A pattern with one dot: what comes before and after it. }
+  DotAt := Pos('.', Lower);
+  if (DotAt >= 0) and (Pos('.', Copy(Lower, DotAt + 1, Length(Lower) - DotAt - 1)) >= 0) then
+    DotAt := -1;
+  if DotAt >= 0 then
+  begin
+    Before := Copy(Lower, 0, DotAt);
+    After_ := Copy(Lower, DotAt + 1, Length(Lower) - DotAt - 1);
+  end;
   for F in FFiles.Values() do
-    for S in F.Symbols do
+  begin
+    Names := F.Names();
+    Conts := F.Containers();
+    for K := 0 to Names.Count - 1 do
     begin
+      { A name that cannot match is passed over before its symbol is
+        copied: by itself, or with its container for a dotted pattern. }
+      if not Dotted or (Conts[K] = '') then
+      begin
+        if not CouldMatch(Lower, Names[K]) then
+          Continue;
+      end
+      else if (DotAt >= 0) and (Pos('.', Conts[K]) < 0) then
+      begin
+        { One dot, none in the container: the pattern's dot is the one
+          between them, so each side matches its own part. }
+        if not (CouldMatch(After_, Names[K]) and CouldMatch(Before, Conts[K])) then
+          Continue;
+      end
+      else if not CouldMatchJoined(Lower, Conts[K], Names[K]) then
+        Continue;
+      S := F.Symbols[K];
       if ATypesOnly and not IsTypeKind(S.Kind) then
         Continue;
-      Text := S.Name;
       if Dotted and (S.Container <> '') then
-        Text := S.Container + '.' + S.Name;
+        Text := S.Container + '.' + S.Name
+      else
+        Text := S.Name;
+      { Full, and this text cannot score as well as the last kept. }
+      if (Result.Count >= AMax) and (APattern <> '') and (FuzzyBound(Lower, Text) < Scores[Result.Count - 1]) then
+        Continue;
       if (APattern <> '') and not FuzzyMatch(APattern, Text, Score, Positions) then
         Continue;
       if APattern = '' then
         Score := 0;
-      { Insert in order: best score, then by name, then container. }
+      { Full, and no better than the last: nothing to do. }
+      if (Result.Count >= AMax) and (Score < Scores[Result.Count - 1]) then
+        Continue;
+      { Insert in order: best score, then by container, then name. }
       I := Result.Count;
       while (I > 0) and ((Scores[I - 1] < Score) or ((Scores[I - 1] = Score) and
-        (CompareText(Result[I - 1].Container + '.' + Result[I - 1].Name, S.Container + '.' + S.Name) > 0))) do
+        (After(Result[I - 1], S)))) do
         I := I - 1;
       if I >= AMax then
         Continue;
@@ -318,6 +406,7 @@ begin
         Scores.Delete(J);
       end;
     end;
+  end;
 end;
 
 function HeritageNames(const ADetail: string): TList<string>;

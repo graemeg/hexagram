@@ -21,6 +21,16 @@ type
   TMatchPositions = array of Int;
 
 function FuzzyMatch(const APattern, AText: string; out AScore: Int; out APositions: TMatchPositions): Boolean;
+{ ALowerPattern's characters in AText in order, in any case: true for
+  every text FuzzyMatch accepts, and cheap (no allocation), so a search
+  over many texts tests this first. }
+function CouldMatch(const ALowerPattern, AText: string): Boolean;
+{ CouldMatch(ALowerPattern, A + '.' + B), without joining them. }
+function CouldMatchJoined(const ALowerPattern, A, B: string): Boolean;
+{ A score FuzzyMatch(pattern, AText) cannot exceed, without allocating:
+  exact and prefix matches as they score, anything else at most a word
+  start's. }
+function FuzzyBound(const ALowerPattern, AText: string): Int;
 
 implementation
 
@@ -93,6 +103,83 @@ begin
   Result := LengthBonusMax - Length(AText);
   if Result < 0 then
     Result := 0;
+end;
+
+function CouldMatch(const ALowerPattern, AText: string): Boolean;
+var
+  I, J, C: Int;
+begin
+  I := 0;
+  J := 0;
+  while I < Length(ALowerPattern) do
+  begin
+    while True do
+    begin
+      if J >= Length(AText) then
+        Exit(False);
+      C := AText[J];
+      if (C >= 65) and (C <= 90) then
+        C := C + 32;
+      J := J + 1;
+      if C = ALowerPattern[I] then
+        Break;
+    end;
+    I := I + 1;
+  end;
+  Result := True;
+end;
+
+function CouldMatchJoined(const ALowerPattern, A, B: string): Boolean;
+var
+  I, J, C, N: Int;
+begin
+  I := 0;
+  J := 0;
+  N := Length(A) + 1 + Length(B);
+  while I < Length(ALowerPattern) do
+  begin
+    while True do
+    begin
+      if J >= N then
+        Exit(False);
+      if J < Length(A) then
+        C := A[J]
+      else if J = Length(A) then
+        C := Ord('.')
+      else
+        C := B[J - Length(A) - 1];
+      if (C >= 65) and (C <= 90) then
+        C := C + 32;
+      J := J + 1;
+      if C = ALowerPattern[I] then
+        Break;
+    end;
+    I := I + 1;
+  end;
+  Result := True;
+end;
+
+function FuzzyBound(const ALowerPattern, AText: string): Int;
+var
+  I, C: Int;
+  Prefix: Boolean;
+begin
+  Prefix := Length(ALowerPattern) <= Length(AText);
+  I := 0;
+  while Prefix and (I < Length(ALowerPattern)) do
+  begin
+    C := AText[I];
+    if (C >= 65) and (C <= 90) then
+      C := C + 32;
+    Prefix := C = ALowerPattern[I];
+    I := I + 1;
+  end;
+  if Prefix and (Length(ALowerPattern) = Length(AText)) then
+    Result := ScoreExact + LengthBonus(AText)
+  else if Prefix then
+    Result := ScorePrefix + LengthBonus(AText)
+  else
+    Result := ScoreWordStart + LengthBonus(AText);
 end;
 
 function FuzzyMatch(const APattern, AText: string; out AScore: Int; out APositions: TMatchPositions): Boolean;

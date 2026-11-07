@@ -1,6 +1,6 @@
 = Blaise Compiler Issues
 :author: Graeme Geldenhuys
-:date: 2026-11-05
+:date: 2026-11-07
 :toc: left
 :sectnums:
 
@@ -29,6 +29,39 @@ Hexagram met before that commit is fixed there.
   `BUG-20261028-money-mismatch-raise-leaks`.
 | Open (no known case)
 | None known in Hexagram; no workaround is needed.
+
+| 16
+| A nested routine that calls a sibling declared after it, where that
+  sibling assigns a local of the enclosing routine, stops arm64 code
+  generation: `internal error: address of 'Seed', which is neither a
+  frame slot nor a global`.  Either the call should be rejected as
+  undeclared (as Pascal requires) or compiled.  A 25-line program
+  reproduces it.
+| Open
+| Met writing `hexagram-cli bench`; the routines are declared in order.
+
+| 17
+| On Linux x86_64 a set constant larger than 64 elements declared inside a
+  routine of a unit is not emitted: the link reports `unresolved C
+  symbols (__bac_1_Openers)` and `K in Openers` gives wrong answers
+  (`True True False` for `True False True`).  At unit level, and on macOS
+  arm64, it is correct.
+| Open
+| `hx.lang.queries` (`MatchingPair`, folding): begin/end matching and
+  folding are wrong on Linux x86_64 until fixed.
+
+| 18
+| Weak references in bulk were quadratic in the runtime (`runtime.weak`):
+  a fixed 256-bucket table walked on every release, and a slot list
+  scanned to unregister each slot.  Releasing a 28,000-line unit's syntax
+  tree took over a second; 40,000 children naming one parent, 1.1 s.
+  Fixed in a Blaise working tree (growing tables, slots found by address
+  and unlinked in constant time; `TestRun_WeakRefs_InBulk_ScaleLinearly`),
+  not yet committed.
+| Fix pending
+| The index no longer builds red nodes for occurrences (green walk), so
+  the keystroke target is met either way; Go to Declaration and the
+  editors still release red trees.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the

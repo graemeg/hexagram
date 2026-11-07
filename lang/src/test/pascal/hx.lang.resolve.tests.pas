@@ -39,6 +39,7 @@ type
     procedure TestGenericInstances;
     procedure TestDeclIdentity;
     procedure TestUsedUnitNames;
+    procedure TestParsedUnitsFollowTheirText;
     procedure TestLambdasAndAnonymousMethods;
     procedure TestFinderReusesUnits;
     procedure TestHandlersLocalTypesAndOperators;
@@ -610,6 +611,40 @@ begin
   L := UsedUnitNames(Parse(Src), Length(Src) - 2);
   AssertEquals(3, L.Count);
   AssertEquals('numerics.money', L[2]);
+end;
+
+{ Parsed units are kept between look-ups, but only while their text is
+  the same: an edited unit is parsed again. }
+procedure TResolveTests.TestParsedUnitsFollowTheirText;
+const
+  Main = '''
+    program main;
+    uses lib;
+    begin
+      Helper();
+    end.
+    ''';
+var
+  Lib: string;
+  T: TDeclTarget;
+  Units: TUnitSourceFunc;
+begin
+  Lib := 'unit lib;' + #10 + 'interface' + #10 + 'procedure Helper();' + #10 + 'implementation' + #10 +
+    'procedure Helper(); begin end;' + #10 + 'end.';
+  Units := function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      APath := '/w/lib.pas';
+      AText := Lib;
+      Result := SameText(AUnit, 'lib');
+    end;
+  T := FindDeclaration('/w/main.pas', Main, Pos('Helper', Main), Units);
+  AssertTrue(T.Found);
+  AssertEquals(Pos('Helper', Lib), T.Offset);
+  Lib := 'unit lib;' + #10 + 'interface' + #10 + '{ moved }' + #10 + 'procedure Helper();' + #10 +
+    'implementation' + #10 + 'procedure Helper(); begin end;' + #10 + 'end.';
+  T := FindDeclaration('/w/main.pas', Main, Pos('Helper', Main), Units);
+  AssertTrue(T.Found);
+  AssertEquals('the edited text', Pos('Helper', Lib), T.Offset);
 end;
 
 initialization

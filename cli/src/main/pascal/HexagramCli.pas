@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.index.code, hx.index.store, hx.core.text;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.queries, hx.index.code, hx.index.store, hx.core.text;
 
 type
   TCliDebugView = class(IDebugView)
@@ -87,6 +87,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli resolve-check [--compiler <blaise>] [--unit-path <dir>]... [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli token-check [--compiler <blaise>] [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] [--cache <dir>] <directory>...');
+  WriteLn(StdErr, '       hexagram-cli bench [--compiler <blaise>] [--copies <n>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -1251,6 +1252,261 @@ begin
   Result := 0;
 end;
 
+{ Sorts ATimes (nanoseconds) and gives its median, the 95th percentile and
+  the slowest, in milliseconds. }
+function Spread(ATimes: TList<Int64>): string;
+begin
+  ATimes.Sort((A, B) -> Ord(A > B) - Ord(A < B));
+  if ATimes.Count = 0 then
+    Exit('no samples');
+  Result := 'median ' + Format('%.2f', [ATimes[ATimes.Count div 2] / 1000000]) + ' ms, 95th ' +
+    Format('%.2f', [ATimes[(ATimes.Count * 95) div 100] / 1000000]) + ' ms, slowest ' +
+    Format('%.2f', [ATimes[ATimes.Count - 1] / 1000000]) + ' ms (' + IntToStr(ATimes.Count) + ' samples)';
+end;
+
+{ The Phase 4 performance targets (docs/plan.adoc, "Code graph"), over the
+  Pascal sources of the given directories: Search Everywhere's symbol
+  query, Go to Declaration, and what follows a keystroke in the largest
+  unit (incremental re-parse, syntax errors, index update). }
+function RunBench(): Int;
+const
+  Patterns: array[0..11] of string = ('T', 'TC', 'TCo', 'TCod', 'TCode', 'parse', 'cwcode',
+    'tlist.add', 'x', 'Update', 'IntToStr', 'zzqq');
+var
+  Compiler, P, Text, Typed, Largest, LargestText: string;
+  Inputs, UnitDirs, Files, Found: TList<string>;
+  Fs: TLocalFileSystem;
+  X: TCodeIndex;
+  I, J, At, Lines, MaxLines: Int;
+  T0: Int64;
+  Times: TList<Int64>;
+  Toks: TList<TLexToken>;
+  Idents: TList<Int>;
+  Seed: UInt32;
+  G: TGreen;
+  R: TReparse;
+  T: TDeclTarget;
+  Resolved: Int;
+  Units: TUnitSourceFunc;
+  Copies, C: Int;
+  Worst: Int64;
+  WorstPattern: string;
+  TParse, TErrors, TUpdate: TList<Int64>;
+  Mid, NearLines: Int;
+  Near, NearText: string;
+
+  function BenchRandom(): UInt32;
+  begin
+    Seed := Seed xor (Seed shl 13);
+    Seed := Seed xor (Seed shr 17);
+    Seed := Seed xor (Seed shl 5);
+    Result := Seed;
+  end;
+
+  { A keystroke at random identifiers of APath: each stage timed. }
+  procedure Keystrokes(const APath, AText: string; ALines: Int);
+  var
+    K, Pos0: Int;
+    G0: TGreen;
+    R0: TReparse;
+    Ts: TList<TLexToken>;
+    Ids: TList<Int>;
+    S0: Int64;
+    TypedText: string;
+    Whole: TList<Int64>;
+  begin
+    G0 := Parse(AText);
+    Ts := Lex(AText);
+    Ids := TList<Int>.Create();
+    for K := 0 to Ts.Count - 1 do
+      if Ts[K].Kind = skIdent then
+        Ids.Add(Ts[K].Start);
+    TParse := TList<Int64>.Create();
+    TErrors := TList<Int64>.Create();
+    TUpdate := TList<Int64>.Create();
+    Whole := TList<Int64>.Create();
+    for K := 1 to 50 do
+    begin
+      Pos0 := Ids[Int(BenchRandom() mod UInt32(Ids.Count))];
+      TypedText := Copy(AText, 0, Pos0) + 'x' + Copy(AText, Pos0, Length(AText));
+      S0 := MonotonicNowNs();
+      R0 := Reparse(G0, TypedText, Pos0, 0, 1);
+      TParse.Add(MonotonicNowNs() - S0);
+      S0 := MonotonicNowNs();
+      SyntaxErrors(R0.Tree);
+      TErrors.Add(MonotonicNowNs() - S0);
+      S0 := MonotonicNowNs();
+      X.Update(APath, TypedText, R0.Tree);
+      TUpdate.Add(MonotonicNowNs() - S0);
+      Whole.Add(TParse[TParse.Count - 1] + TErrors[TErrors.Count - 1] + TUpdate[TUpdate.Count - 1]);
+    end;
+    WriteLn('Keystroke in ', ExtractFileName(APath), ' (', ALines, ' lines): ', Spread(Whole), '; target 20 ms');
+    WriteLn('  re-parse ', Spread(TParse));
+    WriteLn('  syntax errors ', Spread(TErrors));
+    WriteLn('  index update ', Spread(TUpdate));
+  end;
+
+
+begin
+  Compiler := DefaultBlaiseCompiler();
+  Copies := 1;
+  Inputs := TList<string>.Create();
+  I := 2;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--compiler') and (I < ParamCount()) then
+    begin
+      Compiler := ParamStr(I + 1);
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--copies') and (I < ParamCount()) then
+    begin
+      Copies := StrToIntDef(ParamStr(I + 1), 1);
+      I := I + 1;
+    end
+    else
+      Inputs.Add(ExpandFileName(ParamStr(I)));
+    I := I + 1;
+  end;
+  if Inputs.Count = 0 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Fs := TLocalFileSystem.Create();
+  Files := TList<string>.Create();
+  UnitDirs := TList<string>.Create();
+  for I := 0 to Inputs.Count - 1 do
+    for P in FindFiles(Inputs[I], '*.pas') do
+    begin
+      Files.Add(P);
+      if UnitDirs.IndexOf(ExtractFileDir(P)) < 0 then
+        UnitDirs.Add(ExtractFileDir(P));
+    end;
+  for P in CompilerUnitPaths(TLocalProcessRunner.Create(), Compiler) do
+    if UnitDirs.IndexOf(P) < 0 then
+      UnitDirs.Add(P);
+
+  { The index, as a window builds it (no store). }
+  X := TCodeIndex.Create();
+  MaxLines := 0;
+  Largest := '';
+  NearLines := 0;
+  Near := '';
+  T0 := MonotonicNowNs();
+  for P in Files do
+  begin
+    try
+      Text := Fs.ReadText(P);
+    except
+      on E: Exception do
+        Continue;
+    end;
+    X.Update(P, Text);
+    { Copies under other paths: a bigger index for the symbol queries. }
+    for C := 2 to Copies do
+      X.Update('/copy' + IntToStr(C) + P, Text);
+    Lines := 0;
+    for J := 0 to Length(Text) - 1 do
+      if Text[J] = 10 then
+        Lines := Lines + 1;
+    if Lines > MaxLines then
+    begin
+      MaxLines := Lines;
+      Largest := P;
+      LargestText := Text;
+    end;
+    { The unit closest to 5,000 lines, the target's size. }
+    if (Near = '') or (Abs(Lines - 5000) < Abs(NearLines - 5000)) then
+    begin
+      NearLines := Lines;
+      Near := P;
+      NearText := Text;
+    end;
+  end;
+  WriteLn(X.FileCount(), ' files, ', X.SymbolCount(), ' symbols, indexed in ',
+    Format('%.2f', [(MonotonicNowNs() - T0) / 1000000000.0]), ' s');
+
+  { Search Everywhere: the symbols for a pattern, as typed (target 50 ms). }
+  Times := TList<Int64>.Create();
+  Worst := 0;
+  WorstPattern := '';
+  for I := 1 to 5 do
+    for P in Patterns do
+    begin
+      T0 := MonotonicNowNs();
+      X.FindSymbols(P, False, 100);
+      Times.Add(MonotonicNowNs() - T0);
+      if Times[Times.Count - 1] > Worst then
+      begin
+        Worst := Times[Times.Count - 1];
+        WorstPattern := P;
+      end;
+    end;
+  WriteLn('Search Everywhere symbols: ', Spread(Times), ' (slowest for ''', WorstPattern, '''); target 50 ms');
+
+  { Go to Declaration on names chosen at random in random files, each a
+    fresh look-up as the IDE makes it (target 50 ms). }
+  Units := function (const AUnit: string; out APath, AText: string): Boolean
+    var
+      D: string;
+    begin
+      for D in UnitDirs do
+      begin
+        APath := D + '/' + AUnit + '.pas';
+        if not Fs.Exists(APath) then
+          APath := D + '/' + LowerCase(AUnit) + '.pas';
+        if Fs.Exists(APath) then
+        begin
+          AText := Fs.ReadText(APath);
+          Exit(True);
+        end;
+      end;
+      Result := False;
+    end;
+  Seed := 2463534242;
+  Times := TList<Int64>.Create();
+  Resolved := 0;
+  Worst := 0;
+  WorstPattern := '';
+  while Times.Count < 300 do
+  begin
+    P := Files[Int(BenchRandom() mod UInt32(Files.Count))];
+    Text := Fs.ReadText(P);
+    Toks := Lex(Text);
+    Idents := TList<Int>.Create();
+    for J := 0 to Toks.Count - 1 do
+      if Toks[J].Kind = skIdent then
+        Idents.Add(Toks[J].Start);
+    if Idents.Count = 0 then
+      Continue;
+    At := Idents[Int(BenchRandom() mod UInt32(Idents.Count))];
+    T0 := MonotonicNowNs();
+    T := FindDeclaration(P, Text, At, Units);
+    Times.Add(MonotonicNowNs() - T0);
+    if T.Found then
+      Resolved := Resolved + 1;
+    if Times[Times.Count - 1] > Worst then
+    begin
+      Worst := Times[Times.Count - 1];
+      J := At;
+      while (J < Length(Text)) and (((Text[J] >= 48) and (Text[J] <= 57)) or ((Text[J] >= 65) and (Text[J] <= 90)) or
+        ((Text[J] >= 97) and (Text[J] <= 122)) or (Text[J] = 95)) do
+        J := J + 1;
+      WorstPattern := Copy(Text, At, J - At) + ' in ' + ExtractFileName(P) + ', declared in ' + ExtractFileName(T.Path);
+    end;
+  end;
+  WriteLn('Go to Declaration: ', Spread(Times), ', ', Resolved, ' resolved (slowest: ', WorstPattern,
+    '); target 50 ms');
+
+  { A keystroke: in the unit nearest the target's 5,000 lines, and in the
+    largest (as an editor runs them: incremental re-parse, syntax errors,
+    the index update). }
+  Keystrokes(Near, NearText, NearLines);
+  Keystrokes(Largest, LargestText, MaxLines);
+  Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -1272,6 +1528,8 @@ begin
     Halt(RunCheck());
   if ParamStr(1) = 'parse-check' then
     Halt(RunParseCheck());
+  if ParamStr(1) = 'bench' then
+    Halt(RunBench());
   if ParamStr(1) = 'parse-bench' then
     Halt(RunParseBench());
   if ParamStr(1) = 'resolve-check' then

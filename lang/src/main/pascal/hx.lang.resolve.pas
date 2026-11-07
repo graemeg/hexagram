@@ -81,7 +81,7 @@ type
 implementation
 
 uses
-  SysUtils, Generics.Collections, hx.lang.syntax, hx.lang.tree, hx.lang.parser;
+  SysUtils, Classes, Generics.Collections, hx.lang.syntax, hx.lang.tree, hx.lang.parser;
 
 type
   TParsedFile = class
@@ -578,6 +578,49 @@ begin
   FUnitFiles := TDictionary<string, TParsedFile>.Create();
 end;
 
+{ Parsed units, kept between look-ups while their text is the same: Go
+  to Declaration through a 20,000-line unit parsed it again every time.
+  Trees are immutable, so one can be shared; the cache is filled at unit
+  initialisation and locked, as look-ups may come from any thread. }
+type
+  TParsedText = record
+    Text: string;
+    Tree: TGreen;
+  end;
+
+const
+  ParseCacheSize = 256;
+
+var
+  GParsed: TDictionary<string, TParsedText>;
+  GParsedLock: TCriticalSection;
+
+function CachedParse(const APath, AText: string): TGreen;
+var
+  Key: string;
+  E: TParsedText;
+begin
+  Key := LowerCase(APath);
+  GParsedLock.Enter();
+  try
+    if GParsed.TryGetValue(Key, E) and (E.Text = AText) then
+      Exit(E.Tree);
+  finally
+    GParsedLock.Leave();
+  end;
+  E.Text := AText;
+  E.Tree := Parse(AText);
+  GParsedLock.Enter();
+  try
+    if GParsed.Count >= ParseCacheSize then
+      GParsed.Clear();
+    GParsed[Key] := E;
+  finally
+    GParsedLock.Leave();
+  end;
+  Result := E.Tree;
+end;
+
 function TResolver.Load(const APath, AText: string): TParsedFile;
 begin
   if FFiles.TryGetValue(LowerCase(APath), Result) then
@@ -585,7 +628,7 @@ begin
   Result := TParsedFile.Create();
   Result.Path := APath;
   Result.Text := AText;
-  Result.Root := TSyntaxNode.Create(Parse(AText), 0, nil);
+  Result.Root := TSyntaxNode.Create(CachedParse(APath, AText), 0, nil);
   FFiles[LowerCase(APath)] := Result;
 end;
 
@@ -1725,4 +1768,7 @@ begin
   Result := IdentityIn(TResolver(FResolver).Load(APath, AText).Root, AOffset, AUse);
 end;
 
+initialization
+  GParsed := TDictionary<string, TParsedText>.Create();
+  GParsedLock := TCriticalSection.Create();
 end.
