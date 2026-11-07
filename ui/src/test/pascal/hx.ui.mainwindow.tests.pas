@@ -58,6 +58,7 @@ type
     procedure TestGoToDeclarationOutsideTheUses;
     procedure TestGoToDeclarationOutsideTheUsesChooses;
     procedure TestStopBackgroundWork;
+    procedure TestIndexFollowsTheDisk;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -648,6 +649,65 @@ begin
   AssertFalse('stopped', FWin.Indexing());
   D.RunFrames(2);
   AssertTrue('no partial index', FWin.CodeIndex = nil);
+  FWin.StopBackgroundWork();
+end;
+
+{ Files created, changed and deleted outside the IDE reach the index
+  and the project's file list (Go to File, Find in Files). }
+procedure TMainWindowTests.TestIndexFollowsTheDisk;
+var
+  D: TTestDriver;
+  W: TFakeWatcher;
+  Dir: string;
+
+  function Watched(const APath: string): Boolean;
+  var
+    I: Int;
+  begin
+    for I := 1 to 2000 do
+    begin
+      if W.IsWatched(APath) then
+        Exit(True);
+      Sleep(1);
+    end;
+    Result := False;
+  end;
+
+  function Soon(const AName: string; ACount: Int): Boolean;
+  var
+    I: Int;
+  begin
+    for I := 1 to 2000 do
+    begin
+      if (FWin.CodeIndex <> nil) and (FWin.CodeIndex.TopLevelNamed(AName).Count = ACount) then
+        Exit(True);
+      D.RunFrames(1);
+      Sleep(1);
+    end;
+    Result := False;
+  end;
+
+begin
+  D := Driver();
+  Dir := '/w/app/src/main/pascal';
+  W := TFakeWatcher.Create();
+  FWin.Watcher := W;
+  FWin.StartIndexing(False);
+  AssertTrue('the source directory is watched', Watched(Dir));
+  FFs.AddFile(Dir + '/fresh.pas', 'unit fresh;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TFresh = class' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  W.Push(Dir, False);
+  AssertTrue('a new file is indexed', Soon('TFresh', 1));
+  AssertTrue('and listed', FWin.FilePaths().IndexOf(Dir + '/fresh.pas') >= 0);
+  AssertFalse('files are not watched one by one', W.IsWatched(Dir + '/fresh.pas'));
+  FFs.AddFile(Dir + '/fresh.pas', 'unit fresh;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TFresher = class' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  W.Push(Dir, False);
+  AssertTrue('a changed file is indexed again', Soon('TFresher', 1));
+  FFs.Remove(Dir + '/fresh.pas');
+  W.Push(Dir, False);
+  AssertTrue('a deleted file leaves the index', Soon('TFresher', 0));
+  AssertTrue('and the list', FWin.FilePaths().IndexOf(Dir + '/fresh.pas') < 0);
   FWin.StopBackgroundWork();
 end;
 

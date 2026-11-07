@@ -10,7 +10,12 @@
   A worker thread owns the IFileWatcher (which is used from one thread):
   it applies the Watch and Unwatch requests queued from the UI thread,
   waits for changes, and posts each one through IPlatform.InvokeLater,
-  where Changed is emitted. }
+  where Changed is emitted.
+
+  Several parties watch through one TDiskWatch (the editors, the index
+  refresh): a path is watched while anyone wants it.  A path reported
+  deleted loses its watch; it is watched again here, before Changed, so
+  a file renamed over it (an atomic save) is still followed. }
 
 unit hx.ui.diskwatch;
 
@@ -49,12 +54,19 @@ type
   TDiskWatch = class
   private
     FThread: TWatchThread;
+    { How many parties want each path. }
+    FCounts: TDictionary<string, Int>;
+    procedure Deliver(const AEvent: TFileEvent);
   public
     { A watched path changed or went away (on the UI thread). }
     Changed: TSignal<TFileEvent>;
     constructor Create(AWatcher: IFileWatcher; APlatform: IPlatform);
+    { Wants APath watched; each Watch is matched by an Unwatch. }
     procedure Watch(const APath: string);
     procedure Unwatch(const APath: string);
+    { Watches a wanted path again (it was deleted, and is back); no new
+      want. }
+    procedure Rewatch(const APath: string);
     { End the worker; no events are delivered after. }
     procedure Stop();
   end;
@@ -130,24 +142,54 @@ end;
 constructor TDiskWatch.Create(AWatcher: IFileWatcher; APlatform: IPlatform);
 begin
   Changed := TSignal<TFileEvent>.Create();
+  FCounts := TDictionary<string, Int>.Create();
   FThread := TWatchThread.Create(AWatcher, APlatform,
     procedure [Weak Self] (const AEvent: TFileEvent)
     begin
       if (Self <> nil) and (Self.FThread <> nil) then
-        Self.Changed.Emit(AEvent);
+        Self.Deliver(AEvent);
     end);
 end;
 
-procedure TDiskWatch.Watch(const APath: string);
+procedure TDiskWatch.Deliver(const AEvent: TFileEvent);
 begin
-  if FThread <> nil then
+  if AEvent.Deleted and FCounts.ContainsKey(AEvent.Path) then
+    FThread.Request(AEvent.Path, True);
+  Changed.Emit(AEvent);
+end;
+
+procedure TDiskWatch.Watch(const APath: string);
+var
+  N: Int;
+begin
+  if FThread = nil then
+    Exit;
+  if not FCounts.TryGetValue(APath, N) then
+    N := 0;
+  FCounts[APath] := N + 1;
+  if N = 0 then
+    FThread.Request(APath, True);
+end;
+
+procedure TDiskWatch.Rewatch(const APath: string);
+begin
+  if (FThread <> nil) and FCounts.ContainsKey(APath) then
     FThread.Request(APath, True);
 end;
 
 procedure TDiskWatch.Unwatch(const APath: string);
+var
+  N: Int;
 begin
-  if FThread <> nil then
-    FThread.Request(APath, False);
+  if (FThread = nil) or not FCounts.TryGetValue(APath, N) then
+    Exit;
+  if N > 1 then
+  begin
+    FCounts[APath] := N - 1;
+    Exit;
+  end;
+  FCounts.Remove(APath);
+  FThread.Request(APath, False);
 end;
 
 procedure TDiskWatch.Stop();

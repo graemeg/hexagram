@@ -115,9 +115,30 @@ begin
 end;
 
 procedure TMemoryFileSystem.Remove(const APath: string);
+var
+  K: string;
+  Gone: TList<string>;
 begin
   FFiles.Remove(APath);
   FTimes.Remove(APath);
+  if not FDirs.ContainsKey(APath) then
+    Exit;
+  { A directory goes with everything below it. }
+  Gone := TList<string>.Create();
+  for K in FFiles.Keys() do
+    if Copy(K, 0, Length(APath) + 1) = APath + '/' then
+      Gone.Add(K);
+  for K in Gone do
+  begin
+    FFiles.Remove(K);
+    FTimes.Remove(K);
+  end;
+  Gone.Clear();
+  for K in FDirs.Keys() do
+    if (K = APath) or (Copy(K, 0, Length(APath) + 1) = APath + '/') then
+      Gone.Add(K);
+  for K in Gone do
+    FDirs.Remove(K);
 end;
 
 function TMemoryFileSystem.ModifiedTime(const APath: string): Int64;

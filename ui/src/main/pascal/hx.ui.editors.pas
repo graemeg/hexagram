@@ -323,7 +323,7 @@ begin
   begin
     ADoc.Deleted := False;
     if FDiskWatch <> nil then
-      FDiskWatch.Watch(ADoc.Path);
+      FDiskWatch.Rewatch(ADoc.Path);
   end;
   UpdateTitle(ADoc);
   Saved.Emit(ADoc.Path);
@@ -414,9 +414,8 @@ begin
   Disk := '';
   if Exists then
   begin
-    { Deleted, yet there: renamed over (an atomic save).  Watch the new file. }
-    if AEvent.Deleted and (FDiskWatch <> nil) then
-      FDiskWatch.Watch(AEvent.Path);
+    { Deleted, yet there: renamed over (an atomic save); TDiskWatch has
+      watched the new file. }
     try
       Disk := FFs.ReadText(AEvent.Path);
     except

@@ -44,6 +44,9 @@ type
     { Expand the tree down to APath and select it; False when it is not in
       the tree. }
     function Reveal(const APath: string): Boolean;
+    { APath's entries changed on disk: when its directory is loaded, it is
+      listed again, keeping what was expanded below it. }
+    procedure RefreshDir(const APath: string);
     function PathOfRow(ARow: Int): string;
   end;
 
@@ -209,6 +212,87 @@ end;
 function Under(const AChild, ADir: string): Boolean;
 begin
   Result := (AChild = ADir) or (Copy(AChild, 0, Length(ADir) + 1) = ADir + '/');
+end;
+
+procedure TProjectTree.RefreshDir(const APath: string);
+var
+  Item: TTreeItem;
+  I: Int;
+  Found: Boolean;
+  N: TNodeInfo;
+  Open: TList<string>;
+
+  procedure NoteOpen(AItem: TTreeItem);
+  var
+    J: Int;
+    C: TNodeInfo;
+  begin
+    for J := 0 to AItem.ChildCount() - 1 do
+      if AItem.Child(J).Expanded then
+      begin
+        C := NodeOf(AItem.Child(J));
+        if C <> nil then
+          Open.Add(C.Path);
+        NoteOpen(AItem.Child(J));
+      end;
+  end;
+
+  procedure Reopen(AItem: TTreeItem);
+  var
+    J: Int;
+    C: TNodeInfo;
+  begin
+    for J := 0 to AItem.ChildCount() - 1 do
+    begin
+      C := NodeOf(AItem.Child(J));
+      if (C <> nil) and C.IsDir and (Open.IndexOf(C.Path) >= 0) then
+      begin
+        Fill(AItem.Child(J));
+        AItem.Child(J).Expanded := True;
+        Reopen(AItem.Child(J));
+      end;
+    end;
+  end;
+
+begin
+  Item := nil;
+  for I := 0 to RootCount() - 1 do
+  begin
+    N := NodeOf(Root(I));
+    if (N <> nil) and Under(APath, N.Path) then
+    begin
+      Item := Root(I);
+      Break;
+    end;
+  end;
+  while Item <> nil do
+  begin
+    N := NodeOf(Item);
+    if N.Path = APath then
+      Break;
+    Found := False;
+    for I := 0 to Item.ChildCount() - 1 do
+    begin
+      N := NodeOf(Item.Child(I));
+      if (N <> nil) and N.IsDir and Under(APath, N.Path) then
+      begin
+        Item := Item.Child(I);
+        Found := True;
+        Break;
+      end;
+    end;
+    if not Found then
+      Item := nil;
+  end;
+  { Not loaded: it is listed when it is expanded. }
+  if (Item = nil) or (Item.ChildCount() = 0) then
+    Exit;
+  Open := TList<string>.Create();
+  NoteOpen(Item);
+  Item.ClearChildren();
+  Fill(Item);
+  Reopen(Item);
+  ItemsChanged();
 end;
 
 function TProjectTree.Reveal(const APath: string): Boolean;

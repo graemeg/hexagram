@@ -45,6 +45,7 @@ type
     procedure TestOverlayAndRecent;
     procedure TestMissingFile;
     procedure TestWatchesOpenFiles;
+    procedure TestWatchIsShared;
     procedure TestReloadsAnUneditedFile;
     procedure TestOwnSaveIsQuiet;
     procedure TestAsksWhenEdited;
@@ -285,6 +286,22 @@ begin
   AssertTrue(WatchedSoon('/p/a.pas', True));
   FArea.CloseDoc(0);
   AssertTrue('closing stops watching', WatchedSoon('/p/a.pas', False));
+end;
+
+{ The editors and the index refresh watch through one TDiskWatch: a path
+  stays watched until everyone who asked has let it go. }
+procedure TEditorAreaTests.TestWatchIsShared;
+begin
+  Driver();
+  Watching();
+  FDisk.Watch('/p/a.pas');
+  FArea.Open('/p/a.pas');
+  AssertTrue(WatchedSoon('/p/a.pas', True));
+  FArea.CloseDoc(0);
+  Sleep(250);
+  AssertTrue('still wanted by the other', FWatcher.IsWatched('/p/a.pas'));
+  FDisk.Unwatch('/p/a.pas');
+  AssertTrue('let go by both', WatchedSoon('/p/a.pas', False));
 end;
 
 procedure TEditorAreaTests.TestReloadsAnUneditedFile;

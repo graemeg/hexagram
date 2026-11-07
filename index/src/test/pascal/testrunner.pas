@@ -13,7 +13,8 @@ uses
   blaise.testing.runner.text,
   hx.index.code.tests,
   hx.index.usages.tests,
-  hx.index.store.tests;
+  hx.index.store.tests,
+  hx.index.refresh.tests;
 
 begin
   Halt(RunAll());

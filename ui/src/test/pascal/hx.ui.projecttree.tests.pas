@@ -21,6 +21,7 @@ type
     FApp: TApplication;
     FWin: TWindow;
     FTree: TProjectTree;
+    FFs: TMemoryFileSystem;
     function Driver(): TTestDriver;
   published
     procedure TestRootListsTheProjectDirectory;
@@ -29,24 +30,24 @@ type
     procedure TestActivatingAFileReportsIt;
     procedure TestExternalLibraries;
     procedure TestReveal;
+    procedure TestRefreshDir;
   end;
 
 implementation
 
 function TProjectTreeTests.Driver(): TTestDriver;
 var
-  Fs: TMemoryFileSystem;
   P: TProject;
   M: TModule;
   L: TLibrary;
 begin
-  Fs := TMemoryFileSystem.Create();
-  Fs.AddFile('/w/app/project.xml', '<project/>');
-  Fs.AddFile('/w/app/src/main/pascal/App.pas', 'program App;');
-  Fs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;');
-  Fs.AddFile('/w/app/target/units/App.o', 'x');
-  Fs.AddFile('/w/app/.ide/session.json', '{}');
-  Fs.AddFile('/repo/cui-core/src/cui.core.geometry.pas', 'unit x;');
+  FFs := TMemoryFileSystem.Create();
+  FFs.AddFile('/w/app/project.xml', '<project/>');
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', 'program App;');
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;');
+  FFs.AddFile('/w/app/target/units/App.o', 'x');
+  FFs.AddFile('/w/app/.ide/session.json', '{}');
+  FFs.AddFile('/repo/cui-core/src/cui.core.geometry.pas', 'unit x;');
   P := TProject.Create();
   P.Name := 'app';
   P.ProjectDir := '/w/app';
@@ -63,7 +64,7 @@ begin
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
   FWin := TWindow.Create(FApp, 'Tree', 500, 600);
-  FTree := TProjectTree.Create(nil, P, Fs);
+  FTree := TProjectTree.Create(nil, P, FFs);
   FWin.SetRoot(FTree);
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
@@ -135,6 +136,33 @@ begin
   AssertTrue(D.Exists(srTreeItem, 'app.util.pas'));
   AssertTrue('selected', ssSelected in D.Find(srTreeItem, 'app.util.pas').States);
   AssertFalse(FTree.Reveal('/elsewhere/x.pas'));
+end;
+
+{ A directory changed on disk: its entries are listed again, what was
+  expanded below it stays expanded; one never loaded is left alone. }
+procedure TProjectTreeTests.TestRefreshDir;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  D.Perform(srTreeItem, 'src', saExpand);
+  D.Perform(srTreeItem, 'main', saExpand);
+  D.Perform(srTreeItem, 'pascal', saExpand);
+  FFs.AddFile('/w/app/src/main/pascal/Fresh.pas', 'unit Fresh; end.');
+  FFs.Remove('/w/app/src/main/pascal/App.pas');
+  FTree.RefreshDir('/w/app/src/main/pascal');
+  D.RunFrames(1);
+  AssertTrue('new', D.Exists(srTreeItem, 'Fresh.pas'));
+  AssertFalse('gone', D.Exists(srTreeItem, 'App.pas'));
+  FFs.AddFile('/w/app/src/notes.txt', 'n');
+  FTree.RefreshDir('/w/app/src');
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srTreeItem, 'notes.txt'));
+  AssertTrue('still expanded below', D.Exists(srTreeItem, 'Fresh.pas'));
+  FTree.RefreshDir('/w/app/nowhere');
+  FTree.RefreshDir('/w/app/src/test');
+  D.RunFrames(1);
+  AssertFalse('never loaded', D.Exists(srTreeItem, 'app.tests.pas'));
 end;
 
 initialization

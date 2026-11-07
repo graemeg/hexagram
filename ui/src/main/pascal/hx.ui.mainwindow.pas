@@ -24,7 +24,7 @@ uses
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.core.fuzzy;
+  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -141,6 +141,12 @@ type
     FCheckJob: TThread;
     FIndex: TCodeIndex;
     FIndexJob: TThread;
+    { Keeps the index current with changes on disk, once both the index
+      and the watcher are there; events before that wait in FDiskPending. }
+    FRefresh: TIndexRefresh;
+    FDiskPending: TList<TFileEvent>;
+    procedure StartRefresh();
+    procedure DiskChanged(const AEvent: TFileEvent);
     function IndexPaths(): TList<string>;
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
@@ -226,7 +232,6 @@ type
     procedure UpdateToolButtons();
     function CurrentLocation(out ALocation: TLocation): Boolean;
     procedure Jump(const APath: string; ALine, ACol: Int);
-    function FilePaths(): TList<string>;
     function FileItems(const APattern: string): TChooserItems;
     function StructureItems(const APattern: string): TChooserItems;
     procedure JumpToOffset(AOffset: Int);
@@ -265,6 +270,8 @@ type
     procedure StartIndexing(ABackground: Boolean = True);
     { True while the index is being built in the background. }
     function Indexing(): Boolean;
+    { The project's files (Go to File, Find in Files). }
+    function FilePaths(): TList<string>;
     { Stops the background work (indexing, the file watcher) and waits for
       it.  Called before the program ends: units are finalised while a
       thread still running would use them. }
@@ -1381,6 +1388,8 @@ begin
     FStatus.SetField(0, 'Indexed ' + IntToStr(AIndex.FileCount()) + ' files');
   end;
   FIndex := AIndex;
+  FRefresh := nil;
+  StartRefresh();
 end;
 
 function SymbolIcon(const S: TCodeSymbol): string;
@@ -3745,9 +3754,74 @@ begin
     FDiskWatch.Stop();
   FWatcher := AValue;
   FDiskWatch := nil;
+  FRefresh := nil;
   if AValue <> nil then
+  begin
     FDiskWatch := TDiskWatch.Create(AValue, Backend());
+    FDiskWatch.Changed.Connect(procedure [Weak Self] (E: TFileEvent)
+      begin
+        if Self <> nil then
+          Self.DiskChanged(E);
+      end);
+  end;
   FEditors.DiskWatch := FDiskWatch;
+  StartRefresh();
+end;
+
+{ The modules' directories are watched once the index is built; what
+  changes there reaches the index, the file list and the Project tree. }
+procedure THexagramWindow.StartRefresh();
+var
+  I: Int;
+  P: string;
+  Pending: TList<TFileEvent>;
+  E: TFileEvent;
+begin
+  if (FIndex = nil) or (FDiskWatch = nil) or (FRefresh <> nil) then
+    Exit;
+  FRefresh := TIndexRefresh.Create(FIndex, FFs,
+    function (const AName: string): Boolean
+    begin
+      Result := IsSkippedDirectory(AName);
+    end);
+  for I := 0 to FProject.Modules.Count - 1 do
+    for P in FRefresh.AddRoot(FProject.Modules[I].ProjectDir) do
+      FDiskWatch.Watch(P);
+  if FDiskPending <> nil then
+  begin
+    Pending := FDiskPending;
+    FDiskPending := nil;
+    for E in Pending do
+      DiskChanged(E);
+  end;
+end;
+
+procedure THexagramWindow.DiskChanged(const AEvent: TFileEvent);
+var
+  C: TRefreshChanges;
+  P: string;
+begin
+  if FRefresh = nil then
+  begin
+    if FDiskPending = nil then
+      FDiskPending := TList<TFileEvent>.Create();
+    FDiskPending.Add(AEvent);
+    Exit;
+  end;
+  C := FRefresh.Apply(AEvent,
+    function (const APath: string): Boolean
+    begin
+      Result := Self.FEditors.DocOf(APath) <> nil;
+    end);
+  for P in C.Watch do
+    FDiskWatch.Watch(P);
+  for P in C.Unwatch do
+    FDiskWatch.Unwatch(P);
+  { A new list: background jobs hold the old one. }
+  if (C.Added.Count > 0) or (C.Removed.Count > 0) then
+    FFiles := CollectProjectFiles(FProject, FFs);
+  for P in C.Directories do
+    FTree.RefreshDir(P);
 end;
 
 procedure THexagramWindow.StoreSession();
