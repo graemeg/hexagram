@@ -71,7 +71,8 @@ owner reviews them.
   (reused while the file's text was unchanged).  The app now stops each
   window's background work when its event loop ends; the store format
   went to version 2 to discard the damaged stores.
-| Open
+| Fixed in 631479b5: the program's globals are released before any unit is
+  finalised (as FPC does).  The app still stops its background work first.
 | B10
 | `TDictionary`, `TOrderedDictionary` and `TSet` build their hash index
   lazily in a lookup (`FindKey` calls `HashRebuild` when the index was
@@ -81,7 +82,8 @@ owner reviews them.
 | None seen: the keyword table (60 entries) keeps its index.  Shared
   read-only tables are filled at unit initialisation.  A two-thread test
   did not reproduce a miss, so no change was made upstream yet.
-| Open
+| Fixed in faa257a3: adding and removing keep the index current; a lookup
+  never writes.
 |===
 
 == PasBuild
