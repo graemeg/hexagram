@@ -1,6 +1,6 @@
 = Hexagram, the Blaise IDE: Analysis and Implementation Plan
 :author: Graeme Geldenhuys
-:date: 2026-11-03
+:date: 2026-11-07
 :revnumber: 3
 :toc: left
 :toclevels: 3
@@ -916,7 +916,8 @@ still to be done before a first public release.
 *Decision (Proposed):* a standalone repository for the IDE, consuming
 canvas-ui as installed PasBuild artefacts.  The language engine
 `blaise-lang` starts as a module of the IDE repository and moves to the
-Blaise repository once its API is stable (end of Phase 4).
+Blaise repository once its API is stable: at the end of Phase 5, or at
+the start of Phase 6 at the latest.
 
 Alternatives rejected::
 
@@ -1157,8 +1158,9 @@ Locations; breadcrumbs.
 Exit criteria: the performance targets in "Code graph"; Go to Declaration
 agrees with the compiler oracle on at least 99% of identifier uses in
 canvas-ui and the IDE's own sources; no "nowhere to go" result for any
-identifier the compiler resolves.  `blaise-lang` moves to the Blaise
-repository.
+identifier the compiler resolves.  (`blaise-lang` was to move to the
+Blaise repository here; it moves after Phase 5, whose completion, rename
+and Parameter Info still change the resolver's API.)
 
 === Phase 5: code insight and refactoring
 
@@ -1172,6 +1174,11 @@ Delphi and VS Code keymaps; keymap editor.
 
 Exit criteria: rename of any project symbol produces a build that compiles
 and passes tests; completion appears within 100 ms on the corpus.
+`blaise-lang` moves to the Blaise repository (<<decision-repo>>), at the
+end of this phase or at the start of Phase 6: its units take a Blaise
+prefix, the parity checks (`token-check`, `parse-check`,
+`resolve-check`) run in Blaise, and Hexagram consumes it as an installed
+artefact.
 
 === Phase 6: Git
 
@@ -1241,7 +1248,8 @@ terminal; attach to process; scratch files.
 == Open questions [[open-questions]]
 
 . *Repository location* (<<decision-repo>>): standalone (created as
-  `~/devel/hexagram`), with `blaise-lang` moving to Blaise after Phase 4.
+  `~/devel/hexagram`), with `blaise-lang` moving to Blaise at the end of
+  Phase 5 or the start of Phase 6.
   Is a GitHub repository (`graemeg/hexagram`) wanted now, and public or
   private?
 . *Pascal-specific key bindings*: confirm the proposals in <<keymaps>> in
