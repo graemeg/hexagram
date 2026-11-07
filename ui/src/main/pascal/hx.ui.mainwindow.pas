@@ -22,7 +22,7 @@ uses
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch,
+  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch, hx.ui.hierarchypanel,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy;
 
@@ -112,6 +112,9 @@ type
     FLastRun: string;
     FDebug: TDebugPanel;
     FTests: TTestPanel;
+    FHierarchy: THierarchyPanel;
+    procedure ShowCallHierarchy();
+    function CallersAt(const APath: string; AOffset: Int): TList<TCaller>;
     FBreakpoints: TBreakpoints;
     procedure RunAllTests();
     procedure OpenTest(const AOutcome: TRunnerOutcome);
@@ -336,6 +339,7 @@ type
     property Editors: TEditorArea read FEditors;
     property Tree: TProjectTree read FTree;
     property FindPanel: TFindPanel read FFind;
+    property Hierarchy: THierarchyPanel read FHierarchy;
     property History: TNavigationHistory read FHistory;
     property KeymapId: string read FKeymapId;
   end;
@@ -603,6 +607,20 @@ begin
     end);
   FTests := TTestPanel.Create(nil, ABuildTool, ALauncher, AProject.ProjectFile);
   FBottom.AddTab('Tests', FTests);
+  FHierarchy := THierarchyPanel.Create(nil,
+    function [Weak Self] (const APath: string; AOffset: Int): TList<TCaller>
+    begin
+      if Self = nil then
+        Result := TList<TCaller>.Create()
+      else
+        Result := Self.CallersAt(APath, AOffset);
+    end);
+  FBottom.AddTab('Hierarchy', FHierarchy);
+  FHierarchy.CallActivated.Connect(procedure [Weak Self] (AHit: TSearchHit)
+    begin
+      if Self <> nil then
+        Self.Jump(AHit.Path, AHit.Line, AHit.Col);
+    end);
   FTests.BuildFailed.Connect(procedure [Weak Self] (AResult: TProcessResult)
     begin
       if Self <> nil then Self.ShowBuildFailure(AResult);
@@ -1615,6 +1633,109 @@ begin
         if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(It.Text)) >= 0) then
           Result.Add(It);
     end);
+end;
+
+{ The callers of the routine whose name is at AOffset of APath (its
+  declaration, or its body's heading): through Find Usages, of the
+  declaration and its body. }
+function THexagramWindow.CallersAt(const APath: string; AOffset: Int): TList<TCaller>;
+var
+  T, Impl: TDeclTarget;
+  Also: TList<TDeclTarget>;
+  Text, DeclText, Name: string;
+  E: Int;
+begin
+  Result := TList<TCaller>.Create();
+  if (FIndex = nil) or not SourceText(APath, Text) then
+    Exit;
+  T := FindDeclaration(APath, Text, AOffset,
+    function (const AUnit: string; out P, AT: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, P, AT);
+    end);
+  if not T.Found then
+  begin
+    T.Found := True;
+    T.Path := APath;
+    T.Offset := AOffset;
+  end;
+  if not SourceText(T.Path, DeclText) then
+    Exit;
+  E := T.Offset;
+  while (E < Length(DeclText)) and IsWordByte(DeclText[E]) do
+    E := E + 1;
+  Name := Copy(DeclText, T.Offset, E - T.Offset);
+  Also := TList<TDeclTarget>.Create();
+  Impl := T;
+  Impl.Offset := Counterpart(Parse(DeclText), T.Offset);
+  if (Impl.Offset >= 0) and (Impl.Offset <> T.Offset) then
+    Also.Add(Impl);
+  Result := CallersOf(FIndex, T, Also, Name,
+    function (const P: string; out AText: string): Boolean
+    begin
+      Result := Self.SourceText(P, AText);
+    end);
+end;
+
+{ Ctrl+Alt+H: the callers of the routine named at the caret, or of the
+  one the caret is in, in the Hierarchy tool window. }
+procedure THexagramWindow.ShowCallHierarchy();
+var
+  D: TEditorDoc;
+  T: TDeclTarget;
+  Text, Name: string;
+  At, E, I, Best, Span: Int;
+  Items: TList<TOutlineItem>;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  if FIndex = nil then
+  begin
+    FStatus.SetField(0, 'Indexing: the hierarchy is available when it is done');
+    Exit;
+  end;
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  T := FindDeclaration(D.Path, Text, At,
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  if not T.Found then
+  begin
+    { The routine around the caret: its own name, after its type's. }
+    Items := Outline(TreeOf(D));
+    Best := -1;
+    Span := MaxInt;
+    for I := 0 to Items.Count - 1 do
+      if (Items[I].Kind in [okConstructor, okDestructor, okProcedure, okFunction, okOperator]) and
+        (Items[I].DeclStart <= At) and (At < Items[I].DeclEnd) and (Items[I].DeclEnd - Items[I].DeclStart < Span) then
+      begin
+        Best := I;
+        Span := Items[I].DeclEnd - Items[I].DeclStart;
+      end;
+    if Best < 0 then
+    begin
+      FStatus.SetField(0, 'No routine at the caret');
+      Exit;
+    end;
+    T.Found := True;
+    T.Path := D.Path;
+    T.Offset := Items[Best].Offset;
+    while (T.Offset < Length(Text)) and (IsWordByte(Text[T.Offset]) or (Text[T.Offset] = Ord('.'))) do
+      T.Offset := T.Offset + 1;
+    while (T.Offset > Items[Best].Offset) and IsWordByte(Text[T.Offset - 1]) do
+      T.Offset := T.Offset - 1;
+  end;
+  if not SourceText(T.Path, Text) then
+    Exit;
+  E := T.Offset;
+  while (E < Length(Text)) and IsWordByte(Text[E]) do
+    E := E + 1;
+  Name := Copy(Text, T.Offset, E - T.Offset);
+  FHierarchy.ShowCallers(Name, T.Path, T.Offset);
+  ShowBottom(5);
 end;
 
 { Ctrl+U: the declaration of the method the one at the caret overrides. }
@@ -3587,6 +3708,10 @@ begin
             Result := Self.ActionItems(APattern);
           end);
     end);
+  FActions.Add('navigate.callHierarchy', 'Call Hierarchy', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowCallHierarchy();
+    end);
   FActions.Add('navigate.navigationBar', 'Navigation Bar', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowNavigationBar();
@@ -3931,6 +4056,7 @@ begin
   MenuAction(M, 'navigate.gotoSymbol');
   MenuAction(M, 'navigate.superMethod');
   MenuAction(M, 'navigate.typeHierarchy');
+  MenuAction(M, 'navigate.callHierarchy');
   MenuAction(M, 'navigate.fileStructure');
   MenuAction(M, 'navigate.declaration');
   MenuAction(M, 'navigate.implementation');

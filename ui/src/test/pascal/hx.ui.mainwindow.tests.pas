@@ -62,6 +62,7 @@ type
     procedure TestGoToImplementation;
     procedure TestRecentLocations;
     procedure TestBreadcrumbs;
+    procedure TestCallHierarchy;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -828,6 +829,68 @@ begin
   D.PressKey(kcDown, []);
   D.PressKey(kcEnter, []);
   AssertEquals('to the type''s declaration', 3, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ Ctrl+Alt+H: the callers of the routine at the caret in the Hierarchy
+  tool window, theirs when expanded; a caller goes to its first call. }
+procedure TMainWindowTests.TestCallHierarchy;
+const
+  Lib = '''
+    unit lib;
+    interface
+    function Helper(): Int;
+    procedure Log();
+    implementation
+    function Helper(): Int;
+    begin
+      Result := 1;
+    end;
+    function Twice(): Int;
+    begin
+      Result := Helper() * 2;
+    end;
+    procedure Log();
+    begin
+      WriteLn(Helper(), Twice());
+    end;
+    end.
+    ''';
+  Main = '''
+    program main7;
+    uses lib;
+    begin
+      Log();
+      WriteLn(Helper());
+    end.
+    ''';
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+  Rows: TList<string>;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/lib.pas', Lib);
+  FFs.AddFile('/w/app/src/main/pascal/main7.pas', Main);
+  FWin.StartIndexing(False);
+  FWin.CodeIndex.Update('/w/app/src/main/pascal/main7.pas', Main);
+  FWin.Editors.Open('/opt/blaise/stdlib/lib.pas', 2, 10);
+  AssertTrue(FWin.RunAction('navigate.callHierarchy'));
+  AssertEquals('Callers of Helper', FWin.Hierarchy.Title());
+  Rows := FWin.Hierarchy.Rows();
+  AssertEquals('Helper; Twice, Log, the program', 4, Rows.Count);
+  AssertEquals('Helper', Rows[0]);
+  AssertEquals('  Twice', Rows[1]);
+  AssertEquals('  Log', Rows[2]);
+  AssertEquals('  main7', Rows[3]);
+  FWin.Hierarchy.Tree.SetExpanded(FWin.Hierarchy.Tree.ItemAt(1), True);
+  Rows := FWin.Hierarchy.Rows();
+  AssertEquals('Twice''s caller below it', '    Log', Rows[2]);
+  FWin.Hierarchy.Tree.Activated.Emit(3);
+  AssertEquals('/opt/blaise/stdlib/lib.pas', FWin.Editors.Active().Path);
+  AssertEquals('Log''s call', 15, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 { The index is kept between sessions: the project's files in its .ide

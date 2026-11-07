@@ -19,6 +19,7 @@ type
     procedure TestUsagesOfAMethod;
     procedure TestSameNameElsewhereIsNotAUsage;
     procedure TestARoutinesImplementation;
+    procedure TestCallers;
   end;
 
 implementation
@@ -139,6 +140,77 @@ begin
   AssertEquals('the implementation and the call', 2, L.Count);
   AssertEquals(4, L[0].Line);
   AssertEquals(10, L[1].Line);
+end;
+
+{ Call Hierarchy: the routines calling a routine (a usage followed by its
+  arguments' parenthesis), each with its calls; a program's main block
+  is a caller too.  The declarations and a reference are not calls. }
+procedure TUsagesTests.TestCallers;
+const
+  Lib = '''
+    unit lib;
+    interface
+    function Helper(): Int;
+    implementation
+    function Helper(): Int;
+    begin
+      Result := 1;
+    end;
+    function Twice(): Int;
+    var
+      P: Pointer;
+    begin
+      P := @Helper;
+      Result := Helper() * 2 + Helper ();
+    end;
+    procedure Log();
+    begin
+      WriteLn(Helper());
+    end;
+    end.
+    ''';
+  App = '''
+    program app;
+    uses lib;
+    begin
+      WriteLn(Helper());
+    end.
+    ''';
+var
+  X: TCodeIndex;
+  T, Impl: TDeclTarget;
+  Also: TList<TDeclTarget>;
+  L: TList<TCaller>;
+  Texts: TDictionary<string, string>;
+begin
+  X := TCodeIndex.Create();
+  X.Update('/w/lib.pas', Lib);
+  X.Update('/w/app.pas', App);
+  Texts := TDictionary<string, string>.Create();
+  Texts['/w/lib.pas'] := Lib;
+  Texts['/w/app.pas'] := App;
+  T.Found := True;
+  T.Path := '/w/lib.pas';
+  T.Offset := Pos('Helper(): Int;' + #10 + 'implementation', Lib);
+  Impl := T;
+  Impl.Offset := Pos('Helper(): Int;' + #10 + 'begin', Lib);
+  Also := TList<TDeclTarget>.Create();
+  Also.Add(Impl);
+  L := CallersOf(X, T, Also, 'Helper',
+    function (const APath: string; out AText: string): Boolean
+    begin
+      Result := Texts.TryGetValue(APath, AText);
+    end);
+  AssertEquals('the main block, Twice, Log', 3, L.Count);
+  AssertEquals('app', L[0].Name);
+  AssertEquals('a main block is not called', -1, L[0].Offset);
+  AssertEquals(1, L[0].Calls.Count);
+  AssertEquals('Twice', L[1].Name);
+  AssertEquals('two calls, not the reference', 2, L[1].Calls.Count);
+  AssertEquals(Pos('Twice(): Int;', Lib), L[1].Offset);
+  AssertEquals(13, L[1].Calls[0].Line);
+  AssertEquals('Log', L[2].Name);
+  AssertEquals(1, L[2].Calls.Count);
 end;
 
 initialization
