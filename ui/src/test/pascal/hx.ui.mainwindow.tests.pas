@@ -59,6 +59,7 @@ type
     procedure TestGoToDeclarationOutsideTheUsesChooses;
     procedure TestStopBackgroundWork;
     procedure TestIndexFollowsTheDisk;
+    procedure TestGoToImplementation;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -709,6 +710,44 @@ begin
   AssertTrue('a deleted file leaves the index', Soon('TFresher', 0));
   AssertTrue('and the list', FWin.FilePaths().IndexOf(Dir + '/fresh.pas') < 0);
   FWin.StopBackgroundWork();
+end;
+
+{ Ctrl+Alt+B (IntelliJ): from a method to the body of its override, from
+  a class to its descendants (a choice when there are several), and from
+  a routine with none to its declaration's counterpart, as before. }
+procedure TMainWindowTests.TestGoToImplementation;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/shapes.pas', 'unit shapes;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  TShape = class' + #10 + '    function Area(): Float64; virtual;' + #10 + '  end;' + #10 +
+    '  TBox = class(TShape)' + #10 + '    function Area(): Float64; override;' + #10 + '  end;' + #10 +
+    '  TDisc = class(TShape)' + #10 + '  end;' + #10 +
+    'procedure Plain();' + #10 +
+    'implementation' + #10 +
+    'function TShape.Area(): Float64; begin Result := 0; end;' + #10 +
+    'function TBox.Area(): Float64;' + #10 + 'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10 +
+    'procedure Plain(); begin end;' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main6.pas', 'program main6;' + #10 + 'uses shapes;' + #10 +
+    'var' + #10 + '  S: TShape;' + #10 + 'begin' + #10 + '  S.Area();' + #10 + '  Plain();' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/main6.pas', 5, 5);
+  AssertTrue(FWin.RunAction('navigate.implementation'));
+  AssertEquals('the override''s file', '/opt/blaise/stdlib/shapes.pas', FWin.Editors.Active().Path);
+  AssertEquals('its body', 14, FWin.Editors.Active().Editor.Caret.Line);
+  FWin.Editors.Open('/w/app/src/main/pascal/main6.pas', 3, 5);
+  FWin.RunAction('navigate.implementation');
+  AssertTrue('a choice of descendants', TopChooser() <> nil);
+  AssertEquals(2, TopChooser().ItemCount());
+  D.PressKey(kcEscape, []);
+  FWin.Editors.Open('/w/app/src/main/pascal/main6.pas', 6, 3);
+  FWin.RunAction('navigate.implementation');
+  AssertEquals('a plain routine: its body', 18, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 { The index is kept between sessions: the project's files in its .ide

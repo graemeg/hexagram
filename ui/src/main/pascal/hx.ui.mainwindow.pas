@@ -184,6 +184,9 @@ type
     FFullParses: Int;
     function TreeOf(ADoc: TEditorDoc): TGreen;
     function GoToIndexedDeclaration(ADoc: TEditorDoc): Boolean;
+    { APath's text: its editor's when open, else the file's. }
+    function SourceText(const APath: string; out AText: string): Boolean;
+    procedure GoToImplementation();
     procedure TrackEdits(ADoc: TEditorDoc);
     procedure TextEdited(const APath: string; const AChange: TTextChange);
     procedure UpdatePairMarks();
@@ -1843,6 +1846,110 @@ begin
   Jump(T.Path, P.Line, P.Col);
 end;
 
+function THexagramWindow.SourceText(const APath: string; out AText: string): Boolean;
+begin
+  Result := True;
+  if FEditors.DocOf(APath) <> nil then
+    AText := FEditors.DocOf(APath).Editor.Text
+  else
+    try
+      AText := FFs.ReadText(APath);
+    except
+      on E: EFileError do
+        Result := False;
+    end;
+end;
+
+{ Go to Implementation: from a type to its descendants, from a method to
+  the bodies of its overrides (one is opened, several offered); with none,
+  the body of the declaration itself (declaration ↔ implementation). }
+procedure THexagramWindow.GoToImplementation();
+var
+  D: TEditorDoc;
+  T: TDeclTarget;
+  L: TCodeSymbols;
+  Sym: TCodeSymbol;
+  Items: TChooserItems;
+  It: TChooserItem;
+  Text, Title: string;
+  At: Int;
+
+  { Where a symbol is implemented: a method's body, else its name. }
+  function BodyOf(const S: TCodeSymbol): Int;
+  var
+    Src: string;
+  begin
+    Result := S.Offset;
+    if (S.Container <> '') and not IsTypeKind(S.Kind) and Self.SourceText(S.Path, Src) then
+    begin
+      Result := Counterpart(Parse(Src), S.Offset);
+      if Result < 0 then
+        Result := S.Offset;
+    end;
+  end;
+
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  T := FindDeclaration(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
+    function (const AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Self.UnitSource(AUnit, APath, AText);
+    end);
+  if not T.Found then
+  begin
+    GoToCounterpart();
+    Exit;
+  end;
+  L := nil;
+  if FIndex <> nil then
+    L := Implementations(FIndex, T.Path, T.Offset);
+  if (L = nil) or (L.Count = 0) then
+  begin
+    { None below it: the declaration's own body, else the declaration. }
+    if not SourceText(T.Path, Text) then
+      Exit;
+    At := Counterpart(Parse(Text), T.Offset);
+    if At < 0 then
+      At := T.Offset;
+    if T.Path <> D.Path then
+      Jump(T.Path, -1, 0);
+    JumpToOffset(At);
+    Exit;
+  end;
+  if L.Count = 1 then
+  begin
+    Jump(L[0].Path, -1, 0);
+    JumpToOffset(BodyOf(L[0]));
+    Exit;
+  end;
+  Items := TChooserItems.Create();
+  for Sym in L do
+  begin
+    if Sym.Container = '' then
+      It.Text := Sym.Name
+    else
+      It.Text := Sym.Container + '.' + Sym.Name;
+    It.Detail := Sym.UnitName;
+    It.Key := 'symbol:' + IntToStr(BodyOf(Sym)) + ':' + Sym.Path;
+    It.Icon := Icon(SymbolIcon(Sym));
+    SetLength(It.Positions, 0);
+    Items.Add(It);
+  end;
+  Title := 'Implementations';
+  ShowChooser(Title, 'Type to filter',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Text)) >= 0) then
+          Result.Add(C);
+    end);
+end;
+
 { From a routine's declaration to its implementation, and back. }
 procedure THexagramWindow.GoToCounterpart();
 var
@@ -3302,9 +3409,9 @@ begin
     begin
       if Self <> nil then Self.GoToDeclaration();
     end);
-  FActions.Add('navigate.implementation', 'Go to Declaration or Implementation', procedure [Weak Self] ()
+  FActions.Add('navigate.implementation', 'Go to Implementation', procedure [Weak Self] ()
     begin
-      if Self <> nil then Self.GoToCounterpart();
+      if Self <> nil then Self.GoToImplementation();
     end);
   FActions.Add('toolwindow.structure', 'Structure Tool Window', procedure [Weak Self] ()
     begin

@@ -92,6 +92,11 @@ type
   end;
 
 function IsTypeKind(AKind: TOutlineKind): Boolean;
+{ Go to Implementation for the declaration at AOffset of APath: a type's
+  descendants (by name, through every level); a method's same-named
+  methods in the descendants of its type (its overrides).  Empty for
+  anything else, or a declaration the index does not hold. }
+function Implementations(AIndex: TCodeIndex; const APath: string; AOffset: Int): TCodeSymbols;
 { The type names in a heritage list as the outline writes it:
   '(TList<TBase>,cui.IDraw)' gives TList and IDraw. }
 function HeritageNames(const ADetail: string): TList<string>;
@@ -423,6 +428,75 @@ begin
       if IsTypeKind(S.Kind) and (S.Container = '') and SameText(S.Name, ATypeName) then
         Exit(HeritageNames(S.Detail));
   Result := TList<string>.Create();
+end;
+
+function IsMethodKind(AKind: TOutlineKind): Boolean;
+begin
+  Result := AKind in [okConstructor, okDestructor, okProcedure, okFunction];
+end;
+
+{ Every type below ATypeName, nearest first. }
+function Descendants(AIndex: TCodeIndex; const ATypeName: string): TCodeSymbols;
+var
+  Seen: TDictionary<string, Boolean>;
+  I: Int;
+  S: TCodeSymbol;
+begin
+  Result := TCodeSymbols.Create();
+  Seen := TDictionary<string, Boolean>.Create();
+  Seen[LowerCase(ATypeName)] := True;
+  for S in AIndex.Subtypes(ATypeName) do
+    if not Seen.ContainsKey(LowerCase(S.Name)) then
+    begin
+      Seen[LowerCase(S.Name)] := True;
+      Result.Add(S);
+    end;
+  I := 0;
+  while I < Result.Count do
+  begin
+    for S in AIndex.Subtypes(Result[I].Name) do
+      if not Seen.ContainsKey(LowerCase(S.Name)) then
+      begin
+        Seen[LowerCase(S.Name)] := True;
+        Result.Add(S);
+      end;
+    I := I + 1;
+  end;
+end;
+
+function Implementations(AIndex: TCodeIndex; const APath: string; AOffset: Int): TCodeSymbols;
+var
+  F, DF: TIndexedFile;
+  S, Decl, D, M: TCodeSymbol;
+  Found: Boolean;
+begin
+  Result := TCodeSymbols.Create();
+  F := AIndex.FileAt(APath);
+  if F = nil then
+    Exit;
+  Found := False;
+  for S in F.Symbols do
+    if S.Offset = AOffset then
+    begin
+      Decl := S;
+      Found := True;
+      Break;
+    end;
+  if not Found then
+    Exit;
+  if IsTypeKind(Decl.Kind) and (Decl.Container = '') then
+    Exit(Descendants(AIndex, Decl.Name));
+  if not IsMethodKind(Decl.Kind) or (Decl.Container = '') then
+    Exit;
+  for D in Descendants(AIndex, Decl.Container) do
+  begin
+    DF := AIndex.FileAt(D.Path);
+    if DF = nil then
+      Continue;
+    for M in DF.Symbols do
+      if SameText(M.Container, D.Name) and SameText(M.Name, Decl.Name) and IsMethodKind(M.Kind) then
+        Result.Add(M);
+  end;
 end;
 
 function TCodeIndex.Subtypes(const ATypeName: string): TCodeSymbols;

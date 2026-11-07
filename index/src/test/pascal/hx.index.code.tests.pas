@@ -24,6 +24,7 @@ type
     procedure TestFilesMentioning;
     procedure TestTypeHierarchy;
     procedure TestTopLevelNamed;
+    procedure TestImplementations;
   end;
 
 implementation
@@ -213,6 +214,73 @@ begin
   AssertEquals('TMoney', L[0].Name);
   AssertEquals('ledger', L[1].UnitName);
   AssertEquals('none', 0, X.TopLevelNamed('Amount').Count);
+end;
+
+{ Go to Implementation: a type's descendants (all of them, by name); a
+  method's same-named methods in them (its overrides). }
+procedure TCodeIndexTests.TestImplementations;
+var
+  X: TCodeIndex;
+  Src: string;
+  L: TCodeSymbols;
+
+  function At(const AFile, AWord: string; ANth: Int): Int;
+  var
+    I, N: Int;
+  begin
+    N := 0;
+    Result := Pos(AWord, AFile);
+    while N < ANth do
+    begin
+      I := Pos(AWord, Copy(AFile, Result + 1, Length(AFile) - Result - 1));
+      Result := Result + 1 + I;
+      N := N + 1;
+    end;
+  end;
+
+  function Show(L: TCodeSymbols): string;
+  var
+    I: Int;
+    Sorted: TList<string>;
+  begin
+    Sorted := TList<string>.Create();
+    for I := 0 to L.Count - 1 do
+      if L[I].Container = '' then
+        Sorted.Add(L[I].Name)
+      else
+        Sorted.Add(L[I].Container + '.' + L[I].Name);
+    Sorted.Sort((A, B) -> CompareStr(A, B));
+    Result := JoinNames(Sorted);
+  end;
+
+begin
+  X := TCodeIndex.Create();
+  Src := 'unit shapes;' + #10 + 'interface' + #10 + 'type' + #10 +
+    '  IShape = interface' + #10 + '    function Area(): Float64;' + #10 + '  end;' + #10 +
+    '  TShape = class(TInterfacedObject, IShape)' + #10 +
+    '    function Area(): Float64; virtual; abstract;' + #10 +
+    '    procedure Draw();' + #10 + '  end;' + #10 +
+    '  TBox = class(TShape)' + #10 + '    function Area(): Float64; override;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'function TBox.Area(): Float64; begin Result := 1; end;' + #10 + 'end.';
+  X.Update('/w/shapes.pas', Src);
+  X.Update('/w/more.pas', 'unit more;' + #10 + 'interface' + #10 + 'uses shapes;' + #10 + 'type' + #10 +
+    '  TSquare = class(TBox)' + #10 + '    function Area(): Float64; override;' + #10 + '  end;' + #10 +
+    '  TCircle = class(shapes.TShape)' + #10 + '    function Area(): Float64; override;' + #10 +
+    '    procedure Draw();' + #10 + '  end;' + #10 + 'implementation' + #10 + 'end.');
+  AssertEquals('descendants, not only children', 'TBox TCircle TSquare',
+    Show(Implementations(X, '/w/shapes.pas', At(Src, 'TShape', 0))));
+  AssertEquals('an interface''s implementers and theirs', 'TBox TCircle TShape TSquare',
+    Show(Implementations(X, '/w/shapes.pas', At(Src, 'IShape', 0))));
+  AssertEquals('overrides below the method', 'TBox.Area TCircle.Area TSquare.Area',
+    Show(Implementations(X, '/w/shapes.pas', At(Src, 'Area', 1))));
+  AssertEquals('below TBox only', 'TSquare.Area',
+    Show(Implementations(X, '/w/shapes.pas', At(Src, 'Area', 2))));
+  AssertEquals('an interface method', 'TBox.Area TCircle.Area TShape.Area TSquare.Area',
+    Show(Implementations(X, '/w/shapes.pas', At(Src, 'Area', 0))));
+  L := Implementations(X, '/w/shapes.pas', At(Src, 'Draw', 0));
+  AssertEquals('a same-named method below', 'TCircle.Draw', Show(L));
+  AssertEquals('a leaf', '', Show(Implementations(X, '/w/more.pas', 0)));
+  AssertEquals('not a declaration', '', Show(Implementations(X, '/w/shapes.pas', 1)));
 end;
 
 initialization
