@@ -10,13 +10,14 @@ unit hx.lang.outline.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.lang.parser, hx.lang.outline;
+  SysUtils, Generics.Collections, blaise.testing, hx.lang.tree, hx.lang.parser, hx.lang.outline;
 
 type
   TOutlineTests = class(TTestCase)
   published
     procedure TestUnit;
     procedure TestOffsets;
+    procedure TestBreadcrumbs;
   end;
 
 implementation
@@ -91,6 +92,61 @@ begin
   AssertEquals('at the name', Pos('TShape = class', Src), L[2].Offset);
   AssertEquals(Pos('Area()', Src), L[6].Offset);
   AssertEquals('the implementation''s name', Pos('TShape.Create', Src), L[12].Offset);
+end;
+
+{ The navigation path at an offset: the unit, then each declaration
+  around it, a method's body as its type and its name. }
+procedure TOutlineTests.TestBreadcrumbs;
+const
+  Shapes = '''
+    unit demo.shapes;
+    interface
+    type
+      TShape = class
+        function Area(): Float64;
+      end;
+    implementation
+    function TShape.Area(): Float64;
+    begin
+      Result := 2 * 1;
+    end;
+    procedure Free();
+    begin
+    end;
+    end.
+    ''';
+var
+  Root: TGreen;
+  At: Int;
+
+  function Shown(const AWord: string): string;
+  var
+    L: TList<TCrumb>;
+    I: Int;
+  begin
+    L := Breadcrumbs(Root, Outline(Root), Pos(AWord, Shapes));
+    Result := '';
+    for I := 0 to L.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + ' > ';
+      Result := Result + L[I].Text;
+    end;
+  end;
+
+begin
+  Root := Parse(Shapes);
+  AssertEquals('demo.shapes', UnitNameOf(Root));
+  AssertEquals('demo.shapes', Shown('interface'));
+  AssertEquals('demo.shapes > TShape', Shown('class'));
+  AssertEquals('demo.shapes > TShape > Area', Shown('Area()'));
+  AssertEquals('a body', 'demo.shapes > TShape > Area', Shown('2 * 1'));
+  AssertEquals('demo.shapes > Free', Shown('Free'));
+  At := Breadcrumbs(Root, Outline(Root), Pos('2 * 1', Shapes))[2].Offset;
+  AssertEquals('the type''s crumb is its declaration', Pos('TShape = class', Shapes),
+    Breadcrumbs(Root, Outline(Root), Pos('2 * 1', Shapes))[1].Offset);
+  AssertTrue('the method''s crumb is its heading', (At >= Pos('TShape.Area', Shapes)) and
+    (At < Pos('2 * 1', Shapes) - 20));
 end;
 
 initialization

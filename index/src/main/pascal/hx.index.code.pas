@@ -128,29 +128,6 @@ begin
   FUnits := TDictionary<string, string>.Create();
 end;
 
-{ The unit's or program's name, as its header writes it. }
-function HeaderName(ARoot: TGreen): string;
-var
-  Root, H, C: TSyntaxNode;
-begin
-  Result := '';
-  Root := TSyntaxNode.Create(ARoot, 0, nil);
-  H := Root.Child(skUnitHeader);
-  if H = nil then
-    H := Root.Child(skProgramHeader);
-  if H = nil then
-    Exit;
-  for C in H.Children() do
-    if C.IsToken() and ((C.Kind() = skIdent) or (C.Kind() = skDot) or (IsKeyword(C.Kind()) and (Result <> ''))) then
-    begin
-      if (C.Kind() <> skDot) and (Result <> '') and (Result[Length(Result) - 1] <> Ord('.')) then
-        Break;
-      Result := Result + C.Text();
-    end
-    else if C.IsToken() and (C.Kind() = skSemi) then
-      Break;
-end;
-
 procedure AddOccurrences(N: TSyntaxNode; F: TIndexedFile);
 var
   C: TSyntaxNode;
@@ -185,7 +162,7 @@ var
   Seen: TDictionary<string, Boolean>;
 begin
   Result := TIndexedFile.Create(APath);
-  Result.UnitName := HeaderName(ARoot);
+  Result.UnitName := UnitNameOf(ARoot);
   Result.Hash := ContentHash(AText);
   Items := Outline(ARoot);
   Seen := TDictionary<string, Boolean>.Create();

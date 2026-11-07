@@ -80,6 +80,12 @@ type
     FHistory: TNavigationHistory;
     FRecent: TRecentLocations;
     procedure ShowRecentLocations();
+    { The outline behind the breadcrumbs, kept while the tree is the same. }
+    FCrumbTree: TGreen;
+    FCrumbItems: TList<TOutlineItem>;
+    function CrumbsAt(ADoc: TEditorDoc): TList<TCrumb>;
+    function Breadcrumb(ADoc: TEditorDoc): string;
+    procedure ShowNavigationBar();
     FFiles: TList<TProjectFile>;
     FMenuItems: TList<TMenuItem>;
     FMenuActions: TList<string>;
@@ -732,6 +738,70 @@ begin
     FRecent.Visit(L);
 end;
 
+{ The caret's breadcrumbs, as the status bar shows them. }
+function THexagramWindow.Breadcrumb(ADoc: TEditorDoc): string;
+var
+  C: TCrumb;
+begin
+  Result := OwnerOf(FProject, ADoc.Path);
+  if not IsPascalPath(ADoc.Path) then
+    Exit(Result + ' › ' + BaseName(ADoc.Path));
+  for C in CrumbsAt(ADoc) do
+    Result := Result + ' › ' + C.Text;
+end;
+
+function THexagramWindow.CrumbsAt(ADoc: TEditorDoc): TList<TCrumb>;
+var
+  T: TGreen;
+begin
+  T := TreeOf(ADoc);
+  if (T <> FCrumbTree) or (FCrumbItems = nil) then
+  begin
+    FCrumbTree := T;
+    FCrumbItems := Outline(T);
+  end;
+  Result := Breadcrumbs(T, FCrumbItems, OffsetOfPos(ADoc.Editor, ADoc.Editor.Caret));
+end;
+
+{ Alt+Home: the breadcrumbs as a popup; the module selects the file in
+  the Project tool window, any other step goes to its declaration. }
+procedure THexagramWindow.ShowNavigationBar();
+var
+  D: TEditorDoc;
+  Items: TChooserItems;
+  It: TChooserItem;
+  C: TCrumb;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Items := TChooserItems.Create();
+  SetLength(It.Positions, 0);
+  It.Text := OwnerOf(FProject, D.Path);
+  It.Detail := 'module';
+  It.Key := 'action:navigate.selectIn';
+  It.Icon := Icon('module');
+  Items.Add(It);
+  for C in CrumbsAt(D) do
+  begin
+    It.Text := C.Text;
+    It.Detail := '';
+    It.Key := 'offset:' + IntToStr(C.Offset);
+    It.Icon := Icon('class');
+    Items.Add(It);
+  end;
+  ShowChooser('Navigation Bar', '',
+    function (const APattern: string): TChooserItems
+    var
+      X: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for X in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(X.Text)) >= 0) then
+          Result.Add(X);
+    end);
+end;
+
 procedure THexagramWindow.UpdateStatus();
 var
   D: TEditorDoc;
@@ -748,7 +818,7 @@ begin
     if D.Editor.ProblemAt(D.Editor.Caret, Msg) then
       FStatus.SetField(0, Msg)
     else
-      FStatus.SetField(0, OwnerOf(FProject, D.Path) + ' › ' + BaseName(D.Path));
+      FStatus.SetField(0, Breadcrumb(D));
     FStatus.SetField(1, IntToStr(D.Editor.Caret.Line + 1) + ':' + IntToStr(D.Editor.Caret.Col + 1));
   end;
   FStatus.SetField(2, FKeymap.Name);
@@ -3517,6 +3587,10 @@ begin
             Result := Self.ActionItems(APattern);
           end);
     end);
+  FActions.Add('navigate.navigationBar', 'Navigation Bar', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowNavigationBar();
+    end);
   FActions.Add('navigate.recentLocations', 'Recent Locations', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowRecentLocations();
@@ -3863,6 +3937,7 @@ begin
   MenuAction(M, 'navigate.findAction');
   MenuAction(M, 'navigate.recentFiles');
   MenuAction(M, 'navigate.recentLocations');
+  MenuAction(M, 'navigate.navigationBar');
   M.AddSeparator();
   MenuAction(M, 'navigate.back');
   MenuAction(M, 'navigate.forward');

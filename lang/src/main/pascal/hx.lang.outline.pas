@@ -34,8 +34,20 @@ type
     DeclStart, DeclEnd: Int;
   end;
 
+  { One step of a navigation path: what it shows, and where it goes. }
+  TCrumb = record
+    Text: string;
+    Offset: Int;
+  end;
+
 function Outline(ARoot: TGreen): TList<TOutlineItem>;
 function OutlineKindName(AKind: TOutlineKind): string;
+{ The unit's or program's name, as its header writes it; '' when none. }
+function UnitNameOf(ARoot: TGreen): string;
+{ The navigation path at AOffset (breadcrumbs): the unit, then each
+  declaration of AItems (ARoot's outline) around it, outermost first; a
+  method's body (TShape.Area) gives its type and its name. }
+function Breadcrumbs(ARoot: TGreen; AItems: TList<TOutlineItem>; AOffset: Int): TList<TCrumb>;
 
 implementation
 
@@ -359,6 +371,67 @@ begin
   O := TOutliner.Create();
   O.Walk(TSyntaxNode.Create(ARoot, 0, nil));
   Result := O.Items;
+end;
+
+function UnitNameOf(ARoot: TGreen): string;
+var
+  Root, H, C: TSyntaxNode;
+begin
+  Result := '';
+  Root := TSyntaxNode.Create(ARoot, 0, nil);
+  H := Root.Child(skUnitHeader);
+  if H = nil then
+    H := Root.Child(skProgramHeader);
+  if H = nil then
+    Exit;
+  for C in H.Children() do
+    if C.IsToken() and ((C.Kind() = skIdent) or (C.Kind() = skDot) or (IsKeyword(C.Kind()) and (Result <> ''))) then
+    begin
+      if (C.Kind() <> skDot) and (Result <> '') and (Result[Length(Result) - 1] <> Ord('.')) then
+        Break;
+      Result := Result + C.Text();
+    end
+    else if C.IsToken() and (C.Kind() = skSemi) then
+      Break;
+end;
+
+function Crumb(const AText: string; AOffset: Int): TCrumb;
+begin
+  Result.Text := AText;
+  Result.Offset := AOffset;
+end;
+
+function Breadcrumbs(ARoot: TGreen; AItems: TList<TOutlineItem>; AOffset: Int): TList<TCrumb>;
+var
+  I, J, Dot, TypeAt: Int;
+  It: TOutlineItem;
+  Name: string;
+begin
+  Result := TList<TCrumb>.Create();
+  Name := UnitNameOf(ARoot);
+  if Name <> '' then
+    Result.Add(Crumb(Name, 0));
+  for I := 0 to AItems.Count - 1 do
+  begin
+    It := AItems[I];
+    if (AOffset < It.DeclStart) or (AOffset >= It.DeclEnd) then
+      Continue;
+    Dot := Pos('.', It.Name);
+    if Dot >= 0 then
+    begin
+      { The type's step goes to its declaration, when this file has it. }
+      Name := Copy(It.Name, 0, Dot);
+      TypeAt := It.Offset;
+      for J := 0 to AItems.Count - 1 do
+        if (AItems[J].Depth = 0) and (AItems[J].Kind in [okClass, okRecord, okInterface, okType]) and
+          SameText(AItems[J].Name, Name) then
+          TypeAt := AItems[J].Offset;
+      Result.Add(Crumb(Name, TypeAt));
+      Result.Add(Crumb(Copy(It.Name, Dot + 1, Length(It.Name) - Dot - 1), It.Offset));
+    end
+    else
+      Result.Add(Crumb(It.Name, It.Offset));
+  end;
 end;
 
 end.

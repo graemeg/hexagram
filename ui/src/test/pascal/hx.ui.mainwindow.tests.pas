@@ -61,6 +61,7 @@ type
     procedure TestIndexFollowsTheDisk;
     procedure TestGoToImplementation;
     procedure TestRecentLocations;
+    procedure TestBreadcrumbs;
     procedure TestGoToClassAndSymbol;
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
@@ -789,6 +790,44 @@ begin
   D.PressKey(kcEnter, []);
   AssertEquals('/w/app/src/main/pascal/app.util.pas', FWin.Editors.Active().Path);
   AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ The status bar shows where the caret is (module, unit, type, routine);
+  Alt+Home offers the same path, and choosing a step goes there. }
+procedure TMainWindowTests.TestBreadcrumbs;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', '''
+    unit shapes;
+    interface
+    type
+      TShape = class
+        function Area(): Float64;
+      end;
+    implementation
+    function TShape.Area(): Float64;
+    begin
+      Result := 1;
+    end;
+    end.
+    ''');
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 4);
+  AssertEquals('app › shapes › TShape › Area', FWin.StatusText(0));
+  FWin.Editors.Active().Editor.SetCaret(1, 2);
+  D.RunFrames(1);
+  AssertEquals('app › shapes', FWin.StatusText(0));
+  FWin.Editors.Active().Editor.SetCaret(9, 4);
+  D.RunFrames(1);
+  AssertTrue(FWin.RunAction('navigate.navigationBar'));
+  AssertTrue('a popup', TopChooser() <> nil);
+  AssertEquals(4, TopChooser().ItemCount());
+  AssertEquals('TShape', TopChooser().Item(2).Text);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcEnter, []);
+  AssertEquals('to the type''s declaration', 3, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
 { The index is kept between sessions: the project's files in its .ide
