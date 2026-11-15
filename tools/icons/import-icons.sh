@@ -39,6 +39,7 @@ for I in $ICONS; do
   if [ -f "$EXPUI/${I}_dark.svg" ]; then cp "$EXPUI/${I}_dark.svg" "$SRC/${NAME}_dark.svg"; fi
 done
 cp tools/icons/pascal.svg "$SRC/pascal.svg"
+cp tools/icons/heart.svg "$SRC/heart.svg"
 "$SVG2HVIF" -o "$OUT" "$SRC"/*.svg
 
 {

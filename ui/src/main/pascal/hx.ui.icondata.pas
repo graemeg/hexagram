@@ -85,6 +85,7 @@ const
   I_folder: array of Byte = {$EMBED '../resources/icons/folder.hvif'};
   I_function_dark: array of Byte = {$EMBED '../resources/icons/function_dark.hvif'};
   I_function: array of Byte = {$EMBED '../resources/icons/function.hvif'};
+  I_heart: array of Byte = {$EMBED '../resources/icons/heart.hvif'};
   I_hide_dark: array of Byte = {$EMBED '../resources/icons/hide_dark.hvif'};
   I_hide: array of Byte = {$EMBED '../resources/icons/hide.hvif'};
   I_history_dark: array of Byte = {$EMBED '../resources/icons/history_dark.hvif'};
@@ -207,6 +208,7 @@ begin
   if AName = 'find' then begin if ADark then Exit(Bytes(I_find_dark)) else Exit(Bytes(I_find)); end;
   if AName = 'folder' then begin if ADark then Exit(Bytes(I_folder_dark)) else Exit(Bytes(I_folder)); end;
   if AName = 'function' then begin if ADark then Exit(Bytes(I_function_dark)) else Exit(Bytes(I_function)); end;
+  if AName = 'heart' then Exit(Bytes(I_heart));
   if AName = 'hide' then begin if ADark then Exit(Bytes(I_hide_dark)) else Exit(Bytes(I_hide)); end;
   if AName = 'history' then begin if ADark then Exit(Bytes(I_history_dark)) else Exit(Bytes(I_history)); end;
   if AName = 'html' then begin if ADark then Exit(Bytes(I_html_dark)) else Exit(Bytes(I_html)); end;
@@ -258,7 +260,7 @@ end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable ';
+  Result := 'add archive bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function heart hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable ';
 end;
 
 end.
