@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -80,6 +80,13 @@ type
     procedure TestDoubleShiftSearchesEverywhere;
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
+    procedure TestQuitShortcutClosesTheWindow;
+    { Right-click in the Project tree: New, with the kinds offered there; the
+      name is checked before the dialog closes, and the new file is
+      opened and selected. }
+    procedure TestNewUnitFromTheProjectTree;
+    procedure TestNewDirectoryAtTheProjectRoot;
+    procedure TestNewInThisDirectory;
     procedure TestFindInFiles;
     procedure TestFindInFile;
     procedure TestReplaceInFile;
@@ -1319,6 +1326,87 @@ begin
   AssertFalse('Alt+1 hides', ssChecked in D.Find(srButton, 'Project').States);
   D.PressChar('1', [mdAlt]);
   AssertTrue('and shows', ssChecked in D.Find(srButton, 'Project').States);
+end;
+
+procedure TMainWindowTests.TestQuitShortcutClosesTheWindow;
+var
+  D: TTestDriver;
+  Closed: Boolean;
+begin
+  D := Driver();
+  Closed := False;
+  FWin.Closed.Connect(procedure () begin Closed := True; end);
+  D.PressChar('q', [mdControl]);
+  FPlatform.ProcessPending();
+  AssertTrue('Ctrl+Q closes it', Closed);
+end;
+
+procedure TMainWindowTests.TestNewUnitFromTheProjectTree;
+var
+  D: TTestDriver;
+  P: TMenuPopup;
+  Sub: TMenu;
+  Dlg: TNewElementDialog;
+  Choose: TProc;
+  Src: string;
+begin
+  D := Driver();
+  Src := '/w/app/src/main/pascal';
+  AssertTrue(FWin.Tree.Reveal(Src + '/App.pas'));
+  P := FWin.ShowTreeMenu(FWin.Tree.CurrentRow());
+  AssertEquals('New', P.Menu.Item(0).Text());
+  Sub := P.Menu.Item(0).SubMenu;
+  AssertEquals('a file: in its directory, the source root', 'Pascal Unit', Sub.Item(0).Text());
+  AssertEquals('Pascal Program', Sub.Item(1).Text());
+  FWin.ClosePopup(P);
+  Choose := Sub.Item(0).Action;
+  Choose();
+  AssertTrue('asks for the name', FWin.TopPopup() is TNewElementDialog);
+  Dlg := TNewElementDialog(FWin.TopPopup());
+  AssertEquals('New Pascal Unit', Dlg.Title);
+  Dlg.Edit.Text := 'app.util';
+  Dlg.Done(drOK);
+  AssertTrue('kept open', FWin.TopPopup() = Dlg);
+  AssertEquals('''app.util.pas'' already exists', Dlg.Error.Text);
+  Dlg.Edit.Text := 'app.extra';
+  Dlg.Done(drOK);
+  AssertTrue('closed', FWin.TopPopup() <> Dlg);
+  AssertEquals('unit app.extra;', Copy(FFs.ReadText(Src + '/app.extra.pas'), 0, 15));
+  AssertEquals('opened', Src + '/app.extra.pas', FWin.Editors.Active().Path);
+  AssertEquals('caret in the interface', 4, FWin.Editors.Active().Editor.Caret.Line);
+  AssertEquals('selected in the tree', Src + '/app.extra.pas', FWin.Tree.PathOfRow(FWin.Tree.CurrentRow()));
+end;
+
+procedure TMainWindowTests.TestNewDirectoryAtTheProjectRoot;
+var
+  D: TTestDriver;
+  P: TMenuPopup;
+  Dlg: TNewElementDialog;
+begin
+  D := Driver();
+  P := FWin.ShowTreeMenu(0);
+  AssertEquals('no Pascal at the module''s root', 'AsciiDoc Document', P.Menu.Item(0).SubMenu.Item(0).Text());
+  FWin.ClosePopup(P);
+  Dlg := FWin.NewElement(nkDirectory, '/w/app');
+  Dlg.Edit.Text := 'docs/guide';
+  Dlg.Done(drOK);
+  AssertTrue(FFs.IsDirectory('/w/app/docs/guide'));
+  AssertEquals('shown', '/w/app/docs/guide', FWin.Tree.PathOfRow(FWin.Tree.CurrentRow()));
+  AssertTrue('no editor for a directory', FWin.Editors.Active() = nil);
+end;
+
+procedure TMainWindowTests.TestNewInThisDirectory;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/test/pascal/app.tests.pas');
+  AssertTrue(FWin.RunAction('project.newInThisDirectory'));
+  AssertTrue('a menu', FWin.TopPopup() is TMenuPopup);
+  AssertEquals('the file''s directory: tests', 'Pascal Test Unit', TMenuPopup(FWin.TopPopup()).Menu.Item(0).Text());
+  FWin.ClosePopup(FWin.TopPopup());
+  D.Click(srMenuItem, 'File');
+  AssertTrue('in the File menu', D.Exists(srMenuItem, 'New…'));
 end;
 
 procedure TMainWindowTests.TestFindInFiles;

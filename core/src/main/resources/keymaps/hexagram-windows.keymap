@@ -11,3 +11,8 @@ editor.copyPath = Ctrl+Alt+Shift+C
 project.copyAbsolutePath = Ctrl+Alt+Shift+C
 editor.copyReference =
 db.goToDdl =
+# Ctrl+Q quits, as Cmd+Q does on macOS; IntelliJ IDEA binds it to Quick
+# Documentation, which Hexagram has not got yet.
+file.exit = Ctrl+Q
+code.quickDocumentation =
+db.quickDoc =

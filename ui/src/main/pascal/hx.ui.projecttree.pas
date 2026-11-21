@@ -17,7 +17,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.signals, bui.toolkit.widget, bui.widgets.views,
+  bui.core.signals, bui.core.geometry, bui.toolkit.widget, bui.widgets.views,
   hx.core.files, hx.project.model;
 
 type
@@ -48,6 +48,12 @@ type
       listed again, keeping what was expanded below it. }
     procedure RefreshDir(const APath: string);
     function PathOfRow(ARow: Int): string;
+    { The directory New creates in from ARow: a directory, a file's own
+      directory, the project's below the rows (-1); '' in External
+      Libraries, which are read-only. }
+    function NewDirOfRow(ARow: Int): string;
+    { Where a menu for ARow shows, in the tree's coordinates. }
+    function RowMenuPoint(ARow: Int): TPointF;
   end;
 
 implementation
@@ -209,6 +215,28 @@ begin
     Result := N.Path;
 end;
 
+function TProjectTree.NewDirOfRow(ARow: Int): string;
+var
+  N: TNodeInfo;
+begin
+  if ARow < 0 then
+    Exit(FProject.ProjectDir);
+  N := NodeOf(ItemAt(ARow));
+  if (N = nil) or N.ReadOnly then
+    Exit('');
+  if N.IsDir then
+    Result := N.Path
+  else
+    Result := ParentDir(N.Path);
+end;
+
+function TProjectTree.RowMenuPoint(ARow: Int): TPointF;
+begin
+  if ARow < 0 then
+    Exit(ContextPoint);
+  Result := PointF(24, HeaderHeight() + (ARow + 1) * RowHeight() - ScrollY);
+end;
+
 function Under(const AChild, ADir: string): Boolean;
 begin
   Result := (AChild = ADir) or (Copy(AChild, 0, Length(ADir) + 1) = ADir + '/');
@@ -284,8 +312,9 @@ begin
     if not Found then
       Item := nil;
   end;
-  { Not loaded: it is listed when it is expanded. }
-  if (Item = nil) or (Item.ChildCount() = 0) then
+  { Not loaded: it is listed when it is expanded (an expanded one may be
+    empty). }
+  if (Item = nil) or ((Item.ChildCount() = 0) and not Item.Expanded) then
     Exit;
   Open := TList<string>.Create();
   NoteOpen(Item);

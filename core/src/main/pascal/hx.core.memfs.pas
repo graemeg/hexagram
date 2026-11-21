@@ -31,6 +31,7 @@ type
     function List(const ADir: string): TList<TDirEntry>;
     function ReadText(const APath: string): string;
     procedure WriteText(const APath, AText: string);
+    procedure CreateDirectory(const APath: string);
     function ModifiedTime(const APath: string): Int64;
   end;
 
@@ -112,6 +113,12 @@ begin
   FFiles[APath] := AText;
   FClock := FClock + 1;
   FTimes[APath] := FClock;
+end;
+
+procedure TMemoryFileSystem.CreateDirectory(const APath: string);
+begin
+  AddDirs(APath);
+  FDirs[APath] := True;
 end;
 
 procedure TMemoryFileSystem.Remove(const APath: string);

@@ -1,0 +1,9 @@
+${HEADER}unit ${NAME};
+
+interface
+
+${CARET}
+
+implementation
+
+end.

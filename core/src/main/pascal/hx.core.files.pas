@@ -33,6 +33,8 @@ type
     function ReadText(const APath: string): string;
     { Creates missing parent directories. }
     procedure WriteText(const APath, AText: string);
+    { Creates APath and missing parents; nothing when it is a directory. }
+    procedure CreateDirectory(const APath: string);
     { Seconds since the epoch, 0 when missing. }
     function ModifiedTime(const APath: string): Int64;
   end;

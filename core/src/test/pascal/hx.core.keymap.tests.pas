@@ -39,6 +39,10 @@ type
     procedure TestDoubleShiftTimesOut;
     procedure TestBundledKeymapsLoad;
     procedure TestHexagramKeymapOverridesIntelliJ;
+    { Ctrl+Q (Windows/Linux) and Cmd+Q (macOS) quit Hexagram. }
+    procedure TestQuitShortcut;
+    { Alt+Insert (Cmd+N on macOS) is New, as in IntelliJ IDEA's Project view. }
+    procedure TestNewShortcut;
   end;
 
 implementation
@@ -253,6 +257,18 @@ begin
   AssertEquals('pascal.classCompletion', M.ActionFor(Key('C', [kmCtrl, kmShift]).Stroke));
   AssertEquals('still IntelliJ', 'navigate.gotoFile', M.ActionFor(Key('N', [kmCtrl, kmShift]).Stroke));
   AssertEquals('hexagram-macos', BundledKeymapNameFor(True));
+end;
+
+procedure TKeymapTests.TestQuitShortcut;
+begin
+  AssertEquals('file.exit', BundledKeymap('hexagram-windows').ActionFor(Key('Q', [kmCtrl]).Stroke));
+  AssertEquals('file.exit', BundledKeymap('hexagram-macos').ActionFor(Key('Q', [kmMeta]).Stroke));
+end;
+
+procedure TKeymapTests.TestNewShortcut;
+begin
+  AssertEquals('project.newFile', BundledKeymap('hexagram-windows').ActionFor(Key('Insert', [kmAlt]).Stroke));
+  AssertEquals('project.newFile', BundledKeymap('hexagram-macos').ActionFor(Key('N', [kmMeta]).Stroke));
 end;
 
 initialization

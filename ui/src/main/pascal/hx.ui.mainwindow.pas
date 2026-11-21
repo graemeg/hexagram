@@ -24,7 +24,8 @@ uses
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch, hx.ui.hierarchypanel,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy;
+  hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
+  hx.project.newfile, hx.ui.newelement;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -158,6 +159,10 @@ type
     FDiskPending: TList<TFileEvent>;
     procedure StartRefresh();
     procedure DiskChanged(const AEvent: TFileEvent);
+    { The directory New creates in: the Project tree's row when the tree
+      has the focus, else the active file's directory, else the project's. }
+    function NewTargetDir(AFromTree: Boolean): string;
+    procedure CreateElement(AKind: TNewKind; const ADir, APath: string);
     function IndexPaths(): TList<string>;
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
@@ -335,6 +340,15 @@ type
     function EditBreakpointCondition(): TInputDialog;
     { Ask for an expression to watch while debugging. }
     function NewWatch(): TInputDialog;
+    { New: the kinds that can be created in ADir, as a menu at the Project
+      tree's current row when it has the focus, else over the editors. }
+    function ShowNewMenu(const ADir: string): TMenuPopup;
+    { The Project tree's context menu for ARow (-1: below the rows); nil
+      in External Libraries. }
+    function ShowTreeMenu(ARow: Int): TMenuPopup;
+    { Ask for the name of a new AKind in ADir; once it is allowed, create
+      it, select it in the Project tree and open it. }
+    function NewElement(AKind: TNewKind; const ADir: string): TNewElementDialog;
     property Actions: TActionRegistry read FActions;
     property Editors: TEditorArea read FEditors;
     property Tree: TProjectTree read FTree;
@@ -349,6 +363,7 @@ implementation
 uses
   SysUtils,
   bui.core.geometry, bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
+  DateUtils,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
   hx.ui.aboutdialog;
 
@@ -646,6 +661,10 @@ begin
   FTree.FileActivated.Connect(procedure [Weak Self] (APath: string)
     begin
       if Self <> nil then Self.Jump(APath, -1, 0);
+    end);
+  FTree.ContextRequested.Connect(procedure [Weak Self] (ARow: Int)
+    begin
+      if Self <> nil then Self.ShowTreeMenu(ARow);
     end);
   FFind.HitActivated.Connect(procedure [Weak Self] (AHit: TSearchHit)
     var
@@ -3495,6 +3514,97 @@ begin
     end);
 end;
 
+function THexagramWindow.NewTargetDir(AFromTree: Boolean): string;
+var
+  D: TEditorDoc;
+begin
+  if AFromTree and FTree.HasFocus() then
+  begin
+    Result := FTree.NewDirOfRow(FTree.CurrentRow());
+    Exit;
+  end;
+  D := FEditors.Active();
+  if D <> nil then
+    Result := ParentDir(D.Path)
+  else
+    Result := FProject.ProjectDir;
+end;
+
+function THexagramWindow.ShowNewMenu(const ADir: string): TMenuPopup;
+var
+  M: TMenu;
+begin
+  Result := nil;
+  if ADir = '' then
+    Exit;
+  M := TMenu.Create('New');
+  AddNewItems(M, FProject, ADir, procedure [Weak Self] (AKind: TNewKind; const AWhere: string)
+    begin
+      if Self <> nil then
+        Self.NewElement(AKind, AWhere);
+    end);
+  if FTree.HasFocus() then
+    Result := ShowContextMenu(FTree, M, FTree.RowMenuPoint(FTree.CurrentRow()))
+  else
+    Result := ShowContextMenu(FEditors, M, PointF(FEditors.Bounds.Width / 3, FEditors.Bounds.Height / 4));
+end;
+
+function THexagramWindow.ShowTreeMenu(ARow: Int): TMenuPopup;
+var
+  M: TMenu;
+  Dir: string;
+begin
+  Result := nil;
+  Dir := FTree.NewDirOfRow(ARow);
+  if Dir = '' then
+    Exit;
+  M := TMenu.Create('Project');
+  AddNewItems(M.AddSubMenu('New'), FProject, Dir, procedure [Weak Self] (AKind: TNewKind; const AWhere: string)
+    begin
+      if Self <> nil then
+        Self.NewElement(AKind, AWhere);
+    end);
+  if ARow < 0 then
+    Result := ShowContextMenu(FTree, M, FTree.ContextPoint)
+  else
+    Result := ShowContextMenu(FTree, M, FTree.RowMenuPoint(ARow));
+end;
+
+function THexagramWindow.NewElement(AKind: TNewKind; const ADir: string): TNewElementDialog;
+var
+  D: TNewElementDialog;
+begin
+  D := TNewElementDialog.Create(FFs, AKind, ADir);
+  D.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if (Self <> nil) and (AResult = drOK) then
+        Self.CreateElement(D.Kind, D.Dir, D.Path);
+    end;
+  D.ShowIn(Self);
+  Result := D;
+end;
+
+procedure THexagramWindow.CreateElement(AKind: TNewKind; const ADir, APath: string);
+var
+  T: TNewFileText;
+begin
+  try
+    T := CreateNewElement(FFs, FProject.ProjectDir, AKind, APath, LocalNow(SystemOffset()).Date.Year);
+  except
+    on E: EFileError do
+    begin
+      ShowMessage(Self, 'New ' + NewKindTitle(AKind), E.Message, [dbOK], nil);
+      Exit;
+    end;
+  end;
+  FTree.RefreshDir(ADir);
+  FTree.Reveal(APath);
+  if AKind = nkDirectory then
+    Exit;
+  FFiles := CollectProjectFiles(FProject, FFs);
+  Jump(APath, T.CaretLine, T.CaretCol);
+end;
+
 procedure THexagramWindow.GoToLine();
 var
   D: TEditorDoc;
@@ -3956,6 +4066,16 @@ begin
         Self.FTree.Reveal(Self.FEditors.Active().Path);
       end;
     end);
+  FActions.Add('project.newFile', 'New…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowNewMenu(Self.NewTargetDir(True));
+    end);
+  FActions.Add('project.newInThisDirectory', 'New in This Directory…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowNewMenu(Self.NewTargetDir(False));
+    end);
   FActions.Add('file.openFile', 'Open File…', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -3971,7 +4091,7 @@ begin
       if Self <> nil then
         Self.ShowSettings();
     end);
-  FActions.Add('hexagram.exit', 'Exit', procedure [Weak Self] ()
+  FActions.Add('file.exit', 'Exit', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.Close();
     end);
@@ -4006,6 +4126,9 @@ var
   KeyId: string;
 begin
   M := ABar.AddMenu('&File');
+  MenuAction(M, 'project.newFile');
+  MenuAction(M, 'project.newInThisDirectory');
+  M.AddSeparator();
   MenuAction(M, 'file.openFile');
   MenuAction(M, 'file.openProject');
   M.AddSeparator();
@@ -4014,7 +4137,7 @@ begin
   MenuAction(M, 'file.save');
   MenuAction(M, 'editor.closeTab');
   M.AddSeparator();
-  MenuAction(M, 'hexagram.exit');
+  MenuAction(M, 'file.exit');
   M := ABar.AddMenu('&Edit');
   MenuAction(M, 'find.inFile');
   MenuAction(M, 'find.replaceInFile');

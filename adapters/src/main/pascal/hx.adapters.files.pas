@@ -22,6 +22,7 @@ type
     function List(const ADir: string): TList<TDirEntry>;
     function ReadText(const APath: string): string;
     procedure WriteText(const APath, AText: string);
+    procedure CreateDirectory(const APath: string);
     function ModifiedTime(const APath: string): Int64;
   end;
 
@@ -92,6 +93,20 @@ begin
     on E: Exception do
       raise EFileError.Create('cannot write ' + APath + ': ' + E.Message);
   end;
+end;
+
+procedure TLocalFileSystem.CreateDirectory(const APath: string);
+begin
+  if IsDirectory(APath) then
+    Exit;
+  try
+    ForceDirectories(APath);
+  except
+    on E: Exception do
+      raise EFileError.Create('cannot create ' + APath + ': ' + E.Message);
+  end;
+  if not IsDirectory(APath) then
+    raise EFileError.Create('cannot create ' + APath);
 end;
 
 function TLocalFileSystem.ModifiedTime(const APath: string): Int64;

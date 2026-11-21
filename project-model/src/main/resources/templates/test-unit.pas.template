@@ -1,0 +1,23 @@
+${HEADER}unit ${NAME};
+
+interface
+
+uses
+  blaise.testing;
+
+type
+  ${CLASS} = class(TTestCase)
+  published
+    procedure TestFirst;
+  end;
+
+implementation
+
+procedure ${CLASS}.TestFirst;
+begin
+  ${CARET}
+end;
+
+initialization
+  RegisterTest(${CLASS});
+end.
