@@ -15,7 +15,7 @@ uses
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit,
   bui.widgets.dialogs, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden,
-  hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
+  hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.highlighters, hx.ui.fakes;
 
 type
   TEditorAreaTests = class(TTestCase)
@@ -36,6 +36,7 @@ type
   published
     procedure TestOpenShowsATab;
     procedure TestOpeningTwiceSwitches;
+    procedure TestDocumentHighlighting;
     procedure TestTypingMarksModifiedAndSaveClears;
     procedure TestOpenAtLine;
     procedure TestLibrarySourcesAreReadOnly;
@@ -61,6 +62,9 @@ begin
   FFs := TMemoryFileSystem.Create();
   FFs.AddFile('/p/a.pas', 'unit a;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'end.');
   FFs.AddFile('/p/b.txt', 'notes');
+  FFs.AddFile('/p/project.xml', '<project/>');
+  FFs.AddFile('/p/README.md', '# Read me');
+  FFs.AddFile('/p/plan.adoc', '= Plan');
   FFs.AddFile('/lib/x.pas', 'unit x;');
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
@@ -100,6 +104,19 @@ begin
   AssertEquals(2, FArea.DocCount());
   AssertEquals(0, FArea.ActiveIndex());
   AssertTrue('no highlighting for text', FArea.Doc(1).Editor.Highlighter = nil);
+end;
+
+procedure TEditorAreaTests.TestDocumentHighlighting;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FArea.Open('/p/project.xml');
+  FArea.Open('/p/README.md');
+  FArea.Open('/p/plan.adoc');
+  AssertTrue('xml', FArea.Doc(0).Editor.Highlighter is TXmlHighlighter);
+  AssertTrue('markdown', FArea.Doc(1).Editor.Highlighter is TMarkdownHighlighter);
+  AssertTrue('asciidoc', FArea.Doc(2).Editor.Highlighter is TAsciiDocHighlighter);
 end;
 
 procedure TEditorAreaTests.TestTypingMarksModifiedAndSaveClears;

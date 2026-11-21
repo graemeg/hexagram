@@ -102,20 +102,11 @@ type
 implementation
 
 uses
-  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange;
+  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange, hx.ui.highlighters;
 
 function TEditorDoc.Name(): string;
 begin
   Result := BaseName(Path);
-end;
-
-function IsPascal(const APath: string): Boolean;
-var
-  L: string;
-begin
-  L := LowerCase(APath);
-  Result := EndsWith(L, '.pas') or EndsWith(L, '.pp') or EndsWith(L, '.inc') or EndsWith(L, '.lpr') or
-    EndsWith(L, '.dpr');
 end;
 
 constructor TEditorArea.Create(AParent: TWidget; AFs: IFileSystem; AReadOnly: TReadOnlyQuery);
@@ -233,8 +224,7 @@ begin
     D.Page.AddChild(D.Editor);
     D.Editor.Layout.Stretch := 1;
     D.Editor.AccessibleName := BaseName(APath);
-    if IsPascal(APath) then
-      D.Editor.Highlighter := TPascalHighlighter.Create();
+    D.Editor.Highlighter := HighlighterFor(APath);
     D.Editor.Text := Text;
     D.Editor.ReadOnly := D.ReadOnly;
     Doc := D;

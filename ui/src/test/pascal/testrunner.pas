@@ -21,7 +21,8 @@ uses
   hx.ui.debugpanel.tests,
   hx.ui.runconfigdialog.tests,
   hx.ui.settingsdialog.tests,
-  hx.ui.testpanel.tests;
+  hx.ui.testpanel.tests,
+  hx.ui.highlighters.tests;
 
 begin
   Halt(RunAll());

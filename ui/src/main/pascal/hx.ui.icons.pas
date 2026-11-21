@@ -99,9 +99,12 @@ var
 begin
   E := Extension(AFileName);
   if (E = 'pas') or (E = 'pp') or (E = 'inc') or (E = 'lpr') or (E = 'dpr') then Result := 'pascal'
-  else if (E = 'xml') or (E = 'html') or (E = 'htm') or (E = 'xsd') then Result := 'html'
+  else if (E = 'xml') or (E = 'xsl') or (E = 'xslt') or (E = 'plist') then Result := 'xml'
+  else if E = 'xsd' then Result := 'xsd'
+  else if (E = 'html') or (E = 'htm') then Result := 'html'
   else if E = 'json' then Result := 'json'
-  else if (E = 'md') or (E = 'adoc') or (E = 'asciidoc') then Result := 'markdown'
+  else if (E = 'md') or (E = 'markdown') then Result := 'markdown'
+  else if (E = 'adoc') or (E = 'asciidoc') then Result := 'asciidoc'
   else if (E = 'sh') or (E = 'bash') or (E = 'zsh') then Result := 'shell'
   else if (E = 'txt') or (E = 'log') then Result := 'text'
   else if (E = 'cfg') or (E = 'ini') or (E = 'conf') or (E = 'keymap') or (E = 'toml') or (E = 'yaml') or

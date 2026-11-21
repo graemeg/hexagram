@@ -136,6 +136,15 @@ begin
   AssertTrue('pascal file', FileIcon('/x/hx.core.paths.pas') <> nil);
   AssertEquals('pascal', FileIconName('A.PAS'));
   AssertEquals('unknown', FileIconName('Makefile'));
+  AssertEquals('markdown', FileIconName('CLAUDE.md'));
+  AssertEquals('asciidoc', FileIconName('README.adoc'));
+  AssertEquals('asciidoc', FileIconName('x.asciidoc'));
+  AssertEquals('xml', FileIconName('project.xml'));
+  AssertEquals('xsd', FileIconName('s.xsd'));
+  AssertEquals('html', FileIconName('index.html'));
+  AssertTrue('asciidoc icon', FileIcon('README.adoc') <> nil);
+  AssertTrue('xml icon', FileIcon('project.xml') <> nil);
+  AssertTrue('xsd icon', FileIcon('s.xsd') <> nil);
   AssertTrue('missing icon', Icon('no-such-icon') = nil);
 end;
 

@@ -5,3 +5,7 @@ This product will include icons derived from the IntelliJ Platform "New UI"
 icon set by JetBrains s.r.o. (https://github.com/JetBrains/intellij-community),
 licensed under the Apache License 2.0, converted to HVIF.  The list of
 derived files is kept in THIRD_PARTY_LICENSES.adoc when they are added.
+
+It also includes file-type icons from OpenIDEA
+(https://github.com/l0ng-ai/openidea), licensed under the Apache License
+2.0, converted to HVIF (tools/icons/import-icons.sh, OPENIDEA_ICONS).
