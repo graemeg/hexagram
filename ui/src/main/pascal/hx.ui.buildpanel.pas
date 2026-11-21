@@ -16,9 +16,9 @@ interface
 
 uses
   Classes, Generics.Collections,
-  cui.core.geometry, cui.core.signals, cui.graphics.canvas, cui.platform,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.views,
+  bui.core.geometry, bui.core.signals, bui.graphics.canvas, bui.platform,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.views,
   hx.core.process, hx.project.buildtool, hx.project.diagnostics;
 
 type
@@ -64,7 +64,7 @@ type
 implementation
 
 uses
-  SysUtils, cui.core.colour, cui.graphics.paint, cui.text.layout, cui.toolkit.types, cui.toolkit.theme,
+  SysUtils, bui.core.colour, bui.graphics.paint, bui.text.layout, bui.toolkit.types, bui.toolkit.theme,
   hx.core.paths;
 
 constructor TBuildJob.Create(ATool: IBuildTool; APlatform: IPlatform; const AProjectFile, AGoal,

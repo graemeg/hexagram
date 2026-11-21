@@ -11,9 +11,9 @@ interface
 
 uses
   SysUtils, blaise.testing,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.dialogs, cui.widgets.controls,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.widgets.dialogs, bui.widgets.controls,
   hx.core.settings, hx.ui.settingsdialog;
 
 type

@@ -16,8 +16,8 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.controls, cui.widgets.views, cui.widgets.menus, cui.widgets.dialogs,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.controls, bui.widgets.views, bui.widgets.menus, bui.widgets.dialogs,
   hx.core.settings;
 
 type
@@ -60,7 +60,7 @@ function ShowSettingsDialog(AWindow: TWindow; ASettings: TIdeSettings; const AKe
 implementation
 
 uses
-  cui.core.geometry, hx.core.keymap;
+  bui.core.geometry, hx.core.keymap;
 
 function Heading(AParent: TWidget; const AText: string): TLabel;
 begin

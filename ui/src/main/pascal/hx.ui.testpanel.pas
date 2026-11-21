@@ -20,9 +20,9 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections,
-  cui.core.geometry, cui.core.signals, cui.platform, cui.graphics.canvas,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.containers, cui.widgets.views, cui.widgets.codeedit,
+  bui.core.geometry, bui.core.signals, bui.platform, bui.graphics.canvas,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.views, bui.widgets.codeedit,
   hx.core.process, hx.project.model, hx.project.buildtool, hx.project.testrun;
 
 type
@@ -114,7 +114,7 @@ type
 implementation
 
 uses
-  cui.core.colour, cui.graphics.paint, cui.text.layout, cui.toolkit.types, cui.toolkit.theme, hx.ui.icons;
+  bui.core.colour, bui.graphics.paint, bui.text.layout, bui.toolkit.types, bui.toolkit.theme, hx.ui.icons;
 
 const
   ReadTimeoutMs = 100;

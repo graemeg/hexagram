@@ -5,7 +5,7 @@
 :sectnums:
 
 [abstract]
-Defects and missing features found in Blaise, PasBuild, blaise-canvas-ui
+Defects and missing features found in Blaise, PasBuild, BlaiseUI
 and PDR while building Hexagram.  Policy (link:plan.adoc[plan.adoc],
 "Upstream work"): fix them in their own repository with a test there.
 Compiler defects are in link:blaise-patches/README.adoc[blaise-patches].
@@ -125,9 +125,9 @@ owner reviews them.
 | Fixed, PasBuild `hexagram` branch `9a78a76`
 |===
 
-== blaise-canvas-ui
+== BlaiseUI
 
-All on the canvas-ui `hexagram` branch.
+All on the BlaiseUI `hexagram` branch.
 
 [cols="1,4,1", options="header"]
 |===
@@ -135,7 +135,7 @@ All on the canvas-ui `hexagram` branch.
 
 | C1 | Cocoa reports modifier key presses and releases (`flagsChanged:`). | Done, `785a509`
 | C2 | `TTabControl`: settable titles, closable tabs, `CloseRequested`. | Done, `ec93349`
-| C3 | `CUI_BACKEND=headless` on every host. | Done, `0c4abf7`
+| C3 | `BUI_BACKEND=headless` on every host. | Done, `0c4abf7`
 | C4 | HVIF reader and renderer, writer, and the `svg2hvif` tool. | Done, `c1891f6`, `c7d958f`, `b12babb`
 | C5 | `TWindow.KeyPreview`. | Done
 | C6 | Tree item icons, lazy children (`MayHaveChildren`, `Expanding`), expand/collapse actions; tool button icons and `Checked`. | Done, `40f0ce6`

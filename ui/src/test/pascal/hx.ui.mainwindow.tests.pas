@@ -13,13 +13,13 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing, hx.core.files,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.codeedit, cui.widgets.containers,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.widgets.codeedit, bui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes,
-  hx.core.debugsession, cui.widgets.dialogs, cui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
+  hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata;
 
 type
   TMainWindowTests = class(TTestCase)

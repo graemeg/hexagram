@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, blaise.testing,
-  cui.platform, cui.platform.headless, cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
+  bui.platform, bui.platform.headless, bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   hx.core.memfs, hx.project.model, hx.ui.projecttree;
 
 type
@@ -47,7 +47,7 @@ begin
   FFs.AddFile('/w/app/src/main/pascal/app.util.pas', 'unit app.util;');
   FFs.AddFile('/w/app/target/units/App.o', 'x');
   FFs.AddFile('/w/app/.ide/session.json', '{}');
-  FFs.AddFile('/repo/cui-core/src/cui.core.geometry.pas', 'unit x;');
+  FFs.AddFile('/repo/bui-core/src/bui.core.geometry.pas', 'unit x;');
   P := TProject.Create();
   P.Name := 'app';
   P.ProjectDir := '/w/app';
@@ -57,9 +57,9 @@ begin
   M.SourceRoot := '/w/app/src/main/pascal';
   P.Modules.Add(M);
   L := TLibrary.Create();
-  L.Name := 'cui-core';
+  L.Name := 'bui-core';
   L.Version := '0.1';
-  L.SourceDir := '/repo/cui-core/src';
+  L.SourceDir := '/repo/bui-core/src';
   P.Libraries.Add(L);
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
@@ -123,8 +123,8 @@ begin
   D := Driver();
   AssertTrue(D.Exists(srTreeItem, 'External Libraries'));
   D.Perform(srTreeItem, 'External Libraries', saExpand);
-  D.Perform(srTreeItem, 'cui-core  0.1', saExpand);
-  AssertTrue(D.Exists(srTreeItem, 'cui.core.geometry.pas'));
+  D.Perform(srTreeItem, 'bui-core  0.1', saExpand);
+  AssertTrue(D.Exists(srTreeItem, 'bui.core.geometry.pas'));
 end;
 
 procedure TProjectTreeTests.TestReveal;

@@ -11,10 +11,10 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing,
-  cui.core.geometry, cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing, cui.toolkit.layouts,
-  cui.widgets.basic,
-  cui.graphics.hvif, hx.ui.chooser, hx.ui.icons, hx.ui.icondata;
+  bui.core.geometry, bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.layouts,
+  bui.widgets.basic,
+  bui.graphics.hvif, hx.ui.chooser, hx.ui.icons, hx.ui.icondata;
 
 type
   TChooserTests = class(TTestCase)
@@ -56,7 +56,7 @@ begin
     begin
       SetLength(Src, 4);
       Src[0] := 'main.pas';
-      Src[1] := 'cui.widgets.codeedit.pas';
+      Src[1] := 'bui.widgets.codeedit.pas';
       Src[2] := 'readme.adoc';
       Src[3] := 'hx.core.fuzzy.pas';
       Result := TChooserItems.Create();
@@ -81,10 +81,10 @@ begin
   C.ShowIn(FWin);
   D.RunFrames(1);
   AssertEquals('everything at first', 4, C.ItemCount());
-  D.TypeText('cwc');
+  D.TypeText('bwc');
   AssertEquals(1, C.ItemCount());
-  AssertEquals('cui.widgets.codeedit.pas', C.Item(0).Text);
-  AssertTrue('a semantic list row', D.Exists(srListItem, 'cui.widgets.codeedit.pas'));
+  AssertEquals('bui.widgets.codeedit.pas', C.Item(0).Text);
+  AssertTrue('a semantic list row', D.Exists(srListItem, 'bui.widgets.codeedit.pas'));
 end;
 
 procedure TChooserTests.TestBestMatchFirst;

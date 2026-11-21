@@ -3,7 +3,7 @@
 
 Hexagram is an IDE for the https://github.com/graemeg/blaise[Blaise]
 programming language and PasBuild projects, written in Blaise on
-blaise-canvas-ui.  It follows IntelliJ IDEA's way of working: search
+BlaiseUI.  It follows IntelliJ IDEA's way of working: search
 everywhere, precise navigation, tool windows, keyboard first, and a
 source-level debugger built on OPDF and PDR.
 
@@ -19,8 +19,8 @@ Requirements:
 
 * A Blaise compiler from `master` at `8d7e6454` or later.
 * PasBuild 1.10.0-SNAPSHOT or later (built from its `master`).
-* blaise-canvas-ui installed into PasBuild's local repository.  From a
-  blaise-canvas-ui checkout:
+* BlaiseUI installed into PasBuild's local repository.  From a
+  BlaiseUI checkout:
 +
 [source,sh]
 ----
@@ -47,10 +47,10 @@ cli/target/hexagram-cli project path/to/dir   # the resolved project as JSON
 Hexagram runs PasBuild with the Blaise compiler.  It finds them through
 `$HEXAGRAM_PASBUILD` (else `pasbuild` on the `PATH`) and `$HEXAGRAM_BLAISE`
 (else `$PASBUILD_COMPILER`, else `blaise` on the `PATH`).
-`CUI_BACKEND=headless` renders the window once to `hexagram.png` instead
+`BUI_BACKEND=headless` renders the window once to `hexagram.png` instead
 of opening it.
 
 == Licence
 
 Apache License 2.0 with the Swift runtime library exception, as Blaise and
-blaise-canvas-ui.  See `LICENSE` and `NOTICE`.
+BlaiseUI.  See `LICENSE` and `NOTICE`.

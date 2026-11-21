@@ -42,7 +42,7 @@ var
   J: TJSONObject;
 begin
   J := Exported();
-  AssertEquals('blaise-canvas-ui', J.Find('name').AsString);
+  AssertEquals('blaiseui', J.Find('name').AsString);
   AssertEquals('0.1.0-SNAPSHOT', J.Find('version').AsString);
   AssertEquals('/work/ui/project.xml', J.Find('projectFile').AsString);
   AssertTrue('aggregator', J.Find('aggregator').AsBoolean);
@@ -69,7 +69,7 @@ var
 begin
   M := TJSONObject(TJSONArray(Exported().Find('modules'))[2]);
   D := TJSONObject(TJSONArray(M.Find('dependencies'))[0]);
-  AssertEquals('cui-toolkit', D.Find('name').AsString);
+  AssertEquals('bui-toolkit', D.Find('name').AsString);
   AssertEquals('module', D.Find('kind').AsString);
 end;
 
@@ -85,14 +85,14 @@ begin
   for I := 0 to Libs.Count - 1 do
   begin
     L := TJSONObject(Libs[I]);
-    if L.Find('name').AsString = 'cui-graphics' then
+    if L.Find('name').AsString = 'bui-graphics' then
     begin
       Found := True;
       AssertEquals('external-module', L.Find('kind').AsString);
       AssertEquals('/work/ui/graphics/src/main/pascal', L.Find('sourceDir').AsString);
     end;
   end;
-  AssertTrue('cui-graphics listed', Found);
+  AssertTrue('bui-graphics listed', Found);
 end;
 
 initialization

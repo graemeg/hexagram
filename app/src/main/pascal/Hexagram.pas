@@ -12,19 +12,19 @@
     hexagram [project.xml | directory]
 
   With no argument it opens the current directory when it holds a
-  project.xml, else a start window.  CUI_BACKEND=headless renders one frame
+  project.xml, else a start window.  BUI_BACKEND=headless renders one frame
   of the IDE to hexagram.png instead of opening a window. }
 
 program Hexagram;
 
 uses
   SysUtils,
-  cui.graphics.png,
-  cui.platform, cui.platform.headless, cui.platform.native,
-  cui.toolkit.widget, cui.toolkit.testing,
+  bui.graphics.png,
+  bui.platform, bui.platform.headless, bui.platform.native,
+  bui.toolkit.widget, bui.toolkit.testing,
   { Screen readers (AT-SPI on Linux, NSAccessibility on macOS) and the
-    Metal renderer on macOS ($CUI_RENDERER=software keeps software). }
-  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
+    Metal renderer on macOS ($BUI_RENDERER=software keeps software). }
+  bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
   hx.core.paths, hx.core.process, hx.core.files, hx.index.store, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.adapters.watch,

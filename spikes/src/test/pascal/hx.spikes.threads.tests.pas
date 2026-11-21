@@ -17,7 +17,7 @@ unit hx.spikes.threads.tests;
 interface
 
 uses
-  SysUtils, Classes, blaise.testing, cui.platform, cui.platform.headless;
+  SysUtils, Classes, blaise.testing, bui.platform, bui.platform.headless;
 
 type
   TThreadSpikeTests = class(TTestCase)

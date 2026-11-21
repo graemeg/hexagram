@@ -105,7 +105,7 @@ function IsTypeKind(AKind: TOutlineKind): Boolean;
   anything else, or a declaration the index does not hold. }
 function Implementations(AIndex: TCodeIndex; const APath: string; AOffset: Int): TCodeSymbols;
 { The type names in a heritage list as the outline writes it:
-  '(TList<TBase>,cui.IDraw)' gives TList and IDraw. }
+  '(TList<TBase>,bui.IDraw)' gives TList and IDraw. }
 function HeritageNames(const ADetail: string): TList<string>;
 { A key for a file's text: its length and 64-bit FNV-1a hash, in hex.  It
   tells an edited file from an unchanged one; it is not a cryptographic

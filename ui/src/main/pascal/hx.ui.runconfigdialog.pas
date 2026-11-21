@@ -20,9 +20,9 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  cui.core.signals,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.views, cui.widgets.menus, cui.widgets.dialogs,
+  bui.core.signals,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.views, bui.widgets.menus, bui.widgets.dialogs,
   hx.core.process, hx.project.model, hx.project.runconfig;
 
 type
@@ -76,7 +76,7 @@ function FormatArgList(const AArgs: TArgs): string;
 implementation
 
 uses
-  cui.core.geometry, cui.widgets.containers, hx.ui.icons;
+  bui.core.geometry, bui.widgets.containers, hx.ui.icons;
 
 { An icon-only tool button; AText is its accessible name and tooltip. }
 function IconButton(AParent: TWidget; const AText, AIcon: string): TToolButton;

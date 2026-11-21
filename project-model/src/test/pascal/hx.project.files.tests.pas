@@ -39,7 +39,7 @@ begin
   Result.AddFile('/w/app/target/units/App.o', 'binary');
   Result.AddFile('/w/app/.ide/session.json', '{}');
   Result.AddFile('/w/app/.git/HEAD', 'ref');
-  Result.AddFile('/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas', 'unit x;');
+  Result.AddFile('/repo/bui-core/0.1/blaise/src/bui.core.geometry.pas', 'unit x;');
 end;
 
 function TProjectFilesTests.Project(): TProject;
@@ -57,9 +57,9 @@ begin
   M.TestRoot := '/w/app/src/test/pascal';
   Result.Modules.Add(M);
   L := TLibrary.Create();
-  L.Name := 'cui-core';
+  L.Name := 'bui-core';
   L.Version := '0.1';
-  L.SourceDir := '/repo/cui-core/0.1/blaise/src';
+  L.SourceDir := '/repo/bui-core/0.1/blaise/src';
   Result.Libraries.Add(L);
 end;
 
@@ -72,9 +72,9 @@ begin
   AssertEquals('/w/app/project.xml', F[0].Path);
   AssertEquals('project.xml', F[0].RelativePath);
   AssertEquals('app', F[0].Owner);
-  AssertEquals('/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas', F[4].Path);
-  AssertEquals('cui-core', F[4].Owner);
-  AssertEquals('cui.core.geometry.pas', F[4].RelativePath);
+  AssertEquals('/repo/bui-core/0.1/blaise/src/bui.core.geometry.pas', F[4].Path);
+  AssertEquals('bui-core', F[4].Owner);
+  AssertEquals('bui.core.geometry.pas', F[4].RelativePath);
 end;
 
 procedure TProjectFilesTests.TestBuildOutputAndHiddenDirectoriesAreSkipped;
@@ -106,9 +106,9 @@ var
 begin
   P := Project();
   AssertEquals('app', OwnerOf(P, '/w/app/src/main/pascal/App.pas'));
-  AssertEquals('cui-core', OwnerOf(P, '/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas'));
+  AssertEquals('bui-core', OwnerOf(P, '/repo/bui-core/0.1/blaise/src/bui.core.geometry.pas'));
   AssertEquals('', OwnerOf(P, '/elsewhere/x.pas'));
-  AssertTrue(IsLibraryPath(P, '/repo/cui-core/0.1/blaise/src/cui.core.geometry.pas'));
+  AssertTrue(IsLibraryPath(P, '/repo/bui-core/0.1/blaise/src/bui.core.geometry.pas'));
   AssertFalse(IsLibraryPath(P, '/w/app/src/main/pascal/App.pas'));
 end;
 

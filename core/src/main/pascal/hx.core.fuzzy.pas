@@ -8,7 +8,7 @@
 { Fuzzy matching for Search Everywhere, Go to File, Go to Class and Find
   Action.  Tiers from Maximus's file finder (same author), best first:
   exact, prefix, word starts (CamelHumps and segments after . _ - / or a
-  space: "cwcode" finds cui.widgets.codeedit), substring, subsequence.
+  space: "bwcode" finds bui.widgets.codeedit), substring, subsequence.
   Case is ignored for matching and used for word starts.  Within a tier a
   shorter text scores higher.  Positions are byte offsets in AText, for
   highlighting. }

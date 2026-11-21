@@ -17,10 +17,10 @@ interface
 
 uses
   Generics.Collections,
-  cui.core.geometry, cui.graphics.canvas, cui.graphics.hvif,
-  cui.platform.events,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.views,
+  bui.core.geometry, bui.graphics.canvas, bui.graphics.hvif,
+  bui.platform.events,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.views,
   hx.core.fuzzy;
 
 type
@@ -82,7 +82,7 @@ procedure SortByScore(AItems: TChooserItems; AScores: TList<Int>);
 implementation
 
 uses
-  SysUtils, cui.core.colour, cui.graphics.paint, cui.text.layout, cui.toolkit.theme;
+  SysUtils, bui.core.colour, bui.graphics.paint, bui.text.layout, bui.toolkit.theme;
 
 const
   PopupWidth = 640;

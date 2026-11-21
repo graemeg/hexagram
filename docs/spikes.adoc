@@ -14,15 +14,15 @@ first.
 Host for all results below: macOS (Darwin 27), Apple Silicon (arm64),
 Blaise 0.16.0-SNAPSHOT at `6ffe453f`, PasBuild 1.11.0-SNAPSHOT.
 
-== Consuming canvas-ui as installed artefacts
+== Consuming BlaiseUI as installed artefacts
 
-Check:: `pasbuild install` in blaise-canvas-ui (`master` at `ae545f0`), then
-build `hexagram-app` with `<dependencies>` on `cui-widgets`,
-`cui-platform-default` and `cui-toolkit-cocoa`.
+Check:: `pasbuild install` in BlaiseUI (`master` at `ae545f0`), then
+build `hexagram-app` with `<dependencies>` on `bui-widgets`,
+`bui-platform-default` and `bui-toolkit-cocoa`.
 
 Result:: *Works.*  The installation took 54 s for 27 modules; the
 application builds against the installed units and renders its window
-headless (`CUI_BACKEND=headless hexagram <project>` writes
+headless (`BUI_BACKEND=headless hexagram <project>` writes
 `hexagram.png`).  Installed artefacts include `src/`, so dependency sources
 are available for browsing and indexing.
 
@@ -35,7 +35,7 @@ is recorded as PasBuild gap P2 in link:upstream-gaps.adoc[upstream-gaps.adoc].
 
 == Project model from `pasbuild resolve`
 
-Check:: `hexagram-cli project <project.xml | directory>` on blaise-canvas-ui
+Check:: `hexagram-cli project <project.xml | directory>` on BlaiseUI
 (aggregator, 27 modules) and on Hexagram itself (aggregator with artefact
 dependencies).
 
@@ -84,7 +84,7 @@ Result:: *X11 and Wayland: yes* (keysyms `0xFFE1`/`0xFFE2` map to
 `kcShift`).  *Cocoa: no*; the backend does not handle `flagsChanged:`, so
 modifier presses and releases never reach the toolkit on macOS.
 
-Follows:: canvas-ui gap C1, fixed in canvas-ui in Phase 1 before Search
+Follows:: BlaiseUI gap C1, fixed in BlaiseUI in Phase 1 before Search
 Everywhere is bound to double Shift.  The shortcut dispatcher also needs
 double-tap and chord support (planned).
 

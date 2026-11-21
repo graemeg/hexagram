@@ -15,8 +15,8 @@ unit hx.ui.banner;
 interface
 
 uses
-  cui.core.geometry, cui.graphics.canvas, cui.text.layout,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.toolkit.widget;
+  bui.core.geometry, bui.graphics.canvas, bui.text.layout,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.toolkit.widget;
 
 type
   TReadOnlyBanner = class(TWidget)
@@ -39,7 +39,7 @@ type
 implementation
 
 uses
-  cui.core.colour, cui.graphics.paint, cui.graphics.hvif, hx.ui.icons;
+  bui.core.colour, bui.graphics.paint, bui.graphics.hvif, hx.ui.icons;
 
 const
   PadX = 10;

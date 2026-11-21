@@ -9,7 +9,7 @@
   </build>
 
   <dependencies>
-    <dependency><name>cui-platform</name><version>0.1.0-SNAPSHOT</version></dependency>
+    <dependency><name>bui-platform</name><version>0.1.0-SNAPSHOT</version></dependency>
   </dependencies>
 
   <test>

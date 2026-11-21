@@ -5,7 +5,7 @@
 :sectnums:
 
 [abstract]
-Open compiler defects that affect Hexagram, as in blaise-canvas-ui's
+Open compiler defects that affect Hexagram, as in BlaiseUI's
 `docs/blaise-patches/`.  Each is also logged in Blaise's `BUGS.md` under
 the id given.  A defect is removed from this page once it is fixed on
 Blaise `master`; the fixing commit is the record.

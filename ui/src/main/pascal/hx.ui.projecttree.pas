@@ -17,7 +17,7 @@ interface
 
 uses
   Generics.Collections,
-  cui.core.signals, cui.toolkit.widget, cui.widgets.views,
+  bui.core.signals, bui.toolkit.widget, bui.widgets.views,
   hx.core.files, hx.project.model;
 
 type

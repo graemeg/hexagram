@@ -1,6 +1,6 @@
 {
   "project": {
-    "name": "blaise-canvas-ui",
+    "name": "blaiseui",
     "version": "0.1.0-SNAPSHOT",
     "projectType": "pom",
     "projectDir": "/work/ui"
@@ -13,17 +13,17 @@
     "release"
   ],
   "buildOrder": [
-    "cui-core",
-    "cui-toolkit",
-    "cui-widgets",
+    "bui-core",
+    "bui-toolkit",
+    "bui-widgets",
     "example-ide"
   ],
   "modules": [
     {
-      "name": "cui-core",
+      "name": "bui-core",
       "projectType": "library",
       "projectDir": "/work/ui/core",
-      "executableName": "cui-core",
+      "executableName": "bui-core",
       "compiler": {
         "executable": "blaise",
         "compilerName": "Blaise",
@@ -53,10 +53,10 @@
       }
     },
     {
-      "name": "cui-toolkit",
+      "name": "bui-toolkit",
       "projectType": "library",
       "projectDir": "/work/ui/toolkit",
-      "executableName": "cui-toolkit",
+      "executableName": "bui-toolkit",
       "compiler": {
         "executable": "blaise",
         "compilerName": "Blaise",
@@ -77,7 +77,7 @@
       ],
       "dependencies": [
         {
-          "name": "cui-core",
+          "name": "bui-core",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/core",
@@ -85,7 +85,7 @@
           "unitDir": "/work/ui/core/target/units"
         },
         {
-          "name": "cui-graphics",
+          "name": "bui-graphics",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/graphics",
@@ -93,7 +93,7 @@
           "unitDir": "/work/ui/graphics/target/units"
         },
         {
-          "name": "cui-graphics-gpu",
+          "name": "bui-graphics-gpu",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/graphics-gpu",
@@ -101,7 +101,7 @@
           "unitDir": "/work/ui/graphics-gpu/target/units"
         },
         {
-          "name": "cui-text",
+          "name": "bui-text",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/text",
@@ -109,7 +109,7 @@
           "unitDir": "/work/ui/text/target/units"
         },
         {
-          "name": "cui-platform",
+          "name": "bui-platform",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/platform",
@@ -132,10 +132,10 @@
       }
     },
     {
-      "name": "cui-widgets",
+      "name": "bui-widgets",
       "projectType": "library",
       "projectDir": "/work/ui/widgets",
-      "executableName": "cui-widgets",
+      "executableName": "bui-widgets",
       "compiler": {
         "executable": "blaise",
         "compilerName": "Blaise",
@@ -157,7 +157,7 @@
       ],
       "dependencies": [
         {
-          "name": "cui-toolkit",
+          "name": "bui-toolkit",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/toolkit",
@@ -213,7 +213,7 @@
       ],
       "dependencies": [
         {
-          "name": "cui-widgets",
+          "name": "bui-widgets",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/widgets",
@@ -221,7 +221,7 @@
           "unitDir": "/work/ui/widgets/target/units"
         },
         {
-          "name": "cui-platform-default",
+          "name": "bui-platform-default",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/platform-default",
@@ -229,7 +229,7 @@
           "unitDir": "/work/ui/platform-default/target/units"
         },
         {
-          "name": "cui-toolkit-cocoa",
+          "name": "bui-toolkit-cocoa",
           "version": "0.1.0-SNAPSHOT",
           "type": "local",
           "projectDir": "/work/ui/toolkit-cocoa",

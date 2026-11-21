@@ -1270,7 +1270,7 @@ end;
   unit (incremental re-parse, syntax errors, index update). }
 function RunBench(): Int;
 const
-  Patterns: array[0..11] of string = ('T', 'TC', 'TCo', 'TCod', 'TCode', 'parse', 'cwcode',
+  Patterns: array[0..11] of string = ('T', 'TC', 'TCo', 'TCod', 'TCode', 'parse', 'bwcode',
     'tlist.add', 'x', 'Update', 'IntToStr', 'zzqq');
 var
   Compiler, P, Text, Typed, Largest, LargestText: string;

@@ -81,8 +81,8 @@ procedure TFuzzyTests.TestDottedUnitNames;
 var
   S, P: Int;
 begin
-  S := Score('cwcode', 'cui.widgets.codeedit.pas');
-  P := Score('cwcode', 'cxwxcxoxdxe.pas');
+  S := Score('bwcode', 'bui.widgets.codeedit.pas');
+  P := Score('bwcode', 'cxwxcxoxdxe.pas');
   AssertTrue('segment starts', S > P);
 end;
 
@@ -91,7 +91,7 @@ var
   S: Int;
   P: TMatchPositions;
 begin
-  AssertTrue(FuzzyMatch('cwc', 'cui.widgets.codeedit', S, P));
+  AssertTrue(FuzzyMatch('bwc', 'bui.widgets.codeedit', S, P));
   AssertEquals(3, Length(P));
   AssertEquals(0, P[0]);
   AssertEquals(4, P[1]);
@@ -116,8 +116,8 @@ end;
   case, with no allocation; whatever FuzzyMatch accepts passes it. }
 procedure TFuzzyTests.TestCouldMatch;
 const
-  Texts: array[0..4] of string = ('TCodeIndex', 'cui.widgets.codeedit', 'FindSymbols', 'x', 'TList.Add');
-  Patterns: array[0..6] of string = ('tci', 'cwcode', 'CODE', 'fs', 'x', 'tlist.add', 'zz');
+  Texts: array[0..4] of string = ('TCodeIndex', 'bui.widgets.codeedit', 'FindSymbols', 'x', 'TList.Add');
+  Patterns: array[0..6] of string = ('tci', 'bwcode', 'CODE', 'fs', 'x', 'tlist.add', 'zz');
 var
   P, T: string;
   Score: Int;
@@ -142,8 +142,8 @@ end;
   keeping the best hundred skips any text whose bound is below them. }
 procedure TFuzzyTests.TestFuzzyBound;
 const
-  Texts: array[0..6] of string = ('TCodeIndex', 'cui.widgets.codeedit', 'T', 'tcode', 'Text', 'x', 'TList.Add');
-  Patterns: array[0..6] of string = ('t', 'tc', 'TCode', 'cwcode', 'x', 'ext', 'tlist.add');
+  Texts: array[0..6] of string = ('TCodeIndex', 'bui.widgets.codeedit', 'T', 'tcode', 'Text', 'x', 'TList.Add');
+  Patterns: array[0..6] of string = ('t', 'tc', 'TCode', 'bwcode', 'x', 'ext', 'tlist.add');
 var
   P, T: string;
   Score: Int;

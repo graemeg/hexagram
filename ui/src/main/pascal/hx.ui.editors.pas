@@ -16,9 +16,9 @@ interface
 
 uses
   Generics.Collections,
-  cui.core.signals, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.containers, cui.widgets.codeedit,
-  cui.widgets.dialogs,
+  bui.core.signals, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.containers, bui.widgets.codeedit,
+  bui.widgets.dialogs,
   hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner;
 
 type
@@ -102,7 +102,7 @@ type
 implementation
 
 uses
-  SysUtils, cui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange;
+  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange;
 
 function TEditorDoc.Name(): string;
 begin

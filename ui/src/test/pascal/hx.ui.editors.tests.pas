@@ -11,10 +11,10 @@ interface
 
 uses
   SysUtils, blaise.testing,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.codeedit,
-  cui.widgets.dialogs, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.graphics.golden,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.widgets.codeedit,
+  bui.widgets.dialogs, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden,
   hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.fakes;
 
 type

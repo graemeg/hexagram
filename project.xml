@@ -44,5 +44,24 @@
         <define>RELEASE</define>
       </defines>
     </profile>
+    
+    <profile>
+      <id>linux</id>
+      <compilerOptions>
+        <option>--target linux-x86_64</option>
+      </compilerOptions>
+    </profile>
+    <profile>
+      <id>freebsd</id>
+      <compilerOptions>
+        <option>--target freebsd-x86_64</option>
+      </compilerOptions>
+    </profile>
+    <profile>
+      <id>macos</id>
+      <compilerOptions>
+        <option>--target macos-arm64</option>
+      </compilerOptions>
+    </profile>
   </profiles>
 </project>

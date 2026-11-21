@@ -23,7 +23,7 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections,
-  cui.core.signals, cui.platform,
+  bui.core.signals, bui.platform,
   hx.core.files;
 
 type

@@ -15,10 +15,10 @@ interface
 
 uses
   Generics.Collections,
-  cui.core.geometry, cui.core.signals, cui.graphics.canvas,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.platform.events,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.views,
+  bui.core.geometry, bui.core.signals, bui.graphics.canvas,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.platform.events,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.views,
   hx.core.files, hx.core.search;
 
 type
@@ -62,7 +62,7 @@ type
 implementation
 
 uses
-  SysUtils, cui.core.colour, cui.graphics.paint, cui.text.layout, cui.toolkit.types, cui.toolkit.theme,
+  SysUtils, bui.core.colour, bui.graphics.paint, bui.text.layout, bui.toolkit.types, bui.toolkit.theme,
   hx.core.paths;
 
 const

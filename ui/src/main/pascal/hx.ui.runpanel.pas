@@ -21,10 +21,10 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections,
-  cui.core.signals, cui.platform,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.platform.events,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.containers, cui.widgets.codeedit,
+  bui.core.signals, bui.platform,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.platform.events,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.codeedit,
   hx.core.process, hx.project.buildtool, hx.project.runconfig;
 
 type
@@ -112,7 +112,7 @@ type
 implementation
 
 uses
-  cui.core.geometry, cui.toolkit.types, hx.ui.icons;
+  bui.core.geometry, bui.toolkit.types, hx.ui.icons;
 
 const
   ReadTimeoutMs = 100;

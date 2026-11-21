@@ -15,7 +15,7 @@ unit hx.ui.icondata;
 interface
 
 uses
-  cui.core.bytes;
+  bui.core.bytes;
 
 { The HVIF bytes of icon AName (its _dark variant when ADark and one
   exists); empty when there is no such icon. }

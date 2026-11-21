@@ -85,10 +85,10 @@ var
 begin
   M := Single().Modules[0];
   AssertEquals(2, M.Dependencies.Count);
-  AssertEquals('cui-widgets', M.Dependencies[0].Name);
+  AssertEquals('bui-widgets', M.Dependencies[0].Name);
   AssertEquals('0.1.0-SNAPSHOT', M.Dependencies[0].Version);
   AssertTrue('artefact', M.Dependencies[0].Kind = dkArtefact);
-  AssertEquals('cui-platform-default', M.Dependencies[1].Name);
+  AssertEquals('bui-platform-default', M.Dependencies[1].Name);
 end;
 
 procedure TResolveTests.TestArtefactLibrariesFromUnitPaths;
@@ -99,21 +99,21 @@ begin
     the full set comes from the unit paths (docs/upstream-gaps.adoc). }
   P := Single();
   AssertEquals(11, P.Libraries.Count);
-  AssertTrue('widgets', P.FindLibrary('cui-widgets') <> nil);
-  AssertTrue('transitive core', P.FindLibrary('cui-core') <> nil);
-  AssertTrue('transitive x11', P.FindLibrary('cui-platform-x11') <> nil);
+  AssertTrue('widgets', P.FindLibrary('bui-widgets') <> nil);
+  AssertTrue('transitive core', P.FindLibrary('bui-core') <> nil);
+  AssertTrue('transitive x11', P.FindLibrary('bui-platform-x11') <> nil);
 end;
 
 procedure TResolveTests.TestArtefactLibraryPaths;
 var
   L: TLibrary;
 begin
-  L := Single().FindLibrary('cui-widgets');
+  L := Single().FindLibrary('bui-widgets');
   AssertEquals('0.1.0-SNAPSHOT', L.Version);
   AssertTrue('artefact', L.Kind = lkArtefact);
-  AssertEquals('/home/dev/.pasbuild/repository/cui-widgets/0.1.0-SNAPSHOT/' +
+  AssertEquals('/home/dev/.pasbuild/repository/bui-widgets/0.1.0-SNAPSHOT/' +
     'blaise-aarch64-darwin-0.16.0-SNAPSHOT/units', L.UnitDir);
-  AssertEquals('/home/dev/.pasbuild/repository/cui-widgets/0.1.0-SNAPSHOT/' +
+  AssertEquals('/home/dev/.pasbuild/repository/bui-widgets/0.1.0-SNAPSHOT/' +
     'blaise-aarch64-darwin-0.16.0-SNAPSHOT/src', L.SourceDir);
 end;
 
@@ -122,12 +122,12 @@ var
   P: TProject;
 begin
   P := Aggregator();
-  AssertEquals('blaise-canvas-ui', P.Name);
+  AssertEquals('blaiseui', P.Name);
   AssertTrue('aggregator', P.IsAggregator);
   AssertEquals(4, P.Modules.Count);
-  AssertEquals('cui-core', P.Modules[0].Name);
-  AssertEquals('cui-toolkit', P.Modules[1].Name);
-  AssertEquals('cui-widgets', P.Modules[2].Name);
+  AssertEquals('bui-core', P.Modules[0].Name);
+  AssertEquals('bui-toolkit', P.Modules[1].Name);
+  AssertEquals('bui-widgets', P.Modules[2].Name);
   AssertEquals('example-ide', P.Modules[3].Name);
   AssertTrue('library', P.Modules[0].Kind = mkLibrary);
   AssertTrue('application', P.Modules[3].Kind = mkApplication);
@@ -153,7 +153,7 @@ procedure TResolveTests.TestRelativeUnitPathsAreAbsolute;
 var
   M: TModule;
 begin
-  M := Aggregator().FindModule('cui-widgets');
+  M := Aggregator().FindModule('bui-widgets');
   AssertEquals('/work/ui/widgets/src/main/pascal', M.UnitPaths[0]);
   AssertEquals('/work/ui/toolkit/target/units', M.UnitPaths[1]);
   AssertEquals('/work/ui/widgets/src/main/pascal', M.SourceRoot);
@@ -164,18 +164,18 @@ var
   P: TProject;
 begin
   P := Aggregator();
-  AssertTrue('toolkit is a module', P.FindLibrary('cui-toolkit') = nil);
-  AssertTrue('core is a module', P.FindLibrary('cui-core') = nil);
-  AssertTrue('module dependency kind', P.FindModule('cui-widgets').Dependencies[0].Kind = dkModule);
+  AssertTrue('toolkit is a module', P.FindLibrary('bui-toolkit') = nil);
+  AssertTrue('core is a module', P.FindLibrary('bui-core') = nil);
+  AssertTrue('module dependency kind', P.FindModule('bui-widgets').Dependencies[0].Kind = dkModule);
 end;
 
 procedure TResolveTests.TestLocalDependencyOutsideProjectIsALibrary;
 var
   L: TLibrary;
 begin
-  { cui-graphics is a local module that the opened project does not contain
+  { bui-graphics is a local module that the opened project does not contain
     (as Maximus depends on ../framework). }
-  L := Aggregator().FindLibrary('cui-graphics');
+  L := Aggregator().FindLibrary('bui-graphics');
   AssertTrue('found', L <> nil);
   AssertTrue('external module', L.Kind = lkExternalModule);
   AssertEquals('/work/ui/graphics/src/main/pascal', L.SourceDir);
@@ -231,7 +231,7 @@ begin
   { Older PasBuild reports only executableName: the default output
     directory is assumed. }
   AssertEquals('/work/ui/examples/ide/target/mini-ide', P.FindModule('example-ide').Executable);
-  AssertEquals('a library has none', '', P.FindModule('cui-core').Executable);
+  AssertEquals('a library has none', '', P.FindModule('bui-core').Executable);
 end;
 
 initialization

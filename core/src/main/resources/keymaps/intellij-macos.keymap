@@ -151,6 +151,7 @@ file.save = Meta+S
 file.settings = Meta+,
 file.openProject = Meta+Shift+Alt+O
 file.newScratchFile = Meta+Shift+N
+file.exit = Meta+Q
 editor.closeTab = Meta+W
 toolwindow.closeContent = Meta+W | Ctrl+Shift+F4
 editor.nextTab = Ctrl+Right

@@ -11,9 +11,9 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.dialogs,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.widgets.dialogs,
   hx.core.process, hx.project.model, hx.project.runconfig, hx.ui.runconfigdialog;
 
 type

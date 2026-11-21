@@ -1,14 +1,14 @@
 #!/bin/sh
 # Import Hexagram's icons: the IntelliJ Platform New UI ("expui") icons by
 # JetBrains (Apache-2.0), as copied in OpenIDEA, plus Hexagram's own, each
-# converted to HVIF with blaise-canvas-ui's svg2hvif.  Writes
+# converted to HVIF with BlaiseUI's svg2hvif.  Writes
 # ui/src/main/resources/icons/*.hvif and the generated unit
 # ui/src/main/pascal/hx.ui.icondata.pas.  Run from the repository root:
 #
 #   EXPUI=~/devel/openidea/src/ui/expui SVG2HVIF=<path> tools/icons/import-icons.sh
 set -eu
 EXPUI=${EXPUI:-$HOME/devel/openidea/src/ui/expui}
-SVG2HVIF=${SVG2HVIF:-$HOME/devel/blaise-canvas-ui/tools/svg2hvif/target/svg2hvif}
+SVG2HVIF=${SVG2HVIF:-$HOME/devel/blaiseui/tools/svg2hvif/target/svg2hvif}
 OUT=ui/src/main/resources/icons
 SRC=$OUT/src
 UNIT=ui/src/main/pascal/hx.ui.icondata.pas
@@ -61,7 +61,7 @@ unit hx.ui.icondata;
 interface
 
 uses
-  cui.core.bytes;
+  bui.core.bytes;
 
 { The HVIF bytes of icon AName (its _dark variant when ADark and one
   exists); empty when there is no such icon. }

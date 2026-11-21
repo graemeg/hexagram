@@ -13,7 +13,7 @@ unit hx.ui.icons;
 interface
 
 uses
-  cui.graphics.hvif;
+  bui.graphics.hvif;
 
 { The icon AName ('folder', 'run', ...), or nil. }
 function Icon(const AName: string): THvifIcon;
@@ -25,7 +25,7 @@ procedure UseDarkIcons(ADark: Boolean);
 implementation
 
 uses
-  SysUtils, Generics.Collections, cui.core.bytes, hx.ui.icondata;
+  SysUtils, Generics.Collections, bui.core.bytes, hx.ui.icondata;
 
 var
   Cache: TDictionary<string, THvifIcon>;

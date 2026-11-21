@@ -602,11 +602,11 @@ var
   Src: string;
   L: TList<string>;
 begin
-  Src := 'unit a;' + #10 + 'interface' + #10 + 'uses cui.toolkit.widget, SysUtils;' + #10 +
+  Src := 'unit a;' + #10 + 'interface' + #10 + 'uses bui.toolkit.widget, SysUtils;' + #10 +
     'implementation' + #10 + 'uses numerics.money;' + #10 + 'end.';
   L := UsedUnitNames(Parse(Src), 10);
   AssertEquals(2, L.Count);
-  AssertEquals('cui.toolkit.widget', L[0]);
+  AssertEquals('bui.toolkit.widget', L[0]);
   AssertEquals('SysUtils', L[1]);
   L := UsedUnitNames(Parse(Src), Length(Src) - 2);
   AssertEquals(3, L.Count);

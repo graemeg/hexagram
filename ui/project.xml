@@ -2,7 +2,7 @@
 <project>
   <name>hexagram-ui</name>
 
-  <!-- The canvas-ui driving adapter (docs/plan.adoc, "Hexagonal
+  <!-- The BlaiseUI driving adapter (docs/plan.adoc, "Hexagonal
        structure"): views over the domain.  It receives ports (file system,
        build tool) from the composition root and never creates adapters. -->
   <build>
@@ -16,7 +16,7 @@
   </moduleDependencies>
 
   <dependencies>
-    <dependency><name>cui-widgets</name><version>0.1.0-SNAPSHOT</version></dependency>
+    <dependency><name>bui-widgets</name><version>0.1.0-SNAPSHOT</version></dependency>
   </dependencies>
 
   <test>

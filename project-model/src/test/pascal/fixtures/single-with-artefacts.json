@@ -17,17 +17,17 @@
   "defines": [],
   "unitPaths": [
     "src/main/pascal",
-    "/home/dev/.pasbuild/repository/cui-widgets/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-toolkit/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-core/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-graphics/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-graphics-gpu/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-text/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-platform/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-platform-default/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-platform-cocoa/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-platform-wayland/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
-    "/home/dev/.pasbuild/repository/cui-platform-x11/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-widgets/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-toolkit/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-core/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-graphics/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-graphics-gpu/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-text/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-platform/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-platform-default/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-platform-cocoa/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-platform-wayland/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
+    "/home/dev/.pasbuild/repository/bui-platform-x11/0.1.0-SNAPSHOT/blaise-aarch64-darwin-0.16.0-SNAPSHOT/units",
     "target/units"
   ],
   "includePaths": [
@@ -35,12 +35,12 @@
   ],
   "dependencies": [
     {
-      "name": "cui-widgets",
+      "name": "bui-widgets",
       "version": "0.1.0-SNAPSHOT",
       "type": "external"
     },
     {
-      "name": "cui-platform-default",
+      "name": "bui-platform-default",
       "version": "0.1.0-SNAPSHOT",
       "type": "external"
     }

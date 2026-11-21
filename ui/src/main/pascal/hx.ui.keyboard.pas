@@ -5,7 +5,7 @@
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
-{ The bridge from canvas-ui key events to Hexagram's keymap: a window's
+{ The bridge from BlaiseUI key events to Hexagram's keymap: a window's
   KeyPreview feeds every key event to a TKeyDispatcher and runs the action
   it names when one is registered.  While a popup is open (a dialog, a
   menu, Search Everywhere) keys go to it instead, so Escape still closes
@@ -16,7 +16,7 @@ unit hx.ui.keyboard;
 interface
 
 uses
-  cui.platform.events, cui.toolkit.widget,
+  bui.platform.events, bui.toolkit.widget,
   hx.core.keys, hx.core.keymap, hx.ui.actions;
 
 function KeyInputOf(const E: TKeyEvent; ATimeMs: Int64): TKeyInput;

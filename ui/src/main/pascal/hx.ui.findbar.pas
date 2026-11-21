@@ -18,9 +18,9 @@ interface
 
 uses
   Generics.Collections,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.platform.events,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.containers, cui.widgets.codeedit,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.platform.events,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.codeedit,
   hx.core.search;
 
 type
@@ -67,7 +67,7 @@ type
 implementation
 
 uses
-  SysUtils, cui.core.geometry, cui.toolkit.types, hx.core.findinfile, hx.ui.icons;
+  SysUtils, bui.core.geometry, bui.toolkit.types, hx.core.findinfile, hx.ui.icons;
 
 const
   HitLimit = 10000;

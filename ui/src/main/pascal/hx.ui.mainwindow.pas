@@ -15,16 +15,16 @@ unit hx.ui.mainwindow;
 interface
 
 uses
-  Classes, Generics.Collections, cui.platform,
-  cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.menus, cui.widgets.dialogs, cui.widgets.views,
+  Classes, Generics.Collections, bui.platform,
+  bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.controls, bui.widgets.containers, bui.widgets.menus, bui.widgets.dialogs, bui.widgets.views,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
   hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch, hx.ui.hierarchypanel,
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
-  hx.core.settings, hx.ui.settingsdialog, cui.widgets.codeedit, cui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy;
+  hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -348,8 +348,9 @@ implementation
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.toolkit.types, cui.toolkit.theme, cui.toolkit.theme.highcontrast,
-  hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard;
+  bui.core.geometry, bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
+  hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
+  hx.ui.aboutdialog;
 
 type
   TMainToolBar = class(TToolBar)
@@ -3977,8 +3978,7 @@ begin
   FActions.Add('hexagram.about', 'About Hexagram', procedure [Weak Self] ()
     begin
       if Self <> nil then
-        ShowMessage(Self, 'About Hexagram', 'Hexagram — the Blaise IDE' + #10 +
-          'Version 0.1.0-SNAPSHOT', [dbOK], nil);
+        TAboutDialog.Create('0.1.0-SNAPSHOT').ShowIn(Self);
     end);
 end;
 

@@ -14,7 +14,7 @@ unit hx.app.startwindow;
 interface
 
 uses
-  cui.toolkit.widget;
+  bui.toolkit.widget;
 
 type
   TOpenProjectProc = reference to procedure(const AProjectFile: string);
@@ -31,8 +31,8 @@ type
 implementation
 
 uses
-  cui.core.geometry, cui.toolkit.types, cui.toolkit.theme, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.dialogs;
+  bui.core.geometry, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.dialogs;
 
 constructor TStartWindow.Create(AApp: TApplication; const AProblem, ADirectory: string;
   AOnOpen: TOpenProjectProc);
