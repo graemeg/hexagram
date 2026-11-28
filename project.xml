@@ -9,6 +9,14 @@
     <packaging>pom</packaging>
   </build>
 
+  <!-- Hexagram is written in Blaise; every module inherits this -->
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <!-- Hexagram, the Blaise IDE (docs/plan.adoc).  Dependencies point
        strictly downwards: domain modules (core, project-model) know nothing
        of adapters or the UI; adapters implement the domain's ports; cli and
