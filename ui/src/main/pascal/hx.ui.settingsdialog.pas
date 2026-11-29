@@ -16,12 +16,23 @@ interface
 
 uses
   SysUtils, Generics.Collections,
+  bui.core.geometry, bui.core.colour, bui.graphics.canvas,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.controls, bui.widgets.views, bui.widgets.menus, bui.widgets.dialogs,
   hx.core.settings;
 
 type
   TSettingsApplyProc = reference to procedure(ASettings: TIdeSettings; const AKeymapId: string);
+
+  { A small sample of a colour: the accent chosen, or the theme's. }
+  TColourSwatch = class(TWidget)
+  protected
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure Paint(ACanvas: ICanvas); override;
+  public
+    { '#rrggbb', or '' for the theme's accent. }
+    Colour: string;
+  end;
 
   TSettingsDialog = class(TDialog)
   private
@@ -32,6 +43,10 @@ type
     FSystem, FLight, FDark, FContrastLight, FContrastDark: TRadioButton;
     FSame, FNew, FAsk: TRadioButton;
     FReopenLast, FShowRecent: TRadioButton;
+    FAccent: string;
+    FSwatch: TColourSwatch;
+    FAccentText: TLabel;
+    procedure SetAccent(const AColour: string);
     FKeymaps: TComboBox;
     FKeymapIds: TList<string>;
     FOnApply: TSettingsApplyProc;
@@ -43,6 +58,12 @@ type
     function PageCount(): Int;
     function PageTitle(AIndex: Int): string;
     function KeymapIndexOf(const AId: string): Int;
+    { Pick the accent colour (the Choose… button). }
+    function ChooseAccent(): TColourDialog;
+    { The theme's own accent again (the Restore Default button). }
+    procedure UseDefaultAccent();
+    { '#rrggbb', or '' for the theme's. }
+    property AccentColour: string read FAccent;
     property SystemTheme: TRadioButton read FSystem;
     property LightTheme: TRadioButton read FLight;
     property DarkTheme: TRadioButton read FDark;
@@ -63,7 +84,21 @@ function ShowSettingsDialog(AWindow: TWindow; ASettings: TIdeSettings; const AKe
 implementation
 
 uses
-  bui.core.geometry, hx.core.keymap;
+  bui.toolkit.theme, bui.graphics.paint, hx.core.keymap;
+
+function TColourSwatch.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(36, 20);
+end;
+
+procedure TColourSwatch.Paint(ACanvas: ICanvas);
+var
+  C: TColor;
+begin
+  if (Colour = '') or not TColor.TryFromHex(Colour, C) then
+    C := Theme().Color(crAccent);
+  ACanvas.FillRoundRect(LocalRect(), TCornerRadii.Uniform(4), PaintSolid(C));
+end;
 
 function Heading(AParent: TWidget; const AText: string): TLabel;
 begin
@@ -76,6 +111,8 @@ constructor TSettingsDialog.Create(ASettings: TIdeSettings; const AKeymapId: str
 var
   Body: THBox;
   Right, Page: TVBox;
+  Row: THBox;
+  B: TButton;
   L: TLabel;
   Ids: TList<string>;
   I: Int;
@@ -119,6 +156,18 @@ begin
   else
     FSystem.Checked := True;
   end;
+  Heading(Page, 'Accent colour');
+  Row := THBox.Create(Page);
+  Row.Spacing := 8;
+  FSwatch := TColourSwatch.Create(Row);
+  FSwatch.Layout.VAlign := alCentre;
+  FAccentText := TLabel.Create(Row, '');
+  FAccentText.Layout.VAlign := alCentre;
+  B := TButton.Create(Row, 'Choose…');
+  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ChooseAccent(); end);
+  B := TButton.Create(Row, 'Restore Default');
+  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.UseDefaultAccent(); end);
+  SetAccent(FSettings.AccentColour);
   FTitles.Add('Appearance');
   FPages.Add(Page);
 
@@ -185,10 +234,42 @@ begin
     FList.SelectRow(AIndex);
 end;
 
+procedure TSettingsDialog.SetAccent(const AColour: string);
+begin
+  FAccent := AColour;
+  FSwatch.Colour := AColour;
+  if AColour = '' then
+    FAccentText.Text := 'The theme''s'
+  else
+    FAccentText.Text := AColour;
+  FSwatch.Invalidate();
+end;
+
+function TSettingsDialog.ChooseAccent(): TColourDialog;
+var
+  Initial: TColor;
+begin
+  if (FAccent = '') or not TColor.TryFromHex(FAccent, Initial) then
+    Initial := Theme().Color(crAccent);
+  Result := ShowColourDialog(Window(), Initial,
+    procedure [Weak Self] (AOk: Boolean; const AColour: TColor)
+    begin
+      { '#rrggbb': the accent is opaque. }
+      if (Self <> nil) and AOk then
+        Self.SetAccent(Copy(AColour.ToHex(), 0, 7));
+    end);
+end;
+
+procedure TSettingsDialog.UseDefaultAccent();
+begin
+  SetAccent('');
+end;
+
 procedure TSettingsDialog.Apply();
 var
   Id: string;
 begin
+  FSettings.AccentColour := FAccent;
   if FNew.Checked then
     FSettings.OpenProject := opNewWindow
   else if FAsk.Checked then

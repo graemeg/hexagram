@@ -24,6 +24,7 @@ type
     procedure TestStartup;
     procedure TestStartupProject;
     procedure TestAssignCopiesEverything;
+    procedure TestAccentColour;
   end;
 
 implementation
@@ -176,6 +177,23 @@ begin
   AssertEquals(1, C.RecentProjects.Count);
   AssertEquals('/p/a/project.xml', C.RecentProjects[0]);
   AssertTrue('a copy of the list', C.RecentProjects <> S.RecentProjects);
+end;
+
+{ The accent colour: '' for the theme's own, else '#rrggbb'. }
+procedure TSettingsTests.TestAccentColour;
+var
+  F: TMemoryFileSystem;
+  S, C: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  AssertEquals('the theme''s by default', '', S.AccentColour);
+  S.AccentColour := '#c75450';
+  SaveSettings(F, '/c/settings.json', S);
+  AssertEquals('#c75450', LoadSettings(F, '/c/settings.json').AccentColour);
+  C := TIdeSettings.Create();
+  C.Assign(S);
+  AssertEquals('copied', '#c75450', C.AccentColour);
 end;
 
 initialization

@@ -6,7 +6,8 @@
   See LICENSE file in the project root for full license terms.
 }
 { The IDE's own settings, the same for every project (docs/plan.adoc:
-  ~/.config/<ide>/): the appearance, how another project is opened, what
+  ~/.config/<ide>/): the appearance and accent colour, how another
+  project is opened, what
   opens at start, and the projects opened recently.  A file that is missing or unreadable gives the
   defaults. }
 
@@ -33,6 +34,8 @@ type
     OpenProject: TOpenProjectMode;
     Appearance: TAppearance;
     Startup: TStartupMode;
+    { The accent colour, '#rrggbb'; '' for the theme's own. }
+    AccentColour: string;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
@@ -79,6 +82,7 @@ begin
   OpenProject := ASource.OpenProject;
   Appearance := ASource.Appearance;
   Startup := ASource.Startup;
+  AccentColour := ASource.AccentColour;
   RecentProjects.Clear();
   RecentProjects.AddRange(ASource.RecentProjects);
 end;
@@ -142,6 +146,9 @@ begin
     for St := suReopenLast to suShowProjects do
       if V.AsString = StartupNames[St] then
         Result.Startup := St;
+  V := Root.Find('accentColour');
+  if (V <> nil) and (V.JSONType = jtString) then
+    Result.AccentColour := V.AsString;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -162,6 +169,8 @@ begin
   Root.Add('openProject', ModeNames[ASettings.OpenProject]);
   Root.Add('appearance', AppearanceNames[ASettings.Appearance]);
   Root.Add('startup', StartupNames[ASettings.Startup]);
+  if ASettings.AccentColour <> '' then
+    Root.Add('accentColour', ASettings.AccentColour);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);

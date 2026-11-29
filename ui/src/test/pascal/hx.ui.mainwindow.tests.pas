@@ -51,6 +51,7 @@ type
     procedure TestAppearance;
     procedure TestHighContrastAppearance;
     procedure TestAppearanceFollowsTheSystem;
+    procedure TestAccentColour;
     procedure TestSyntaxErrorsAsYouType;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
@@ -459,6 +460,42 @@ end;
 
 { Following the system: its dark mode and increased contrast, also when
   they change while the IDE runs. }
+{ A custom accent colours the theme's accent and what follows it (focus
+  ring, selection, links), in light and dark, and stays when the theme
+  changes; Restore Default brings the theme's own colours back. }
+procedure TMainWindowTests.TestAccentColour;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  S: TIdeSettings;
+  Own, OwnSelection: string;
+begin
+  D := Driver();
+  try
+    S := TIdeSettings.Create();
+    S.AccentColour := '#c75450';
+    Own := TTheme.Create().Color(crAccent).ToHex();
+    OwnSelection := TTheme.Create().Color(crSelection).ToHex();
+    FWin.UseSettings(S, '/home/u/.config/hexagram/settings.json');
+    AssertEquals('the saved accent from the start', '#c75450ff', CurrentTheme().Color(crAccent).ToHex());
+    AssertTrue('the selection follows', CurrentTheme().Color(crSelection).ToHex() <> OwnSelection);
+    Dlg := FWin.ShowSettings();
+    Dlg.DarkTheme.Checked := True;
+    Dlg.Apply();
+    AssertTrue(CurrentTheme().Dark);
+    AssertEquals('kept in another theme', '#c75450ff', CurrentTheme().Color(crAccent).ToHex());
+    Dlg.LightTheme.Checked := True;
+    Dlg.UseDefaultAccent();
+    Dlg.Done(drOK);
+    AssertEquals('the theme''s own again', Own, CurrentTheme().Color(crAccent).ToHex());
+    AssertEquals(OwnSelection, CurrentTheme().Color(crSelection).ToHex());
+    AssertTrue('saved', Pos('accentColour', FFs.ReadText('/home/u/.config/hexagram/settings.json')) < 0);
+  finally
+    SetCurrentTheme(TTheme.Create());
+    UseDarkIcons(False);
+  end;
+end;
+
 procedure TMainWindowTests.TestAppearanceFollowsTheSystem;
 var
   D: TTestDriver;

@@ -30,6 +30,7 @@ type
     procedure TestAppearanceChoice;
     procedure TestOpenProjectChoice;
     procedure TestStartupChoice;
+    procedure TestAccentColour;
     procedure TestKeymap;
     procedure TestCancelChangesNothing;
   end;
@@ -109,6 +110,28 @@ begin
   AssertFalse('one choice at a time', Dlg.ReopenLastProject.Checked);
   Dlg.Done(drOK);
   AssertTrue(FApplied.Startup = suShowProjects);
+end;
+
+{ The accent colour: the theme's own, or one picked with the colour
+  dialog (Choose…); Default goes back to the theme's. }
+procedure TSettingsDialogTests.TestAccentColour;
+var
+  Dlg: TSettingsDialog;
+  Picker: TColourDialog;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertEquals('the theme''s', '', Dlg.AccentColour);
+  Picker := Dlg.ChooseAccent();
+  Picker.HexEdit.Text := '#c75450';
+  Picker.Done(drOK);
+  AssertEquals('#c75450', Dlg.AccentColour);
+  Dlg.Done(drOK);
+  AssertEquals('applied', '#c75450', FApplied.AccentColour);
+  Dlg := Driver(FApplied);
+  AssertEquals('shown when opened again', '#c75450', Dlg.AccentColour);
+  Dlg.UseDefaultAccent();
+  Dlg.Done(drOK);
+  AssertEquals('the theme''s again', '', FApplied.AccentColour);
 end;
 
 procedure TSettingsDialogTests.TestKeymap;

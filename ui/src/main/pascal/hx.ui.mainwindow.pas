@@ -3322,24 +3322,51 @@ end;
 
 { The theme belongs to the application, so every open window repaints
   in it. }
+var
+  { The accent colour last put on the theme ('' for the theme's own); it
+    belongs to the application, as the theme does. }
+  GAppliedAccent: string;
+
+{ AColour as the theme's accent, with what follows it: the focus ring (the
+  accent, translucent), the selection (a tint of it over the light and dark
+  backgrounds) and links. }
+procedure UseAccent(ATheme: TTheme; const AColour: TColor);
+var
+  White, Black: TColor;
+begin
+  White := TColor.FromHex('#ffffff');
+  Black := TColor.FromHex('#1e1f22');
+  ATheme.SetColor(crAccent, AColour, AColour);
+  ATheme.SetColor(crFocusRing, AColour.WithAlpha($99), AColour.WithAlpha($aa));
+  ATheme.SetColor(crSelection, White.Mix(AColour, 0.25), Black.Mix(AColour, 0.45));
+  ATheme.SetColor(crLink, AColour, AColour.Mix(White, 0.25));
+end;
+
 procedure THexagramWindow.ApplyAppearance();
 var
   I: Int;
   Sys: TSystemSettings;
   Dark, Contrast: Boolean;
+  Accent: TColor;
 begin
   if FSettings = nil then
     Exit;
   Sys := Self.Application.Platform.Settings();
   ResolveAppearance(FSettings.Appearance, Sys.DarkMode, Sys.HighContrast, Dark, Contrast);
-  if (CurrentTheme().Dark = Dark) and ((CurrentTheme() is THighContrastTheme) = Contrast) then
+  if (CurrentTheme().Dark = Dark) and ((CurrentTheme() is THighContrastTheme) = Contrast) and
+     (GAppliedAccent = FSettings.AccentColour) then
     Exit;
-  if (CurrentTheme() is THighContrastTheme) <> Contrast then
+  { A new theme for another kind, or for the theme's own accent back. }
+  if ((CurrentTheme() is THighContrastTheme) <> Contrast) or
+     ((GAppliedAccent <> '') and (FSettings.AccentColour = '')) then
     if Contrast then
       SetCurrentTheme(THighContrastTheme.Create())
     else
       SetCurrentTheme(TTheme.Create());
   CurrentTheme().Dark := Dark;
+  if (FSettings.AccentColour <> '') and TColor.TryFromHex(FSettings.AccentColour, Accent) then
+    UseAccent(CurrentTheme(), Accent);
+  GAppliedAccent := FSettings.AccentColour;
   UseDarkIcons(Dark);
   for I := 0 to Self.Application.WindowCount() - 1 do
     Self.Application.Window(I).InvalidateAll();
