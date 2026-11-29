@@ -151,6 +151,7 @@ begin
   AssertTrue('stop on exceptions by default', R.CatchExceptions);
   AssertEquals('the default side width', 0, Round(R.SideWidth));
   AssertEquals('no bottom tool window', -1, R.BottomPage);
+  AssertEquals('the default bottom height', 0, Round(R.BottomHeight));
 end;
 
 { The debugger's state (breakpoints with their conditions, watches, stop
@@ -169,6 +170,7 @@ begin
   S.CatchExceptions := False;
   S.SideWidth := 312;
   S.BottomPage := 3;
+  S.BottomHeight := 244;
   SaveSession(F, '/w/app', S);
   R := LoadSession(F, '/w/app');
   AssertEquals(2, R.Breakpoints.Count);
@@ -180,6 +182,7 @@ begin
   AssertFalse(R.CatchExceptions);
   AssertEquals(312, Round(R.SideWidth));
   AssertEquals(3, R.BottomPage);
+  AssertEquals(244, Round(R.BottomHeight));
 end;
 
 { Paths inside the project are stored relative to it, so the session

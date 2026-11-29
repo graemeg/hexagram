@@ -96,6 +96,7 @@ type
     procedure TestSessionRestoresDebuggerAndLayout;
     procedure TestBreakpointsAndWatchesSaveAtOnce;
     procedure TestSessionRestoresTheWindowFrame;
+    procedure TestSessionRestoresTheBottomHeight;
     { A closed window is freed, with its project, index and editors:
       Open Project in this window opens a new window and closes this one,
       and the old project stayed in memory. }
@@ -1589,6 +1590,26 @@ begin
   FPlatform.ProcessPending();
   AssertTrue('maximised', W3.PlatformWindow.State() = wsMaximised);
   AssertEquals('the normal size kept', 1100, Round(W3.Size.Width));
+end;
+
+{ The bottom tool windows' height comes back too. }
+procedure TMainWindowTests.TestSessionRestoresTheBottomHeight;
+var
+  D: TTestDriver;
+  W2: THexagramWindow;
+  D2: TTestDriver;
+begin
+  D := Driver();
+  FWin.RunAction('debug.evaluate');
+  D.RunFrames(1);
+  FWin.BottomHeight := 333;
+  D.RunFrames(1);
+  FWin.StoreSession();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  D2 := TTestDriver.Create(W2, FPlatform);
+  D2.Show();
+  D2.RunFrames(1);
+  AssertEquals(333, Round(W2.BottomHeight));
 end;
 
 procedure TMainWindowTests.TestClosedWindow_IsFreed;

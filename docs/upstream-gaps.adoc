@@ -144,6 +144,7 @@ All on the BlaiseUI `hexagram` branch.
 | C9 | `TCodeEditor.SetSelection` and `CentreCaret`. | Done
 | C10 | `TTreeItem.IconTooltip`: a tooltip over a tree item's icon (`TTreeView.TooltipAt`). | Done, `f6ed3e7`
 | C11 | `IPlatformWindow.Position` and `State`, one coordinate system for `SetPosition` on every platform (Cocoa converted from AppKit's bottom-up screen; a frame on no screen centres), and X11's `SetState` (EWMH). Verified on macOS, in the Windows 11 guest and on Linux (Xvfb, xfwm4); FreeBSD shares the X11 code, not run. | Done, `012295e`
+| C12 | `TSplitter.SecondPaneSize`: the second pane's size, read back or set; set before the first layout it applies then (a bottom tool window restored with its window). | Done, `7a3dfb0`
 |===
 
 == PDR (opdebugger)

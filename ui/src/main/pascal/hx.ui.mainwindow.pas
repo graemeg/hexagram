@@ -336,9 +336,13 @@ type
       stopped when the window closes). }
     property Watcher: IFileWatcher read FWatcher write SetWatcher;
     function StatusText(AIndex: Int): string;
+    function GetBottomHeight(): Float32;
+    procedure SetBottomHeight(AValue: Float32);
     procedure StoreSession();
     { The bottom tool window shown (its page), or -1. }
     function BottomToolWindow(): Int;
+    { The bottom tool windows' height. }
+    property BottomHeight: Float32 read GetBottomHeight write SetBottomHeight;
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
     { Ask for the condition of the breakpoint at the caret (setting one
@@ -4375,6 +4379,7 @@ begin
   S.CatchExceptions := FDebug.CatchExceptions;
   S.SideWidth := FSide.Position;
   S.BottomPage := BottomToolWindow();
+  S.BottomHeight := FWork.SecondPaneSize;
   { The frame: as it is when normal, else as it was. }
   State := Self.PlatformWindow.State();
   if State = wsNormal then
@@ -4396,6 +4401,16 @@ begin
     on E: EFileError do
       ;
   end;
+end;
+
+function THexagramWindow.GetBottomHeight(): Float32;
+begin
+  Result := FWork.SecondPaneSize;
+end;
+
+procedure THexagramWindow.SetBottomHeight(AValue: Float32);
+begin
+  FWork.SecondPaneSize := AValue;
 end;
 
 function THexagramWindow.BottomToolWindow(): Int;
@@ -4443,6 +4458,9 @@ begin
     FCatchItem.Checked := S.CatchExceptions;
   if S.SideWidth > 0 then
     FSide.Position := S.SideWidth;
+  { Applied at the first layout, when the window's size is known. }
+  if S.BottomHeight > 0 then
+    FWork.SecondPaneSize := S.BottomHeight;
   if (S.BottomPage >= 0) and (S.BottomPage < FBottom.TabCount()) then
     ShowBottom(S.BottomPage);
   for I := 0 to S.Files.Count - 1 do
