@@ -13,7 +13,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing, hx.core.files,
-  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.core.geometry, bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit, bui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
@@ -95,6 +95,7 @@ type
     procedure TestSessionRestores;
     procedure TestSessionRestoresDebuggerAndLayout;
     procedure TestBreakpointsAndWatchesSaveAtOnce;
+    procedure TestSessionRestoresTheWindowFrame;
     { A closed window is freed, with its project, index and editors:
       Open Project in this window opens a new window and closes this one,
       and the old project stayed in memory. }
@@ -1562,6 +1563,32 @@ begin
   AssertEquals('N', LoadSession(FFs, '/w/app').Watches[0]);
   FWin.DebugPanel.RemoveWatch(0);
   AssertEquals(0, LoadSession(FFs, '/w/app').Watches.Count);
+end;
+
+{ The window comes back where it was, at its size; maximised when it was,
+  keeping the size it had before for when it is restored. }
+procedure TMainWindowTests.TestSessionRestoresTheWindowFrame;
+var
+  D: TTestDriver;
+  W2, W3: THexagramWindow;
+begin
+  D := Driver();
+  FWin.PlatformWindow.SetPosition(PointF(40, 30));
+  FWin.PlatformWindow.SetSize(SizeF(1100, 760));
+  FWin.StoreSession();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  FPlatform.ProcessPending();
+  AssertEquals(40, Round(W2.PlatformWindow.Position().X));
+  AssertEquals(30, Round(W2.PlatformWindow.Position().Y));
+  AssertEquals(1100, Round(W2.Size.Width));
+  AssertEquals(760, Round(W2.Size.Height));
+  AssertTrue('not maximised', W2.PlatformWindow.State() = wsNormal);
+  FWin.PlatformWindow.SetState(wsMaximised);
+  FWin.StoreSession();
+  W3 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  FPlatform.ProcessPending();
+  AssertTrue('maximised', W3.PlatformWindow.State() = wsMaximised);
+  AssertEquals('the normal size kept', 1100, Round(W3.Size.Width));
 end;
 
 procedure TMainWindowTests.TestClosedWindow_IsFreed;

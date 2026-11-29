@@ -27,6 +27,7 @@ type
     procedure TestMissingSessionIsEmpty;
     procedure TestSessionDebuggerAndLayout;
     procedure TestSessionPathsAreRelative;
+    procedure TestSessionWindowFrame;
   end;
 
 implementation
@@ -203,6 +204,32 @@ begin
   AssertEquals('/moved/app/src/main/pascal/App.pas', R.Files[0].Path);
   AssertEquals('/repo/lib/lib.pas', R.Files[1].Path);
   AssertEquals('/moved/app/src/main/pascal/App.pas', R.Breakpoints[0].Path);
+end;
+
+{ The window's frame: where it was and its size when last normal, and
+  whether it was maximised. }
+procedure TProjectFilesTests.TestSessionWindowFrame;
+var
+  F: TMemoryFileSystem;
+  S, R: TSession;
+begin
+  F := Fs();
+  R := LoadSession(F, '/w/app');
+  AssertFalse('none saved yet', R.HasWindowFrame());
+  S := TSession.Create();
+  S.WindowX := 40;
+  S.WindowY := 30;
+  S.WindowWidth := 1200;
+  S.WindowHeight := 800;
+  S.WindowMaximised := True;
+  SaveSession(F, '/w/app', S);
+  R := LoadSession(F, '/w/app');
+  AssertTrue(R.HasWindowFrame());
+  AssertEquals(40, Round(R.WindowX));
+  AssertEquals(30, Round(R.WindowY));
+  AssertEquals(1200, Round(R.WindowWidth));
+  AssertEquals(800, Round(R.WindowHeight));
+  AssertTrue(R.WindowMaximised);
 end;
 
 initialization

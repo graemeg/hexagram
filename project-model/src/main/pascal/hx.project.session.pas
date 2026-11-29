@@ -9,7 +9,8 @@
   Maximus): the open editors with their caret positions, the active one,
   the keymap, the run configuration selected, the debugger's breakpoints
   (with their conditions), watches and Stop on Exceptions, and the layout
-  (the side pane's width, the bottom tool window shown).  Paths inside the
+  (the side pane's width, the bottom tool window shown, the window's
+  frame).  Paths inside the
   project are stored relative to it, so the session follows a moved
   project. }
 
@@ -43,6 +44,11 @@ type
     SideWidth: Float32;
     { The bottom tool window shown, or -1 for none. }
     BottomPage: Int;
+    { The window's frame when last normal (not maximised): its top-left
+      from the primary screen's, and its size; WindowWidth 0 for none. }
+    WindowX, WindowY, WindowWidth, WindowHeight: Float32;
+    WindowMaximised: Boolean;
+    function HasWindowFrame(): Boolean;
     { Index into Files, or -1. }
     Active: Int;
     Keymap: string;
@@ -71,6 +77,11 @@ begin
   CatchExceptions := True;
   Active := -1;
   BottomPage := -1;
+end;
+
+function TSession.HasWindowFrame(): Boolean;
+begin
+  Result := (WindowWidth > 0) and (WindowHeight > 0);
 end;
 
 procedure TSession.AddBreakpoint(const APath: string; ALine: Int; const ACondition: string);
@@ -201,6 +212,17 @@ begin
     Result.CatchExceptions := D.AsBoolean;
   Result.SideWidth := Num(Root, 'sideWidth', 0);
   Result.BottomPage := Num(Root, 'bottomPage', -1);
+  D := Root.Find('window');
+  if (D <> nil) and (D.JSONType = jtObject) then
+  begin
+    F := TJSONObject(D);
+    Result.WindowX := Num(F, 'x', 0);
+    Result.WindowY := Num(F, 'y', 0);
+    Result.WindowWidth := Num(F, 'width', 0);
+    Result.WindowHeight := Num(F, 'height', 0);
+    if (F.Find('maximised') <> nil) and (F.Find('maximised').JSONType = jtBoolean) then
+      Result.WindowMaximised := F.Find('maximised').AsBoolean;
+  end;
   if Result.Active >= Result.Files.Count then
     Result.Active := Result.Files.Count - 1;
 end;
@@ -245,6 +267,16 @@ begin
   if ASession.SideWidth > 0 then
     Root.Add('sideWidth', Int64(Round(ASession.SideWidth)));
   Root.Add('bottomPage', Int64(ASession.BottomPage));
+  if ASession.HasWindowFrame() then
+  begin
+    F := TJSONObject.Create();
+    F.Add('x', Int64(Round(ASession.WindowX)));
+    F.Add('y', Int64(Round(ASession.WindowY)));
+    F.Add('width', Int64(Round(ASession.WindowWidth)));
+    F.Add('height', Int64(Round(ASession.WindowHeight)));
+    F.Add('maximised', ASession.WindowMaximised);
+    Root.Add('window', F);
+  end;
   AFs.WriteText(SessionPath(AProjectDir), Root.FormatJSON());
 end;
 

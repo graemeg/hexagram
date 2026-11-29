@@ -15,7 +15,7 @@ unit hx.ui.mainwindow;
 interface
 
 uses
-  Classes, Generics.Collections, bui.platform,
+  Classes, Generics.Collections, bui.core.geometry, bui.platform,
   bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.controls, bui.widgets.containers, bui.widgets.menus, bui.widgets.dialogs, bui.widgets.views,
   hx.core.files, hx.core.keymap, hx.core.history, hx.core.search, hx.core.process,
@@ -131,6 +131,10 @@ type
     FOnOpenProject: TOpenProjectProc;
     FSettings: TIdeSettings;
     FSettingsPath: string;
+    { The window's frame when last normal (not maximised), kept for the
+      session while it is maximised. }
+    FNormalFrame: TRectF;
+    FHasNormalFrame: Boolean;
     FProjectSwitch, FConfigButton, FToolBuild, FToolRun, FToolDebug, FToolStop, FToolSettings: TToolButton;
     procedure BuildToolBar(ARoot: TWidget);
     procedure UpdateToolBar();
@@ -364,7 +368,7 @@ implementation
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
+  bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
   DateUtils,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
   hx.ui.aboutdialog;
@@ -4352,6 +4356,7 @@ var
   I, L: Int;
   D: TEditorDoc;
   P: string;
+  State: TWindowState;
 begin
   S := TSession.Create();
   S.Keymap := FKeymapId;
@@ -4370,6 +4375,21 @@ begin
   S.CatchExceptions := FDebug.CatchExceptions;
   S.SideWidth := FSide.Position;
   S.BottomPage := BottomToolWindow();
+  { The frame: as it is when normal, else as it was. }
+  State := Self.PlatformWindow.State();
+  if State = wsNormal then
+  begin
+    FNormalFrame := TRectF.FromPointSize(Self.PlatformWindow.Position(), Self.Size);
+    FHasNormalFrame := True;
+  end;
+  if FHasNormalFrame then
+  begin
+    S.WindowX := FNormalFrame.Left;
+    S.WindowY := FNormalFrame.Top;
+    S.WindowWidth := FNormalFrame.Width;
+    S.WindowHeight := FNormalFrame.Height;
+    S.WindowMaximised := (State = wsMaximised) or (State = wsFullScreen);
+  end;
   try
     SaveSession(FFs, FProject.ProjectDir, S);
   except
@@ -4395,6 +4415,20 @@ begin
   if (S.Keymap <> '') and (S.Keymap <> FKeymapId) then
     UseKeymap(S.Keymap);
   FLastRun := S.RunConfig;
+  { Where the window was, at its size; maximised once it shows. }
+  if S.HasWindowFrame() then
+  begin
+    Self.PlatformWindow.SetSize(SizeF(S.WindowWidth, S.WindowHeight));
+    Self.PlatformWindow.SetPosition(PointF(S.WindowX, S.WindowY));
+    FNormalFrame := RectF(S.WindowX, S.WindowY, S.WindowWidth, S.WindowHeight);
+    FHasNormalFrame := True;
+    if S.WindowMaximised then
+      Backend().InvokeLater(procedure [Weak Self] ()
+        begin
+          if Self <> nil then
+            Self.PlatformWindow.SetState(wsMaximised);
+        end);
+  end;
   { The debugger's state first: the editors opened next show the
     breakpoints. }
   for I := 0 to S.Breakpoints.Count - 1 do
