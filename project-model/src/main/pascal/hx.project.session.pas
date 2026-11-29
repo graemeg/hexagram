@@ -7,7 +7,11 @@
 }
 { Per-project session state in <project>/.ide/session.json (as in
   Maximus): the open editors with their caret positions, the active one,
-  and the keymap. }
+  the keymap, the run configuration selected, the debugger's breakpoints
+  (with their conditions), watches and Stop on Exceptions, and the layout
+  (the side pane's width, the bottom tool window shown).  Paths inside the
+  project are stored relative to it, so the session follows a moved
+  project. }
 
 unit hx.project.session;
 
@@ -22,9 +26,23 @@ type
     Line, Col: Int;
   end;
 
+  TSessionBreakpoint = record
+    Path: string;
+    { 0-based, as the editor counts. }
+    Line: Int;
+    Condition: string;
+  end;
+
   TSession = class
   public
     Files: TList<TSessionFile>;
+    Breakpoints: TList<TSessionBreakpoint>;
+    Watches: TList<string>;
+    CatchExceptions: Boolean;
+    { The side pane's width; 0 for the default. }
+    SideWidth: Float32;
+    { The bottom tool window shown, or -1 for none. }
+    BottomPage: Int;
     { Index into Files, or -1. }
     Active: Int;
     Keymap: string;
@@ -32,6 +50,7 @@ type
     RunConfig: string;
     constructor Create();
     procedure AddFile(const APath: string; ALine, ACol: Int);
+    procedure AddBreakpoint(const APath: string; ALine: Int; const ACondition: string);
   end;
 
 function SessionPath(const AProjectDir: string): string;
@@ -42,12 +61,66 @@ procedure SaveSession(AFs: IFileSystem; const AProjectDir: string; ASession: TSe
 implementation
 
 uses
-  SysUtils, json.types, json.parser;
+  SysUtils, json.types, json.parser, hx.core.paths, hx.core.text;
 
 constructor TSession.Create();
 begin
   Files := TList<TSessionFile>.Create();
+  Breakpoints := TList<TSessionBreakpoint>.Create();
+  Watches := TList<string>.Create();
+  CatchExceptions := True;
   Active := -1;
+  BottomPage := -1;
+end;
+
+procedure TSession.AddBreakpoint(const APath: string; ALine: Int; const ACondition: string);
+var
+  B: TSessionBreakpoint;
+begin
+  B.Path := APath;
+  B.Line := ALine;
+  B.Condition := ACondition;
+  Breakpoints.Add(B);
+end;
+
+{ APath as stored: relative to AProjectDir when inside it. }
+function Stored(const AProjectDir, APath: string): string;
+begin
+  if StartsWith(APath, AProjectDir + '/') then
+    Result := Copy(APath, Length(AProjectDir) + 1, Length(APath) - Length(AProjectDir) - 1)
+  else
+    Result := APath;
+end;
+
+{ A stored path, absolute again. }
+function Restored(const AProjectDir, APath: string): string;
+begin
+  if IsAbsolutePath(APath) then
+    Result := APath
+  else
+    Result := JoinPath(AProjectDir, APath);
+end;
+
+function Str(AObj: TJSONObject; const AName: string): string;
+var
+  D: TJSONData;
+begin
+  D := AObj.Find(AName);
+  if (D <> nil) and (D.JSONType = jtString) then
+    Result := D.AsString
+  else
+    Result := '';
+end;
+
+function Num(AObj: TJSONObject; const AName: string; ADefault: Int): Int;
+var
+  D: TJSONData;
+begin
+  D := AObj.Find(AName);
+  if (D <> nil) and (D.JSONType = jtNumber) then
+    Result := Int(D.AsInt64)
+  else
+    Result := ADefault;
 end;
 
 procedure TSession.AddFile(const APath: string; ALine, ACol: Int);
@@ -99,9 +172,35 @@ begin
       begin
         F := TJSONObject(Arr[I]);
         if F.Find('path') <> nil then
-          Result.AddFile(F.Find('path').AsString, F.Find('line').AsInt64, F.Find('col').AsInt64);
+          Result.AddFile(Restored(AProjectDir, F.Find('path').AsString),
+            F.Find('line').AsInt64, F.Find('col').AsInt64);
       end;
   end;
+  D := Root.Find('breakpoints');
+  if (D <> nil) and (D.JSONType = jtArray) then
+  begin
+    Arr := TJSONArray(D);
+    for I := 0 to Arr.Count - 1 do
+      if Arr[I].JSONType = jtObject then
+      begin
+        F := TJSONObject(Arr[I]);
+        if (Str(F, 'path') <> '') and (Num(F, 'line', -1) >= 0) then
+          Result.AddBreakpoint(Restored(AProjectDir, Str(F, 'path')), Num(F, 'line', 0), Str(F, 'condition'));
+      end;
+  end;
+  D := Root.Find('watches');
+  if (D <> nil) and (D.JSONType = jtArray) then
+  begin
+    Arr := TJSONArray(D);
+    for I := 0 to Arr.Count - 1 do
+      if Arr[I].JSONType = jtString then
+        Result.Watches.Add(Arr[I].AsString);
+  end;
+  D := Root.Find('catchExceptions');
+  if (D <> nil) and (D.JSONType = jtBoolean) then
+    Result.CatchExceptions := D.AsBoolean;
+  Result.SideWidth := Num(Root, 'sideWidth', 0);
+  Result.BottomPage := Num(Root, 'bottomPage', -1);
   if Result.Active >= Result.Files.Count then
     Result.Active := Result.Files.Count - 1;
 end;
@@ -121,12 +220,31 @@ begin
   for I := 0 to ASession.Files.Count - 1 do
   begin
     F := TJSONObject.Create();
-    F.Add('path', ASession.Files[I].Path);
+    F.Add('path', Stored(AProjectDir, ASession.Files[I].Path));
     F.Add('line', Int64(ASession.Files[I].Line));
     F.Add('col', Int64(ASession.Files[I].Col));
     Arr.Add(F);
   end;
   Root.Add('files', Arr);
+  Arr := TJSONArray.Create();
+  for I := 0 to ASession.Breakpoints.Count - 1 do
+  begin
+    F := TJSONObject.Create();
+    F.Add('path', Stored(AProjectDir, ASession.Breakpoints[I].Path));
+    F.Add('line', Int64(ASession.Breakpoints[I].Line));
+    if ASession.Breakpoints[I].Condition <> '' then
+      F.Add('condition', ASession.Breakpoints[I].Condition);
+    Arr.Add(F);
+  end;
+  Root.Add('breakpoints', Arr);
+  Arr := TJSONArray.Create();
+  for I := 0 to ASession.Watches.Count - 1 do
+    Arr.Add(ASession.Watches[I]);
+  Root.Add('watches', Arr);
+  Root.Add('catchExceptions', ASession.CatchExceptions);
+  if ASession.SideWidth > 0 then
+    Root.Add('sideWidth', Int64(Round(ASession.SideWidth)));
+  Root.Add('bottomPage', Int64(ASession.BottomPage));
   AFs.WriteText(SessionPath(AProjectDir), Root.FormatJSON());
 end;
 

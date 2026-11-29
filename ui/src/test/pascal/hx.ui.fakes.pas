@@ -411,7 +411,10 @@ begin
   else if Cmd = 'configurationDone' then
   begin
     Reply(R, '{}');
+    { The adapter's own diagnostics share stderr with the program. }
+    FErr.Add('[INFO] Program started and paused at entry point' + #10);
     FErr.Add('program output' + #10);
+    FErr.Add('#0  Work at App.pas:' + IntToStr(BreakLine) + #10);
     if BreakLine = 0 then
       BreakLine := 1;
     FLine := BreakLine;
@@ -422,7 +425,14 @@ begin
       ', "source": {"name": "App.pas", "path": "App.pas"}}, ' +
       '{"id": 1, "name": "main", "line": 4, "source": {"name": "App.pas", "path": "App.pas"}}]}')
   else if Cmd = 'scopes' then
-    Reply(R, '{"scopes": [{"name": "Locals", "variablesReference": 1}]}')
+    Reply(R, '{"scopes": [' +
+      '{"name": "Arguments", "presentationHint": "arguments", "variablesReference": 2000000},' +
+      '{"name": "Locals", "presentationHint": "locals", "variablesReference": 1},' +
+      '{"name": "Globals", "variablesReference": 1000000}]}')
+  else if (Cmd = 'variables') and (A.Find('variablesReference').AsInt64 = 2000000) then
+    Reply(R, '{"variables": [{"name": "A", "value": "5", "type": "Int64", "variablesReference": 0}]}')
+  else if (Cmd = 'variables') and (A.Find('variablesReference').AsInt64 = 1000000) then
+    Reply(R, '{"variables": [{"name": "Total", "value": "9", "type": "Int64", "variablesReference": 0}]}')
   else if Cmd = 'variables' then
     Reply(R, '{"variables": [{"name": "N", "value": "' + IntToStr(FLine) + '", "type": "Int64", "variablesReference": 0}]}')
   else if Cmd = 'evaluate' then

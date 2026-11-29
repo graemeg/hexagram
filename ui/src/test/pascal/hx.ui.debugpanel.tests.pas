@@ -12,8 +12,8 @@ interface
 uses
   SysUtils, blaise.testing,
   bui.platform, bui.platform.events, bui.platform.headless,
-  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
-  hx.core.process, hx.core.breakpoints, hx.core.debugsession, hx.project.runconfig,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.widgets.views,
+  hx.core.text, hx.core.process, hx.core.breakpoints, hx.core.debugsession, hx.project.runconfig,
   hx.ui.fakes, hx.ui.debugpanel;
 
 type
@@ -44,6 +44,12 @@ type
     procedure TestStopOnExceptions;
     procedure TestPause;
     procedure TestRunToCursor;
+    procedure TestTwoViews;
+    procedure TestVariablesTree;
+    procedure TestEvaluationInTheTree;
+    procedure TestFrames;
+    procedure TestConsoleShowsTheProgramsOutput;
+    procedure TestDeleteRemovesAWatch;
   end;
 
 implementation
@@ -289,6 +295,110 @@ begin
   WaitFor(dbsPaused);
   AssertEquals('stopped at the cursor', 9, FPanel.Session().Frames[0].Line);
   AssertEquals('the temporary breakpoint is gone', '7;', FAdapter.LastBreakpoints);
+end;
+
+{ Threads & Variables and Console are two views of the panel, chosen by
+  buttons in its tool bar. }
+procedure TDebugPanelTests.TestTwoViews;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  AssertTrue('variables first', FPanel.View = dpvVariables);
+  FPanel.View := dpvConsole;
+  AssertTrue(FPanel.View = dpvConsole);
+  FPanel.View := dpvVariables;
+  AssertTrue(FPanel.View = dpvVariables);
+end;
+
+{ One tree: watches, then the frame's parameters, its locals and the
+  globals, each with its own icon. }
+procedure TDebugPanelTests.TestVariablesTree;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FPanel.AddWatch('N + 1');
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertEquals(
+    'watch N + 1 = 42' + #10 +
+    'parameter A = 5' + #10 +
+    'variable N = 7' + #10 +
+    'global Total = 9' + #10, FPanel.TreeText());
+  AssertEquals('N + 1 = 42' + #10, FPanel.WatchesText());
+  { Each icon says what it stands for. }
+  AssertEquals('Watch', FPanel.Variables.Root(0).IconTooltip);
+  AssertEquals('Parameter', FPanel.Variables.Root(1).IconTooltip);
+  AssertEquals('Local variable', FPanel.Variables.Root(2).IconTooltip);
+  AssertEquals('Global variable', FPanel.Variables.Root(3).IconTooltip);
+end;
+
+procedure TDebugPanelTests.TestEvaluationInTheTree;
+var
+  D: TTestDriver;
+  Tries: Int;
+begin
+  D := Driver();
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  FPanel.Evaluate('N * 6');
+  Tries := 0;
+  while (FPanel.EvaluationText() = '') and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertTrue(FPanel.TreeText(), StartsWith(FPanel.TreeText(), 'evaluateExpression N * 6 = 42' + #10));
+  AssertEquals('Evaluated expression', FPanel.Variables.Root(0).IconTooltip);
+  FPanel.Evaluate('N * 7');
+  for Tries := 1 to 2000 do
+    FPlatform.ProcessPending();
+  AssertTrue('replaced, not added: ' + FPanel.TreeText(),
+    Pos('N * 6', FPanel.TreeText()) < 0);
+end;
+
+procedure TDebugPanelTests.TestFrames;
+var
+  D: TTestDriver;
+  Tries: Int;
+begin
+  D := Driver();
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertEquals('Work:7, App.pas' + #10 + 'main:4, App.pas' + #10, FPanel.FramesText());
+  AssertTrue('the selected frame is highlighted', FPanel.Frames.Selection.IsSelected(0));
+  FPanel.Session().SelectFrame(1);
+  for Tries := 1 to 2000 do
+    FPlatform.ProcessPending();
+  AssertTrue(FPanel.Frames.Selection.IsSelected(1));
+  AssertFalse(FPanel.Frames.Selection.IsSelected(0));
+end;
+
+procedure TDebugPanelTests.TestConsoleShowsTheProgramsOutput;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertTrue(FPanel.ConsoleText(), Pos('program output', FPanel.ConsoleText()) >= 0);
+  AssertTrue('no adapter diagnostics: ' + FPanel.ConsoleText(), Pos('[INFO]', FPanel.ConsoleText()) < 0);
+  AssertTrue('no adapter frames: ' + FPanel.ConsoleText(), Pos('#0  Work', FPanel.ConsoleText()) < 0);
+end;
+
+procedure TDebugPanelTests.TestDeleteRemovesAWatch;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FPanel.AddWatch('N + 1');
+  FPanel.AddWatch('N + 2');
+  FPanel.Variables.SetFocus();
+  FPanel.Variables.Selection.Select(1);
+  FPanel.Variables.Selection.SetCurrent(1);
+  D.PressKey(kcDelete, []);
+  AssertEquals('N + 1' + #10, FPanel.WatchesText());
 end;
 
 initialization

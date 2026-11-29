@@ -11,8 +11,9 @@
 
     hexagram [project.xml | directory]
 
-  With no argument it opens the current directory when it holds a
-  project.xml, else a start window.  BUI_BACKEND=headless renders one frame
+  With no argument it reopens the last project, or shows the start
+  window's recent projects (Settings > System Settings, "When Hexagram
+  starts").  BUI_BACKEND=headless renders one frame
   of the IDE to hexagram.png instead of opening a window. }
 
 program Hexagram;
@@ -28,7 +29,7 @@ uses
   hx.core.paths, hx.core.process, hx.core.files, hx.index.store, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.adapters.watch,
-  hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.app.startwindow;
+  hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.ui.startwindow;
 
 var
   Fs: IFileSystem;
@@ -102,7 +103,7 @@ begin
   P := Resolve(AFile, Problem);
   Result := P <> nil;
   if P = nil then
-    W := TStartWindow.Create(App, Problem, ParentDir(AFile),
+    W := TStartWindow.Create(App, Problem, ParentDir(AFile), Settings.RecentProjects,
       procedure (const AProjectFile: string)
       begin
         OpenProject(AProjectFile);
@@ -117,11 +118,12 @@ var
   F, Problem: string;
   P: TProject;
 begin
+  { The project named on the command line; else, by the startup setting,
+    the last one opened or the start window's list. }
   F := '';
   if ParamCount() >= 1 then
-    F := ProjectFileOf(ParamStr(1))
-  else if FileExists(JoinPath(GetCurrentDir(), 'project.xml')) then
-    F := JoinPath(GetCurrentDir(), 'project.xml');
+    F := ProjectFileOf(ParamStr(1));
+  F := StartupProject(F, Settings, Fs);
   Problem := '';
   if F <> '' then
   begin
@@ -129,7 +131,7 @@ begin
     if P <> nil then
       Exit(NewMainWindow(P));
   end;
-  Result := TStartWindow.Create(App, Problem, GetCurrentDir(),
+  Result := TStartWindow.Create(App, Problem, GetCurrentDir(), Settings.RecentProjects,
     procedure (const AProjectFile: string)
     begin
       OpenProject(AProjectFile);

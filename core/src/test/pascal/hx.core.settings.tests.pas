@@ -21,6 +21,9 @@ type
     procedure TestBadFileGivesDefaults;
     procedure TestAppearance;
     procedure TestResolveAppearance;
+    procedure TestStartup;
+    procedure TestStartupProject;
+    procedure TestAssignCopiesEverything;
   end;
 
 implementation
@@ -120,6 +123,59 @@ begin
   AssertEquals('dark', Resolved(apDark, False, True));
   AssertEquals('contrast light', Resolved(apHighContrastLight, True, False));
   AssertEquals('contrast dark', Resolved(apHighContrastDark, False, False));
+end;
+
+procedure TSettingsTests.TestStartup;
+var
+  F: TMemoryFileSystem;
+  S: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  AssertTrue('the last project reopens by default', S.Startup = suReopenLast);
+  S.Startup := suShowProjects;
+  SaveSettings(F, '/c/settings.json', S);
+  AssertTrue(LoadSettings(F, '/c/settings.json').Startup = suShowProjects);
+end;
+
+{ The project to open at start: the one asked for, else (by the setting)
+  the most recent that still exists; '' for the start window. }
+procedure TSettingsTests.TestStartupProject;
+var
+  F: TMemoryFileSystem;
+  S: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  F.AddFile('/p/b/project.xml', '<project/>');
+  S := TIdeSettings.Create();
+  AssertEquals('nothing recent', '', StartupProject('', S, F));
+  S.AddRecentProject('/p/b/project.xml');
+  S.AddRecentProject('/p/gone/project.xml');
+  AssertEquals('the most recent that exists', '/p/b/project.xml', StartupProject('', S, F));
+  AssertEquals('asked for wins', '/p/x/project.xml', StartupProject('/p/x/project.xml', S, F));
+  S.Startup := suShowProjects;
+  AssertEquals('the start window', '', StartupProject('', S, F));
+  AssertEquals('asked for still wins', '/p/x/project.xml', StartupProject('/p/x/project.xml', S, F));
+end;
+
+procedure TSettingsTests.TestAssignCopiesEverything;
+var
+  S, C: TIdeSettings;
+begin
+  S := TIdeSettings.Create();
+  S.OpenProject := opAsk;
+  S.Appearance := apDark;
+  S.Startup := suShowProjects;
+  S.AddRecentProject('/p/a/project.xml');
+  C := TIdeSettings.Create();
+  C.AddRecentProject('/p/old/project.xml');
+  C.Assign(S);
+  AssertTrue(C.OpenProject = opAsk);
+  AssertTrue(C.Appearance = apDark);
+  AssertTrue(C.Startup = suShowProjects);
+  AssertEquals(1, C.RecentProjects.Count);
+  AssertEquals('/p/a/project.xml', C.RecentProjects[0]);
+  AssertTrue('a copy of the list', C.RecentProjects <> S.RecentProjects);
 end;
 
 initialization

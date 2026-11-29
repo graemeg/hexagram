@@ -25,6 +25,8 @@ type
     procedure TestOwnerOfAPath;
     procedure TestSessionRoundTrip;
     procedure TestMissingSessionIsEmpty;
+    procedure TestSessionDebuggerAndLayout;
+    procedure TestSessionPathsAreRelative;
   end;
 
 implementation
@@ -143,6 +145,64 @@ begin
   R := LoadSession(TMemoryFileSystem.Create(), '/nowhere');
   AssertEquals(0, R.Files.Count);
   AssertEquals(-1, R.Active);
+  AssertEquals(0, R.Breakpoints.Count);
+  AssertEquals(0, R.Watches.Count);
+  AssertTrue('stop on exceptions by default', R.CatchExceptions);
+  AssertEquals('the default side width', 0, Round(R.SideWidth));
+  AssertEquals('no bottom tool window', -1, R.BottomPage);
+end;
+
+{ The debugger's state (breakpoints with their conditions, watches, stop
+  on exceptions) and the layout (the side pane's width, the bottom tool
+  window shown) are kept too. }
+procedure TProjectFilesTests.TestSessionDebuggerAndLayout;
+var
+  F: TMemoryFileSystem;
+  S, R: TSession;
+begin
+  F := Fs();
+  S := TSession.Create();
+  S.AddBreakpoint('/w/app/src/main/pascal/App.pas', 18, '');
+  S.AddBreakpoint('/w/app/src/main/pascal/App.pas', 10, 'I > 2');
+  S.Watches.Add('N + 1');
+  S.CatchExceptions := False;
+  S.SideWidth := 312;
+  S.BottomPage := 3;
+  SaveSession(F, '/w/app', S);
+  R := LoadSession(F, '/w/app');
+  AssertEquals(2, R.Breakpoints.Count);
+  AssertEquals('/w/app/src/main/pascal/App.pas', R.Breakpoints[0].Path);
+  AssertEquals('0-based, as kept', 18, R.Breakpoints[0].Line);
+  AssertEquals('', R.Breakpoints[0].Condition);
+  AssertEquals('I > 2', R.Breakpoints[1].Condition);
+  AssertEquals('N + 1', R.Watches[0]);
+  AssertFalse(R.CatchExceptions);
+  AssertEquals(312, Round(R.SideWidth));
+  AssertEquals(3, R.BottomPage);
+end;
+
+{ Paths inside the project are stored relative to it, so the session
+  follows the project when it moves; others stay absolute. }
+procedure TProjectFilesTests.TestSessionPathsAreRelative;
+var
+  F: TMemoryFileSystem;
+  S, R: TSession;
+  Text: string;
+begin
+  F := Fs();
+  S := TSession.Create();
+  S.AddFile('/w/app/src/main/pascal/App.pas', 0, 0);
+  S.AddFile('/repo/lib/lib.pas', 0, 0);
+  S.AddBreakpoint('/w/app/src/main/pascal/App.pas', 4, '');
+  SaveSession(F, '/w/app', S);
+  Text := F.ReadText('/w/app/.ide/session.json');
+  AssertTrue(Text, Pos('"src/main/pascal/App.pas"', Text) >= 0);
+  AssertTrue(Text, Pos('"/repo/lib/lib.pas"', Text) >= 0);
+  F.AddFile('/moved/app/.ide/session.json', Text);
+  R := LoadSession(F, '/moved/app');
+  AssertEquals('/moved/app/src/main/pascal/App.pas', R.Files[0].Path);
+  AssertEquals('/repo/lib/lib.pas', R.Files[1].Path);
+  AssertEquals('/moved/app/src/main/pascal/App.pas', R.Breakpoints[0].Path);
 end;
 
 initialization

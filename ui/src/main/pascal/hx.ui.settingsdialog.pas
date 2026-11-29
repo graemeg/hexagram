@@ -31,6 +31,7 @@ type
     FList: TListView;
     FSystem, FLight, FDark, FContrastLight, FContrastDark: TRadioButton;
     FSame, FNew, FAsk: TRadioButton;
+    FReopenLast, FShowRecent: TRadioButton;
     FKeymaps: TComboBox;
     FKeymapIds: TList<string>;
     FOnApply: TSettingsApplyProc;
@@ -50,6 +51,8 @@ type
     property SameWindow: TRadioButton read FSame;
     property NewWindow: TRadioButton read FNew;
     property AskEachTime: TRadioButton read FAsk;
+    property ReopenLastProject: TRadioButton read FReopenLast;
+    property ShowRecentProjects: TRadioButton read FShowRecent;
     property KeymapList: TComboBox read FKeymaps;
     property OnApply: TSettingsApplyProc read FOnApply write FOnApply;
   end;
@@ -80,9 +83,7 @@ begin
   inherited Create('Settings');
   { A copy, so Cancel leaves the settings as they were. }
   FSettings := TIdeSettings.Create();
-  FSettings.OpenProject := ASettings.OpenProject;
-  FSettings.Appearance := ASettings.Appearance;
-  FSettings.RecentProjects.AddRange(ASettings.RecentProjects);
+  FSettings.Assign(ASettings);
   FPages := TList<TWidget>.Create();
   FKeymapIds := TList<string>.Create();
 
@@ -135,6 +136,14 @@ begin
     opNewWindow: FNew.Checked := True;
     opAsk: FAsk.Checked := True;
   end;
+  L := TLabel.Create(Page, 'When Hexagram starts without a project named:');
+  L.Layout.HAlign := alStart;
+  FReopenLast := TRadioButton.Create(Page, 'Reopen the last project', 'startup');
+  FShowRecent := TRadioButton.Create(Page, 'Show the recent projects', 'startup');
+  if FSettings.Startup = suShowProjects then
+    FShowRecent.Checked := True
+  else
+    FReopenLast.Checked := True;
   FTitles.Add('System Settings');
   FPages.Add(Page);
 
@@ -186,6 +195,10 @@ begin
     FSettings.OpenProject := opAsk
   else
     FSettings.OpenProject := opSameWindow;
+  if FShowRecent.Checked then
+    FSettings.Startup := suShowProjects
+  else
+    FSettings.Startup := suReopenLast;
   if FLight.Checked then
     FSettings.Appearance := apLight
   else if FDark.Checked then

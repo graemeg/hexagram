@@ -631,7 +631,9 @@ IDE side::
 `ide-debug` holds sessions (state machine from Maximus), breakpoints
 (persisted per project; moved with edits by tracking document changes),
 watches, and the DAP client.  `ide-ui` provides the Debug tool window
-(Frames, Threads, Variables, Watches, Console), the execution point and
+(as IntelliJ IDEA's: Threads & Variables, with the frames beside one tree
+of the evaluation, watches, parameters, locals and globals; and the
+Console), the execution point and
 breakpoint gutter markers, Evaluate Expression, and, after the syntax tree
 exists, inline values and hover evaluation.
 

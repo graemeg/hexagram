@@ -35,8 +35,12 @@ type
     Line: Int;
   end;
 
+  { A routine's parameter, one of its other locals, or a global. }
+  TDebugVariableKind = (dvkLocal, dvkParameter, dvkGlobal);
+
   TDebugVariable = record
     Scope: string;
+    Kind: TDebugVariableKind;
     Name: string;
     Value: string;
     TypeName: string;
@@ -95,6 +99,9 @@ type
     FExitCode: Int;
     FCatchExceptions: Boolean;
     FWatches: TList<TWatchValue>;
+    { Each scope's kind of variable, by scope name, from the last scopes
+      answer. }
+    FScopeKinds: TDictionary<string, TDebugVariableKind>;
     { A Run to Cursor's temporary breakpoint, until the next stop. }
     FRunToPath: string;
     FRunToLine: Int;
@@ -221,6 +228,7 @@ begin
   FFrames := TList<TDebugFrame>.Create();
   FVariables := TList<TDebugVariable>.Create();
   FWatches := TList<TWatchValue>.Create();
+  FScopeKinds := TDictionary<string, TDebugVariableKind>.Create();
   FCatchExceptions := True;
   FRunToLine := -1;
   FState := dbsNone;
@@ -466,6 +474,7 @@ var
   S, A: TJSONObject;
 begin
   FVariables.Clear();
+  FScopeKinds.Clear();
   L := Arr(ABody, 'scopes');
   if L = nil then
     Exit;
@@ -474,6 +483,13 @@ begin
     S := Obj(L[I]);
     if Num(S, 'variablesReference', 0) <= 0 then
       Continue;
+    { DAP's hints name arguments and locals; globals have none. }
+    if Str(S, 'presentationHint') = 'arguments' then
+      FScopeKinds[Str(S, 'name')] := dvkParameter
+    else if (Str(S, 'presentationHint') = 'globals') or SameText(Str(S, 'name'), 'Globals') then
+      FScopeKinds[Str(S, 'name')] := dvkGlobal
+    else
+      FScopeKinds[Str(S, 'name')] := dvkLocal;
     A := TJSONObject.Create();
     A.Add('variablesReference', Int64(Num(S, 'variablesReference', 0)));
     Send('variables', A, Str(S, 'name'));
@@ -493,6 +509,8 @@ begin
     begin
       V := Obj(L[I]);
       Var_.Scope := AScope;
+      if not FScopeKinds.TryGetValue(AScope, Var_.Kind) then
+        Var_.Kind := dvkLocal;
       Var_.Name := Str(V, 'name');
       Var_.Value := Str(V, 'value');
       Var_.TypeName := Str(V, 'type');

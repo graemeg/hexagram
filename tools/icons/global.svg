@@ -1,0 +1,6 @@
+<!-- Hexagram's global variable icon, drawn in the style of the IntelliJ Platform New UI node icons (parameter, variable). Apache-2.0 WITH Swift-exception. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="8" cy="8" r="6.5" fill="#FFF4EB" stroke="#E66D17"/>
+<ellipse cx="7.75" cy="7.6" rx="1.85" ry="2.1" stroke="#E66D17"/>
+<path d="M9.6 5.2V10.1C9.6 11.3 8.8 11.9 7.75 11.9C7.05 11.9 6.45 11.65 6.1 11.2" stroke="#E66D17"/>
+</svg>

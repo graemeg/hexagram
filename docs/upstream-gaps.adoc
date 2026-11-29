@@ -142,6 +142,7 @@ All on the BlaiseUI `hexagram` branch.
 | C7 | `TSplitter.Collapsed` and `KeepSecondPaneSize`. | Done, `438a492`
 | C8 | `TMenuItem.SetShortcutText`. | Done
 | C9 | `TCodeEditor.SetSelection` and `CentreCaret`. | Done
+| C10 | `TTreeItem.IconTooltip`: a tooltip over a tree item's icon (`TTreeView.TooltipAt`). | Done, `f6ed3e7`
 |===
 
 == PDR (opdebugger)
@@ -171,5 +172,13 @@ All on the BlaiseUI `hexagram` branch.
 | Debug panel Step Into from `Log(s);` took many clicks to reach `Log`'s
   first line.  Now one click; source-level stepping only (an instruction
   granularity awaits a disassembly view).
-| Fixed, uncommitted; test `integration-blaise/test_42_step_into_managed`
+| Fixed, opdebugger `fbe648f`; test `integration-blaise/test_42_step_into_managed`
+| D3
+| `pdr-dap` reported a routine's parameters among its locals: the OPDF
+  reader skipped the `recParameter` records Blaise emits.
+| The Debug tool window's (p) icon for parameters.  The reader now marks
+  a scope's locals named by its parameter records, and `pdr-dap` answers
+  `scopes` with an Arguments scope (presentation hint `arguments`) before
+  Locals and Globals.
+| Fixed, opdebugger `7d6b7de`; test `dap-integration/dap_scopes_test.py`
 |===

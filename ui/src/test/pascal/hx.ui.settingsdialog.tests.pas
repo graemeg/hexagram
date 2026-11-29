@@ -29,6 +29,7 @@ type
     procedure TestPages;
     procedure TestAppearanceChoice;
     procedure TestOpenProjectChoice;
+    procedure TestStartupChoice;
     procedure TestKeymap;
     procedure TestCancelChangesNothing;
   end;
@@ -96,6 +97,18 @@ begin
   Dlg.Done(drOK);
   AssertTrue(FApplied <> nil);
   AssertTrue(FApplied.OpenProject = opAsk);
+end;
+
+procedure TSettingsDialogTests.TestStartupChoice;
+var
+  Dlg: TSettingsDialog;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertTrue('the default', Dlg.ReopenLastProject.Checked);
+  Dlg.ShowRecentProjects.Checked := True;
+  AssertFalse('one choice at a time', Dlg.ReopenLastProject.Checked);
+  Dlg.Done(drOK);
+  AssertTrue(FApplied.Startup = suShowProjects);
 end;
 
 procedure TSettingsDialogTests.TestKeymap;

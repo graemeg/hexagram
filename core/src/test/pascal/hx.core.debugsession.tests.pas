@@ -45,6 +45,7 @@ type
     procedure TestHandshake;
     procedure TestLaunchFailure;
     procedure TestStopFetchesStackAndVariables;
+    procedure TestVariableKinds;
     procedure TestStepping;
     procedure TestSelectFrame;
     procedure TestEvaluate;
@@ -228,7 +229,35 @@ begin
   AssertEquals('N', FSession.Variables[0].Name);
   AssertEquals('3', FSession.Variables[0].Value);
   AssertEquals('Locals', FSession.Variables[0].Scope);
+  AssertTrue('an adapter without hints: a local', FSession.Variables[0].Kind = dvkLocal);
   AssertTrue('the view hears of it', FView.Changes > 0);
+end;
+
+{ A variable's kind comes from its scope's presentation hint (a routine's
+  Arguments, its Locals), or the scope's name for globals; not from the
+  order the answers arrive in. }
+procedure TDebugSessionTests.TestVariableKinds;
+begin
+  NewSession(False);
+  FSession.Start();
+  Reply('initialize', '{}');
+  Reply('launch', '{}');
+  Event('initialized', '{}');
+  Reply('setBreakpoints', '{"breakpoints": [{"verified": true, "line": 12}]}');
+  Reply('configurationDone', '{}');
+  Event('stopped', '{"reason": "breakpoint", "threadId": 1}');
+  Reply('stackTrace', '{"stackFrames": [{"id": 0, "name": "Log", "line": 12, "source": {"path": "/w/A.pas"}}]}');
+  Reply('scopes', '{"scopes": [' +
+    '{"name": "Arguments", "presentationHint": "arguments", "variablesReference": 2000000},' +
+    '{"name": "Locals", "presentationHint": "locals", "variablesReference": 1},' +
+    '{"name": "Globals", "variablesReference": 1000000}]}');
+  Reply('variables', '{"variables": [{"name": "P", "value": "1", "variablesReference": 0}]}');
+  Reply('variables', '{"variables": [{"name": "LS", "value": "2", "variablesReference": 0}]}');
+  Reply('variables', '{"variables": [{"name": "S", "value": "3", "variablesReference": 0}]}');
+  AssertEquals(3, FSession.Variables.Count);
+  AssertTrue('a parameter', FSession.Variables[0].Kind = dvkParameter);
+  AssertTrue('a local', FSession.Variables[1].Kind = dvkLocal);
+  AssertTrue('a global', FSession.Variables[2].Kind = dvkGlobal);
 end;
 
 procedure TDebugSessionTests.TestStepping;

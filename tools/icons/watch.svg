@@ -1,0 +1,8 @@
+<!-- Hexagram's watch (spectacles) icon, drawn in the style of the IntelliJ Platform New UI icons. Apache-2.0 WITH Swift-exception. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="4.5" cy="9.5" r="2.5" stroke="#6C707E"/>
+<circle cx="11.5" cy="9.5" r="2.5" stroke="#6C707E"/>
+<path d="M7 9.3C7.6 8.7 8.4 8.7 9 9.3" stroke="#6C707E"/>
+<path d="M2.2 8.6L3.4 4.5H4.6" stroke="#6C707E" stroke-linecap="round"/>
+<path d="M13.8 8.6L12.6 4.5H11.4" stroke="#6C707E" stroke-linecap="round"/>
+</svg>

@@ -6,8 +6,8 @@
   See LICENSE file in the project root for full license terms.
 }
 { The IDE's own settings, the same for every project (docs/plan.adoc:
-  ~/.config/<ide>/): the appearance, how another project is opened, and
-  the projects opened recently.  A file that is missing or unreadable gives the
+  ~/.config/<ide>/): the appearance, how another project is opened, what
+  opens at start, and the projects opened recently.  A file that is missing or unreadable gives the
   defaults. }
 
 unit hx.core.settings;
@@ -24,14 +24,21 @@ type
   { The IDE's colours: the system's (dark mode and increased contrast,
     followed as they change), or a theme chosen here. }
   TAppearance = (apSystem, apLight, apDark, apHighContrastLight, apHighContrastDark);
+  { At start without a project named: the last project, or the start
+    window's list of recent ones. }
+  TStartupMode = (suReopenLast, suShowProjects);
 
   TIdeSettings = class
   public
     OpenProject: TOpenProjectMode;
     Appearance: TAppearance;
+    Startup: TStartupMode;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
+    { Every setting of ASource (the recent projects as a copy of its
+      list); one place, so a new setting cannot be left out. }
+    procedure Assign(ASource: TIdeSettings);
     procedure AddRecentProject(const AProjectFile: string);
   end;
 
@@ -39,6 +46,10 @@ type
 function DefaultSettingsPath(): string;
 function LoadSettings(AFs: IFileSystem; const APath: string): TIdeSettings;
 procedure SaveSettings(AFs: IFileSystem; const APath: string; ASettings: TIdeSettings);
+{ The project file to open at start: AAsked (named on the command line)
+  when given; else, reopening the last, the most recent that still
+  exists; '' for the start window. }
+function StartupProject(const AAsked: string; ASettings: TIdeSettings; AFs: IFileSystem): string;
 { The theme an appearance means, given the system's dark mode and
   increased contrast. }
 procedure ResolveAppearance(AAppearance: TAppearance; ASystemDark, ASystemContrast: Boolean;
@@ -54,12 +65,22 @@ const
   ModeNames: array[opSameWindow..opAsk] of string = ('sameWindow', 'newWindow', 'ask');
   AppearanceNames: array[apSystem..apHighContrastDark] of string = ('system', 'light', 'dark',
     'highContrastLight', 'highContrastDark');
+  StartupNames: array[suReopenLast..suShowProjects] of string = ('reopenLast', 'showProjects');
 
 constructor TIdeSettings.Create();
 begin
   OpenProject := opSameWindow;
   Appearance := apSystem;
   RecentProjects := TList<string>.Create();
+end;
+
+procedure TIdeSettings.Assign(ASource: TIdeSettings);
+begin
+  OpenProject := ASource.OpenProject;
+  Appearance := ASource.Appearance;
+  Startup := ASource.Startup;
+  RecentProjects.Clear();
+  RecentProjects.AddRange(ASource.RecentProjects);
 end;
 
 procedure TIdeSettings.AddRecentProject(const AProjectFile: string);
@@ -90,6 +111,7 @@ var
   Root: TJSONObject;
   M: TOpenProjectMode;
   A: TAppearance;
+  St: TStartupMode;
   L: TJSONArray;
   I: Int;
 begin
@@ -115,6 +137,11 @@ begin
     for A := apSystem to apHighContrastDark do
       if V.AsString = AppearanceNames[A] then
         Result.Appearance := A;
+  V := Root.Find('startup');
+  if (V <> nil) and (V.JSONType = jtString) then
+    for St := suReopenLast to suShowProjects do
+      if V.AsString = StartupNames[St] then
+        Result.Startup := St;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -134,11 +161,26 @@ begin
   Root := TJSONObject.Create();
   Root.Add('openProject', ModeNames[ASettings.OpenProject]);
   Root.Add('appearance', AppearanceNames[ASettings.Appearance]);
+  Root.Add('startup', StartupNames[ASettings.Startup]);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);
   Root.Add('recentProjects', L);
   AFs.WriteText(APath, Root.FormatJSON() + #10);
+end;
+
+function StartupProject(const AAsked: string; ASettings: TIdeSettings; AFs: IFileSystem): string;
+var
+  I: Int;
+begin
+  if AAsked <> '' then
+    Exit(AAsked);
+  Result := '';
+  if ASettings.Startup <> suReopenLast then
+    Exit;
+  for I := 0 to ASettings.RecentProjects.Count - 1 do
+    if AFs.Exists(ASettings.RecentProjects[I]) then
+      Exit(ASettings.RecentProjects[I]);
 end;
 
 procedure ResolveAppearance(AAppearance: TAppearance; ASystemDark, ASystemContrast: Boolean;

@@ -333,6 +333,8 @@ type
     property Watcher: IFileWatcher read FWatcher write SetWatcher;
     function StatusText(AIndex: Int): string;
     procedure StoreSession();
+    { The bottom tool window shown (its page), or -1. }
+    function BottomToolWindow(): Int;
     { Run action AId as its key or menu item would; False when unknown. }
     function RunAction(const AId: string): Boolean;
     { Ask for the condition of the breakpoint at the caret (setting one
@@ -2584,6 +2586,7 @@ begin
   FBreakpoints.Toggle(APath, ALine);
   RefreshDecorations(APath);
   FDebug.BreakpointsChanged(APath);
+  StoreSession();
 end;
 
 { Breakpoint dots, and the execution point's arrow and line. }
@@ -2661,7 +2664,7 @@ var
 begin
   Result := TDictionary<string, string>.Create();
   for I := 0 to S.Variables.Count - 1 do
-    if not SameText(S.Variables[I].Scope, 'Globals') and
+    if (S.Variables[I].Kind <> dvkGlobal) and
        not Result.ContainsKey(LowerCase(S.Variables[I].Name)) then
       Result[LowerCase(S.Variables[I].Name)] := S.Variables[I].Value;
 end;
@@ -3288,8 +3291,7 @@ begin
     begin
       if Self = nil then
         Exit;
-      Self.FSettings.OpenProject := ASettings.OpenProject;
-      Self.FSettings.Appearance := ASettings.Appearance;
+      Self.FSettings.Assign(ASettings);
       Self.SaveIdeSettings();
       Self.ApplyAppearance();
       if (AKeymapId <> '') and (AKeymapId <> Self.FKeymapId) then
@@ -3498,6 +3500,7 @@ begin
       Self.FBreakpoints.SetCondition(Path, Line, Trim(AText));
       Self.RefreshDecorations(Path);
       Self.FDebug.BreakpointsChanged(Path);
+      Self.StoreSession();
     end);
 end;
 
@@ -4052,6 +4055,7 @@ begin
       Self.FDebug.CatchExceptions := not Self.FDebug.CatchExceptions;
       if Self.FCatchItem <> nil then
         Self.FCatchItem.Checked := Self.FDebug.CatchExceptions;
+      Self.StoreSession();
     end);
   FActions.Add('debug.evaluate', 'Evaluate Expression…', procedure [Weak Self] ()
     begin
@@ -4345,8 +4349,9 @@ end;
 procedure THexagramWindow.StoreSession();
 var
   S: TSession;
-  I: Int;
+  I, L: Int;
   D: TEditorDoc;
+  P: string;
 begin
   S := TSession.Create();
   S.Keymap := FKeymapId;
@@ -4357,12 +4362,28 @@ begin
     D := FEditors.Doc(I);
     S.AddFile(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col);
   end;
+  for P in FBreakpoints.Paths() do
+    for L in FBreakpoints.Lines(P) do
+      S.AddBreakpoint(P, L, FBreakpoints.Condition(P, L));
+  for P in FDebug.WatchExpressions() do
+    S.Watches.Add(P);
+  S.CatchExceptions := FDebug.CatchExceptions;
+  S.SideWidth := FSide.Position;
+  S.BottomPage := BottomToolWindow();
   try
     SaveSession(FFs, FProject.ProjectDir, S);
   except
     on E: EFileError do
       ;
   end;
+end;
+
+function THexagramWindow.BottomToolWindow(): Int;
+begin
+  if FWork.Collapsed = scNone then
+    Result := FBottom.Current
+  else
+    Result := -1;
 end;
 
 procedure THexagramWindow.RestoreSession();
@@ -4374,11 +4395,34 @@ begin
   if (S.Keymap <> '') and (S.Keymap <> FKeymapId) then
     UseKeymap(S.Keymap);
   FLastRun := S.RunConfig;
+  { The debugger's state first: the editors opened next show the
+    breakpoints. }
+  for I := 0 to S.Breakpoints.Count - 1 do
+    if S.Breakpoints[I].Condition <> '' then
+      FBreakpoints.SetCondition(S.Breakpoints[I].Path, S.Breakpoints[I].Line, S.Breakpoints[I].Condition)
+    else if not FBreakpoints.Has(S.Breakpoints[I].Path, S.Breakpoints[I].Line) then
+      FBreakpoints.Toggle(S.Breakpoints[I].Path, S.Breakpoints[I].Line);
+  for I := 0 to S.Watches.Count - 1 do
+    FDebug.AddWatch(S.Watches[I]);
+  FDebug.CatchExceptions := S.CatchExceptions;
+  if FCatchItem <> nil then
+    FCatchItem.Checked := S.CatchExceptions;
+  if S.SideWidth > 0 then
+    FSide.Position := S.SideWidth;
+  if (S.BottomPage >= 0) and (S.BottomPage < FBottom.TabCount()) then
+    ShowBottom(S.BottomPage);
   for I := 0 to S.Files.Count - 1 do
     if FFs.Exists(S.Files[I].Path) then
       FEditors.Open(S.Files[I].Path, S.Files[I].Line, S.Files[I].Col);
   if (S.Active >= 0) and (S.Active < FEditors.DocCount()) then
     FEditors.Tabs.Current := S.Active;
+  for I := 0 to FEditors.DocCount() - 1 do
+    RefreshDecorations(FEditors.Doc(I).Path);
+  { Saved as they change, so a quit that skips closing keeps them. }
+  FDebug.WatchesChanged.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.StoreSession();
+    end);
 end;
 
 end.

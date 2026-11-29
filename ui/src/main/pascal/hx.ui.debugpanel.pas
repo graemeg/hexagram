@@ -7,10 +7,12 @@
 }
 { The Debug tool window (Alt+5): builds a run configuration's module with
   the debug profile, starts the debug adapter (pdr-dap) and drives a
-  TDebugSession through it.  Shows the state, the frames (activating one
-  selects it), the selected frame's variables, watched expressions (kept
-  from one session to the next), the program's output, and an Evaluate
-  field.
+  TDebugSession through it.  Laid out as IntelliJ IDEA's: a tool bar (the
+  stepping actions, the two views, the state), then either Threads &
+  Variables (the frames, activating one selects it, beside an Evaluate
+  field over one tree of the last evaluation, the watched expressions,
+  kept from one session to the next, and the selected frame's parameters,
+  locals and globals) or the Console (the program's output).
 
   A worker thread (TDebugJob) builds, starts the adapter and reads it:
   complete DAP messages and stderr text are posted to the UI thread, where
@@ -25,8 +27,8 @@ uses
   bui.core.signals, bui.platform,
   bui.toolkit.widget, bui.toolkit.layouts,
   bui.platform.events,
-  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.views, bui.widgets.codeedit,
-  hx.core.process, hx.core.dap, hx.core.breakpoints, hx.core.debugsession,
+  bui.widgets.basic, bui.widgets.controls, bui.widgets.edit, bui.widgets.containers, bui.widgets.views, bui.widgets.codeedit,
+  hx.core.process, hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.core.consolefilter,
   hx.project.buildtool, hx.project.runconfig;
 
 type
@@ -67,15 +69,24 @@ type
       const AProjectFile, AModule: string; const AProfiles: TArgs; const ASpec: TProcessSpec; const ACallbacks: TDebugCallbacks);
   end;
 
+  { The panel's two views. }
+  TDebugPanelView = (dpvVariables, dpvConsole);
+
   TDebugPanel = class(TVBox, IDebugView)
   private
     FTool: IBuildTool;
     FLauncher: IProcessLauncher;
     FProjectFile, FAdapter: string;
     FBreakpoints: TBreakpoints;
-    FStatus, FEvalResult: TLabel;
-    FFrames, FVariables, FWatches: TListView;
-    FFrameModel, FVarModel, FWatchModel: TStringListModel;
+    FStatus: TLabel;
+    FFrames: TListView;
+    FFrameModel: TStringListModel;
+    FVariables: TTreeView;
+    FPages: TTabControl;
+    FVariablesButton, FConsoleButton: TToolButton;
+    { The last evaluation, shown at the top of the tree; '' for none. }
+    FEvalText: string;
+    FConsoleFilter: TConsoleFilter;
     FWatchExprs: TList<string>;
     FCatchExceptions: Boolean;
     FConsole: TCodeEditor;
@@ -93,8 +104,13 @@ type
     procedure JobBuildFailed(AJob: TDebugJob; const AResult: TProcessResult);
     procedure JobFinished(AJob: TDebugJob; const AStatus: string);
     procedure ShowState();
-    procedure ShowWatches();
+    procedure ShowTree();
+    function AddRow(const AIcon, AText, ADetail: string): TTreeItem;
+    function EvalRowShown(): Boolean;
+    function RowsText(AWithIcons: Boolean; AFirst, ACount: Int): string;
     procedure SetCatchExceptions(AValue: Boolean);
+    function GetView(): TDebugPanelView;
+    procedure SetView(AValue: TDebugPanelView);
   protected
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
@@ -106,6 +122,8 @@ type
     Resumed: TNotifySignal;
     { The session's state, frames or variables changed. }
     Changed: TNotifySignal;
+    { A watch was added or removed. }
+    WatchesChanged: TNotifySignal;
     constructor Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
       const AProjectFile, AAdapter: string; ABreakpoints: TBreakpoints);
     procedure Debug(AConfig: TRunConfig);
@@ -122,6 +140,12 @@ type
     procedure RemoveWatch(AIndex: Int);
     { One line per watch: "expression = value" when paused. }
     function WatchesText(): string;
+    { The watched expressions. }
+    function WatchExpressions(): TList<string>;
+    { One line per row of the variables tree: its icon's name and text. }
+    function TreeText(): string;
+    { One line per frame, as shown. }
+    function FramesText(): string;
     procedure BreakpointsChanged(const APath: string);
     { The adapter or its build is running. }
     function Active(): Boolean;
@@ -137,8 +161,10 @@ type
     procedure Output(const AText: string; AError: Boolean);
     procedure Evaluated(const AExpression, AResult: string; AOk: Boolean);
     property Frames: TListView read FFrames;
-    property Variables: TListView read FVariables;
-    property Watches: TListView read FWatches;
+    { The last evaluation, the watches, then the selected frame's
+      parameters, locals and globals. }
+    property Variables: TTreeView read FVariables;
+    property View: TDebugPanelView read GetView write SetView;
     { Stop when the program raises an exception; on by default. }
     property CatchExceptions: Boolean read FCatchExceptions write SetCatchExceptions;
   end;
@@ -150,6 +176,19 @@ uses
 
 const
   ReadTimeoutMs = 100;
+
+type
+  { A variables tree row's icon name (TreeText reports it). }
+  TRowIcon = class
+  public
+    Name: string;
+    constructor Create(const AName: string);
+  end;
+
+constructor TRowIcon.Create(const AName: string);
+begin
+  Name := AName;
+end;
 
 { ---------------------------------------------------------------------------
   TDebugJob
@@ -287,10 +326,11 @@ end;
 constructor TDebugPanel.Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
   const AProjectFile, AAdapter: string; ABreakpoints: TBreakpoints);
 var
-  Bar, Body, EvalRow: THBox;
-  Left, Right, WatchCol: TVBox;
+  Bar, EvalRow: THBox;
+  Right: TVBox;
+  Split: TSplitter;
   B: TToolButton;
-  Head: TLabel;
+  Sep: TSeparator;
 begin
   inherited Create(AParent);
   FTool := ATool;
@@ -299,11 +339,13 @@ begin
   FAdapter := AAdapter;
   FBreakpoints := ABreakpoints;
   FWatchExprs := TList<string>.Create();
+  FConsoleFilter := TConsoleFilter.Create();
   FCatchExceptions := True;
   BuildFailed := TSignal<TProcessResult>.Create();
   FrameSelected := TSignal<Int>.Create();
   Resumed := TNotifySignal.Create();
   Changed := TNotifySignal.Create();
+  WatchesChanged := TNotifySignal.Create();
   Padding := TInsets.Uniform(4);
   Spacing := 4;
 
@@ -333,24 +375,37 @@ begin
   B.Icon := Icon('stop');
   B.IconOnly := True;
   B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.Stop(); end);
+  Sep := TSeparator.Create(Bar, orVertical);
+  Sep.Layout.Margin := TInsets.Create(4, 4, 4, 4);
+  { The two views, as a segmented choice. }
+  FVariablesButton := TToolButton.Create(Bar, 'Threads & Variables');
+  FVariablesButton.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.View := dpvVariables;
+    end);
+  FConsoleButton := TToolButton.Create(Bar, 'Console');
+  FConsoleButton.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.View := dpvConsole;
+    end);
   FStatus := TLabel.Create(Bar, 'Not debugging');
   FStatus.ColorRole := crTextSecondary;
   FStatus.Layout.Stretch := 1;
   FStatus.Layout.HAlign := alStart;
 
-  Body := THBox.Create(Self);
-  Body.Spacing := 8;
-  Body.Layout.Stretch := 1;
-  Left := TVBox.Create(Body);
-  Left.Layout.Stretch := 1;
-  Head := TLabel.Create(Left, 'Frames');
-  Head.TextStyle := tsBodyStrong;
-  Head.Layout.HAlign := alStart;
+  FPages := TTabControl.Create(Self);
+  FPages.TabsVisible := False;
+  FPages.Layout.Stretch := 1;
+
+  { Threads & Variables: the frames beside the variables. }
+  Split := TSplitter.Create(nil, orHorizontal);
+  Split.AccessibleName := 'Frames and variables';
+  Split.Position := 240;
+  Split.MinPaneSize := 120;
   FFrameModel := TStringListModel.Create();
-  FFrames := TListView.Create(Left);
+  FFrames := TListView.Create(Split);
   FFrames.Model := FFrameModel;
   FFrames.AccessibleName := 'Frames';
-  FFrames.Layout.Stretch := 1;
   FFrames.Activated.Connect(procedure [Weak Self] (AIndex: Int)
     begin
       if (Self <> nil) and (Self.FSession <> nil) then
@@ -359,21 +414,13 @@ begin
         Self.FrameSelected.Emit(AIndex);
       end;
     end);
-  Right := TVBox.Create(Body);
-  Right.Layout.Stretch := 2;
-  Head := TLabel.Create(Right, 'Variables');
-  Head.TextStyle := tsBodyStrong;
-  Head.Layout.HAlign := alStart;
-  FVarModel := TStringListModel.Create();
-  FVariables := TListView.Create(Right);
-  FVariables.Model := FVarModel;
-  FVariables.AccessibleName := 'Variables';
-  FVariables.Layout.Stretch := 1;
+  Right := TVBox.Create(Split);
+  Right.Spacing := 4;
   EvalRow := THBox.Create(Right);
-  EvalRow.Spacing := 6;
+  EvalRow.Spacing := 4;
   FEvalInput := TEdit.Create(EvalRow);
   FEvalInput.AccessibleName := 'Evaluate';
-  FEvalInput.Placeholder := 'Evaluate an expression (Enter)';
+  FEvalInput.Placeholder := 'Evaluate expression (Enter) or add a watch (Shift+Enter)';
   FEvalInput.Layout.Stretch := 1;
   B := TToolButton.Create(EvalRow, 'Add to Watches');
   B.Icon := Icon('add');
@@ -383,24 +430,32 @@ begin
       if (Self <> nil) and (Self.FEvalInput.Text <> '') then
         Self.AddWatch(Self.FEvalInput.Text);
     end);
-  FEvalResult := TLabel.Create(EvalRow, '');
-  FEvalResult.Layout.HAlign := alStart;
+  FVariables := TTreeView.Create(Right);
+  FVariables.AccessibleName := 'Variables';
+  FVariables.Layout.Stretch := 1;
+  FPages.AddTab('Threads & Variables', Split);
 
-  WatchCol := TVBox.Create(Body);
-  WatchCol.Layout.Stretch := 1;
-  Head := TLabel.Create(WatchCol, 'Watches');
-  Head.TextStyle := tsBodyStrong;
-  Head.Layout.HAlign := alStart;
-  FWatchModel := TStringListModel.Create();
-  FWatches := TListView.Create(WatchCol);
-  FWatches.Model := FWatchModel;
-  FWatches.AccessibleName := 'Watches';
-  FWatches.Layout.Stretch := 1;
-
-  FConsole := TCodeEditor.Create(Self);
+  { Console: the program's output. }
+  FConsole := TCodeEditor.Create(nil);
   FConsole.AccessibleName := 'Debug console';
   FConsole.ReadOnly := True;
-  FConsole.Layout.Stretch := 1;
+  FPages.AddTab('Console', FConsole);
+  SetView(dpvVariables);
+end;
+
+function TDebugPanel.GetView(): TDebugPanelView;
+begin
+  if FPages.Current = 1 then
+    Result := dpvConsole
+  else
+    Result := dpvVariables;
+end;
+
+procedure TDebugPanel.SetView(AValue: TDebugPanelView);
+begin
+  FPages.Current := Ord(AValue);
+  FVariablesButton.Checked := AValue = dpvVariables;
+  FConsoleButton.Checked := AValue = dpvConsole;
 end;
 
 procedure TDebugPanel.Debug(AConfig: TRunConfig);
@@ -416,9 +471,10 @@ begin
   FProcess := nil;
   FWasPaused := False;
   FConsole.Text := '';
+  FConsoleFilter := TConsoleFilter.Create();
   FFrameModel.Clear();
-  FVarModel.Clear();
-  FEvalResult.Text := '';
+  FEvalText := '';
+  ShowTree();
   if FTool <> nil then
     FStatus.Text := 'Building ' + AConfig.Module + ' (debug)…'
   else
@@ -489,9 +545,15 @@ begin
 end;
 
 procedure TDebugPanel.JobOutput(AJob: TDebugJob; const AText: string);
+var
+  Shown: string;
 begin
-  if AJob = FJob then
-    Append(AText);
+  if AJob <> FJob then
+    Exit;
+  { The adapter's stderr: the program's output among its diagnostics. }
+  Shown := FConsoleFilter.Feed(AText);
+  if Shown <> '' then
+    Append(Shown);
 end;
 
 procedure TDebugPanel.JobBuildFailed(AJob: TDebugJob; const AResult: TProcessResult);
@@ -499,16 +561,22 @@ begin
   if AJob <> FJob then
     Exit;
   Append(AllOutput(AResult));
+  View := dpvConsole;
   BuildFailed.Emit(AResult);
 end;
 
 procedure TDebugPanel.JobFinished(AJob: TDebugJob; const AStatus: string);
+var
+  Shown: string;
 begin
   AJob.WaitFor();
   if AJob <> FJob then
     Exit;
   FJob := nil;
   FProcess := nil;
+  Shown := FConsoleFilter.Flush();
+  if Shown <> '' then
+    Append(Shown);
   if (FSession <> nil) and (FSession.State <> dbsEnded) then
     FSession.Stop();
   if AStatus <> '' then
@@ -530,29 +598,26 @@ procedure TDebugPanel.ShowState();
 var
   I: Int;
   F: TDebugFrame;
-  V: TDebugVariable;
   Where: string;
 begin
   FFrameModel.Clear();
-  FVarModel.Clear();
-  ShowWatches();
+  ShowTree();
   if FSession = nil then
     Exit;
   for I := 0 to FSession.Frames.Count - 1 do
   begin
     F := FSession.Frames[I];
     if F.Path <> '' then
-      FFrameModel.Add(F.Name + '  ' + BaseName(F.Path) + ':' + IntToStr(F.Line + 1))
+      FFrameModel.Add(F.Name + ':' + IntToStr(F.Line + 1) + ', ' + BaseName(F.Path))
     else
       FFrameModel.Add(F.Name);
   end;
-  for I := 0 to FSession.Variables.Count - 1 do
+  { The selected frame is highlighted. }
+  FFrames.Selection.Clear();
+  if (FSession.SelectedFrame >= 0) and (FSession.SelectedFrame < FFrameModel.RowCount()) then
   begin
-    V := FSession.Variables[I];
-    if V.TypeName <> '' then
-      FVarModel.Add(V.Name + ' = ' + V.Value + '  (' + V.TypeName + ')')
-    else
-      FVarModel.Add(V.Name + ' = ' + V.Value);
+    FFrames.Selection.Select(FSession.SelectedFrame);
+    FFrames.Selection.SetCurrent(FSession.SelectedFrame);
   end;
   case FSession.State of
     dbsStarting: FStatus.Text := 'Starting…';
@@ -576,26 +641,92 @@ begin
   end;
 end;
 
-procedure TDebugPanel.ShowWatches();
+function TDebugPanel.AddRow(const AIcon, AText, ADetail: string): TTreeItem;
+begin
+  Result := FVariables.AddRoot(AText);
+  Result.Icon := Icon(AIcon);
+  { What the icon stands for, shown over it. }
+  if AIcon = 'evaluateExpression' then
+    Result.IconTooltip := 'Evaluated expression'
+  else if AIcon = 'watch' then
+    Result.IconTooltip := 'Watch'
+  else if AIcon = 'parameter' then
+    Result.IconTooltip := 'Parameter'
+  else if AIcon = 'global' then
+    Result.IconTooltip := 'Global variable'
+  else
+    Result.IconTooltip := 'Local variable';
+  Result.Detail := ADetail;
+  { The icon's name, for TreeText. }
+  Result.Data := TRowIcon.Create(AIcon);
+end;
+
+function TDebugPanel.EvalRowShown(): Boolean;
+begin
+  Result := FEvalText <> '';
+end;
+
+{ The tree, top to bottom: the last evaluation, the watches, then the
+  selected frame's parameters, locals and globals. }
+procedure TDebugPanel.ShowTree();
+const
+  KindIcons: array[TDebugVariableKind] of string = ('variable', 'parameter', 'global');
+  Order: array[0..2] of TDebugVariableKind = (dvkParameter, dvkLocal, dvkGlobal);
 var
   I: Int;
   W: TWatchValue;
+  V: TDebugVariable;
+  K: TDebugVariableKind;
+  Row, Current: Int;
 begin
-  FWatchModel.Clear();
+  Current := FVariables.CurrentRow();
+  FVariables.ClearRoots();
+  if EvalRowShown() then
+    AddRow('evaluateExpression', FEvalText, '');
   for I := 0 to FWatchExprs.Count - 1 do
   begin
     if (FSession = nil) or (I >= FSession.WatchCount()) then
     begin
-      FWatchModel.Add(FWatchExprs[I]);
+      AddRow('watch', FWatchExprs[I], '');
       Continue;
     end;
     W := FSession.Watch(I);
     if W.Value = '' then
-      FWatchModel.Add(W.Expression)
+      AddRow('watch', W.Expression, '')
     else if W.Ok then
-      FWatchModel.Add(W.Expression + ' = ' + W.Value)
+      AddRow('watch', W.Expression + ' = ' + W.Value, '')
     else
-      FWatchModel.Add(W.Expression + ': ' + W.Value);
+      AddRow('watch', W.Expression + ': ' + W.Value, '');
+  end;
+  if FSession <> nil then
+    for K in Order do
+      for I := 0 to FSession.Variables.Count - 1 do
+      begin
+        V := FSession.Variables[I];
+        if V.Kind = K then
+          AddRow(KindIcons[V.Kind], V.Name + ' = ' + V.Value, V.TypeName);
+      end;
+  FVariables.ItemsChanged();
+  Row := FVariables.RootCount();
+  if (Current >= 0) and (Current < Row) then
+  begin
+    FVariables.Selection.Select(Current);
+    FVariables.Selection.SetCurrent(Current);
+  end;
+end;
+
+function TDebugPanel.RowsText(AWithIcons: Boolean; AFirst, ACount: Int): string;
+var
+  I: Int;
+  It: TTreeItem;
+begin
+  Result := '';
+  for I := AFirst to AFirst + ACount - 1 do
+  begin
+    It := FVariables.Root(I);
+    if AWithIcons then
+      Result := Result + TRowIcon(It.Data).Name + ' ';
+    Result := Result + It.Text + #10;
   end;
 end;
 
@@ -604,7 +735,8 @@ begin
   FWatchExprs.Add(AExpression);
   if FSession <> nil then
     FSession.AddWatch(AExpression);
-  ShowWatches();
+  ShowTree();
+  WatchesChanged.Emit();
 end;
 
 procedure TDebugPanel.RemoveWatch(AIndex: Int);
@@ -614,16 +746,32 @@ begin
   FWatchExprs.Delete(AIndex);
   if FSession <> nil then
     FSession.RemoveWatch(AIndex);
-  ShowWatches();
+  ShowTree();
+  WatchesChanged.Emit();
 end;
 
 function TDebugPanel.WatchesText(): string;
+begin
+  Result := RowsText(False, Ord(EvalRowShown()), FWatchExprs.Count);
+end;
+
+function TDebugPanel.WatchExpressions(): TList<string>;
+begin
+  Result := FWatchExprs;
+end;
+
+function TDebugPanel.TreeText(): string;
+begin
+  Result := RowsText(True, 0, FVariables.RootCount());
+end;
+
+function TDebugPanel.FramesText(): string;
 var
   I: Int;
 begin
   Result := '';
-  for I := 0 to FWatchModel.RowCount() - 1 do
-    Result := Result + FWatchModel.Text(I) + #10;
+  for I := 0 to FFrameModel.RowCount() - 1 do
+    Result := Result + FFrameModel.Text(I) + #10;
 end;
 
 procedure TDebugPanel.SetCatchExceptions(AValue: Boolean);
@@ -666,9 +814,10 @@ end;
 procedure TDebugPanel.Evaluated(const AExpression, AResult: string; AOk: Boolean);
 begin
   if AOk then
-    FEvalResult.Text := AExpression + ' = ' + AResult
+    FEvalText := AExpression + ' = ' + AResult
   else
-    FEvalResult.Text := AResult;
+    FEvalText := AExpression + ': ' + AResult;
+  ShowTree();
 end;
 
 procedure TDebugPanel.Resume();
@@ -704,7 +853,10 @@ begin
   if FSession <> nil then
     FSession.Evaluate(AExpression)
   else
-    FEvalResult.Text := 'Not debugging';
+  begin
+    FEvalText := 'Not debugging';
+    ShowTree();
+  end;
 end;
 
 procedure TDebugPanel.BreakpointsChanged(const APath: string);
@@ -714,16 +866,29 @@ begin
 end;
 
 function TDebugPanel.KeyDown(const E: TKeyEvent): Boolean;
+var
+  I: Int;
 begin
   if (E.Phase = kpDown) and (E.Key = kcEnter) and FEvalInput.HasFocus() then
   begin
-    Evaluate(FEvalInput.Text);
+    if FEvalInput.Text <> '' then
+    begin
+      if mdShift in E.Modifiers then
+        AddWatch(FEvalInput.Text)
+      else
+        Evaluate(FEvalInput.Text);
+    end;
     Exit(True);
   end;
-  if (E.Phase = kpDown) and (E.Key = kcDelete) and FWatches.HasFocus() then
+  { Delete on a watch removes it. }
+  if (E.Phase = kpDown) and ((E.Key = kcDelete) or (E.Key = kcBackspace)) and FVariables.HasFocus() then
   begin
-    RemoveWatch(FWatches.CurrentRow());
-    Exit(True);
+    I := FVariables.CurrentRow() - Ord(EvalRowShown());
+    if (I >= 0) and (I < FWatchExprs.Count) then
+    begin
+      RemoveWatch(I);
+      Exit(True);
+    end;
   end;
   Result := inherited KeyDown(E);
 end;
@@ -745,11 +910,10 @@ end;
 
 function TDebugPanel.VariablesText(): string;
 var
-  I: Int;
+  First: Int;
 begin
-  Result := '';
-  for I := 0 to FVarModel.RowCount() - 1 do
-    Result := Result + FVarModel.Text(I) + #10;
+  First := Ord(EvalRowShown()) + FWatchExprs.Count;
+  Result := RowsText(False, First, FVariables.RootCount() - First);
 end;
 
 function TDebugPanel.ConsoleText(): string;
@@ -759,7 +923,7 @@ end;
 
 function TDebugPanel.EvaluationText(): string;
 begin
-  Result := FEvalResult.Text;
+  Result := FEvalText;
 end;
 
 function TDebugPanel.Status(): string;

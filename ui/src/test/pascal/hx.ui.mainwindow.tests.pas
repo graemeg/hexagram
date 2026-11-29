@@ -47,6 +47,7 @@ type
     procedure TestMainToolbar;
     procedure TestRunConfigurationMenu;
     procedure TestSettingsDialog;
+    procedure TestStartupSettingIsSaved;
     procedure TestAppearance;
     procedure TestHighContrastAppearance;
     procedure TestAppearanceFollowsTheSystem;
@@ -92,6 +93,8 @@ type
     procedure TestReplaceInFile;
     procedure TestBackReturns;
     procedure TestSessionRestores;
+    procedure TestSessionRestoresDebuggerAndLayout;
+    procedure TestBreakpointsAndWatchesSaveAtOnce;
     { A closed window is freed, with its project, index and editors:
       Open Project in this window opens a new window and closes this one,
       and the old project stayed in memory. }
@@ -370,6 +373,25 @@ begin
   AssertTrue('applied', FWin.Settings.OpenProject = opNewWindow);
   AssertTrue('saved', Pos('"newWindow"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
   AssertEquals('keymap switched', BundledKeymap('intellij-windows').Name, FWin.StatusText(2));
+end;
+
+{ The startup choice reaches the settings file, and the dialog shows it
+  when opened again. }
+procedure TMainWindowTests.TestStartupSettingIsSaved;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+begin
+  D := Driver();
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  Dlg := FWin.ShowSettings();
+  Dlg.ShowRecentProjects.Checked := True;
+  Dlg.Done(drOK);
+  AssertTrue('applied', FWin.Settings.Startup = suShowProjects);
+  AssertTrue('saved', Pos('"showProjects"', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
+  Dlg := FWin.ShowSettings();
+  AssertTrue('shown when opened again', Dlg.ShowRecentProjects.Checked);
+  Dlg.Done(drCancel);
 end;
 
 procedure TMainWindowTests.TestAppearance;
@@ -1498,6 +1520,48 @@ begin
   AssertEquals(2, W2.Editors.DocCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
+end;
+
+{ Breakpoints (with conditions), watches, Stop on Exceptions, the side
+  pane's width and the bottom tool window come back with the project. }
+procedure TMainWindowTests.TestSessionRestoresDebuggerAndLayout;
+var
+  D: TTestDriver;
+  W2: THexagramWindow;
+begin
+  D := Driver();
+  FWin.Breakpoints.Toggle('/w/app/src/main/pascal/App.pas', 3);
+  FWin.Breakpoints.SetCondition('/w/app/src/main/pascal/App.pas', 5, 'N > 1');
+  FWin.DebugPanel.AddWatch('Total');
+  FWin.RunAction('debug.stopOnExceptions');
+  FWin.RunAction('debug.evaluate');
+  FWin.StoreSession();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  AssertTrue(W2.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 3));
+  AssertEquals('N > 1', W2.Breakpoints.Condition('/w/app/src/main/pascal/App.pas', 5));
+  AssertEquals('Total' + #10, W2.DebugPanel.WatchesText());
+  AssertFalse(W2.DebugPanel.CatchExceptions);
+  AssertEquals('the Debug tool window is shown', 3, W2.BottomToolWindow());
+end;
+
+{ A quit that skips closing the window keeps them: they are saved as they
+  change. }
+procedure TMainWindowTests.TestBreakpointsAndWatchesSaveAtOnce;
+var
+  D: TTestDriver;
+  R: TSession;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.Editors.Active().Editor.SetCaret(2, 0);
+  FWin.RunAction('debug.toggleBreakpoint');
+  R := LoadSession(FFs, '/w/app');
+  AssertEquals(1, R.Breakpoints.Count);
+  AssertEquals(2, R.Breakpoints[0].Line);
+  FWin.DebugPanel.AddWatch('N');
+  AssertEquals('N', LoadSession(FFs, '/w/app').Watches[0]);
+  FWin.DebugPanel.RemoveWatch(0);
+  AssertEquals(0, LoadSession(FFs, '/w/app').Watches.Count);
 end;
 
 procedure TMainWindowTests.TestClosedWindow_IsFreed;

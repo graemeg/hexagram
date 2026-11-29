@@ -88,6 +88,8 @@ const
   I_folder: array of Byte = {$EMBED '../resources/icons/folder.hvif'};
   I_function_dark: array of Byte = {$EMBED '../resources/icons/function_dark.hvif'};
   I_function: array of Byte = {$EMBED '../resources/icons/function.hvif'};
+  I_global_dark: array of Byte = {$EMBED '../resources/icons/global_dark.hvif'};
+  I_global: array of Byte = {$EMBED '../resources/icons/global.hvif'};
   I_heart: array of Byte = {$EMBED '../resources/icons/heart.hvif'};
   I_hide_dark: array of Byte = {$EMBED '../resources/icons/hide_dark.hvif'};
   I_hide: array of Byte = {$EMBED '../resources/icons/hide.hvif'};
@@ -121,6 +123,8 @@ const
   I_notifications: array of Byte = {$EMBED '../resources/icons/notifications.hvif'};
   I_package_dark: array of Byte = {$EMBED '../resources/icons/package_dark.hvif'};
   I_package: array of Byte = {$EMBED '../resources/icons/package.hvif'};
+  I_parameter_dark: array of Byte = {$EMBED '../resources/icons/parameter_dark.hvif'};
+  I_parameter: array of Byte = {$EMBED '../resources/icons/parameter.hvif'};
   I_pascal: array of Byte = {$EMBED '../resources/icons/pascal.hvif'};
   I_patch_dark: array of Byte = {$EMBED '../resources/icons/patch_dark.hvif'};
   I_patch: array of Byte = {$EMBED '../resources/icons/patch.hvif'};
@@ -182,6 +186,8 @@ const
   I_up: array of Byte = {$EMBED '../resources/icons/up.hvif'};
   I_variable_dark: array of Byte = {$EMBED '../resources/icons/variable_dark.hvif'};
   I_variable: array of Byte = {$EMBED '../resources/icons/variable.hvif'};
+  I_watch_dark: array of Byte = {$EMBED '../resources/icons/watch_dark.hvif'};
+  I_watch: array of Byte = {$EMBED '../resources/icons/watch.hvif'};
   I_xml_dark: array of Byte = {$EMBED '../resources/icons/xml_dark.hvif'};
   I_xml: array of Byte = {$EMBED '../resources/icons/xml.hvif'};
   I_xsd_dark: array of Byte = {$EMBED '../resources/icons/xsd_dark.hvif'};
@@ -216,6 +222,7 @@ begin
   if AName = 'find' then begin if ADark then Exit(Bytes(I_find_dark)) else Exit(Bytes(I_find)); end;
   if AName = 'folder' then begin if ADark then Exit(Bytes(I_folder_dark)) else Exit(Bytes(I_folder)); end;
   if AName = 'function' then begin if ADark then Exit(Bytes(I_function_dark)) else Exit(Bytes(I_function)); end;
+  if AName = 'global' then begin if ADark then Exit(Bytes(I_global_dark)) else Exit(Bytes(I_global)); end;
   if AName = 'heart' then Exit(Bytes(I_heart));
   if AName = 'hide' then begin if ADark then Exit(Bytes(I_hide_dark)) else Exit(Bytes(I_hide)); end;
   if AName = 'history' then begin if ADark then Exit(Bytes(I_history_dark)) else Exit(Bytes(I_history)); end;
@@ -233,6 +240,7 @@ begin
   if AName = 'moreVertical' then begin if ADark then Exit(Bytes(I_moreVertical_dark)) else Exit(Bytes(I_moreVertical)); end;
   if AName = 'notifications' then begin if ADark then Exit(Bytes(I_notifications_dark)) else Exit(Bytes(I_notifications)); end;
   if AName = 'package' then begin if ADark then Exit(Bytes(I_package_dark)) else Exit(Bytes(I_package)); end;
+  if AName = 'parameter' then begin if ADark then Exit(Bytes(I_parameter_dark)) else Exit(Bytes(I_parameter)); end;
   if AName = 'pascal' then Exit(Bytes(I_pascal));
   if AName = 'patch' then begin if ADark then Exit(Bytes(I_patch_dark)) else Exit(Bytes(I_patch)); end;
   if AName = 'pause' then begin if ADark then Exit(Bytes(I_pause_dark)) else Exit(Bytes(I_pause)); end;
@@ -264,13 +272,14 @@ begin
   if AName = 'unknown' then begin if ADark then Exit(Bytes(I_unknown_dark)) else Exit(Bytes(I_unknown)); end;
   if AName = 'up' then begin if ADark then Exit(Bytes(I_up_dark)) else Exit(Bytes(I_up)); end;
   if AName = 'variable' then begin if ADark then Exit(Bytes(I_variable_dark)) else Exit(Bytes(I_variable)); end;
+  if AName = 'watch' then begin if ADark then Exit(Bytes(I_watch_dark)) else Exit(Bytes(I_watch)); end;
   if AName = 'xml' then begin if ADark then Exit(Bytes(I_xml_dark)) else Exit(Bytes(I_xml)); end;
   if AName = 'xsd' then begin if ADark then Exit(Bytes(I_xsd_dark)) else Exit(Bytes(I_xsd)); end;
 end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function heart hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable xml xsd ';
+  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable watch xml xsd ';
 end;
 
 end.

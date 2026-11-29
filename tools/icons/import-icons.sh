@@ -24,7 +24,7 @@ toolwindows/commit toolwindows/bookmarks toolwindows/notifications toolwindows/t
 nodes/folder nodes/module nodes/library nodes/libraryFolder nodes/sourceRoot
 nodes/testRoot nodes/package nodes/class nodes/interface nodes/method
 nodes/function nodes/field nodes/constant nodes/variable nodes/property
-nodes/record nodes/enum nodes/excludeRoot nodes/type
+nodes/record nodes/enum nodes/excludeRoot nodes/type nodes/parameter
 fileTypes/text fileTypes/json fileTypes/markdown fileTypes/shell fileTypes/config
 fileTypes/unknown fileTypes/properties fileTypes/image fileTypes/archive
 fileTypes/html fileTypes/patch fileTypes/c fileTypes/xml fileTypes/xsd
@@ -48,6 +48,7 @@ for I in $OPENIDEA_ICONS; do
 done
 cp tools/icons/pascal.svg "$SRC/pascal.svg"
 cp tools/icons/heart.svg "$SRC/heart.svg"
+for I in global global_dark watch watch_dark; do cp "tools/icons/$I.svg" "$SRC/$I.svg"; done
 "$SVG2HVIF" -o "$OUT" "$SRC"/*.svg
 
 {
