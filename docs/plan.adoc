@@ -380,7 +380,7 @@ processes, network and clocks.
 ----
                     driving adapters                 driven adapters
                ┌──────────────────────┐        ┌────────────────────────────┐
-  user ──────► │ ide-ui (BlaiseUI)   │        │ POSIX file system, watcher │
+  user ──────► │ ide-ui (BlaiseUI)    │        │ POSIX file system, watcher │
                │ ide-cli (headless)   │        │ process runner             │
   agents ────► │ ide-mcp (optional)   │        │ PasBuild CLI               │
                └─────────┬────────────┘        │ Blaise compiler (check)    │

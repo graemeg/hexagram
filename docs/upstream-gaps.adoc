@@ -155,4 +155,21 @@ All on the BlaiseUI `hexagram` branch.
   are for people.
 | `pdr-dap` adapter.  Phase 2.
 | Planned
+| D2
+| Step Into moved one instruction at a time through runtime helpers
+  (`__StringAddRef`, `__StringConcat`, WriteLn) instead of to the next
+  source line.  Three causes: the engine single-stepped through code
+  without debug information; `FindLineByAddress` maps such code to the
+  nearest user line below it, across function bounds, so every helper
+  instruction looked like a new line; a single step did not update the
+  stop address, so each step (and locals, evaluation, `next`) still
+  anchored on the last breakpoint.  Step Into now runs calls without
+  debug information to their return and stops only at the first
+  instruction of a line; each adapter's single step records the stop
+  address.  Still open: `FindLineByAddress` itself, which can show a
+  false line when the program is paused inside a runtime helper.
+| Debug panel Step Into from `Log(s);` took many clicks to reach `Log`'s
+  first line.  Now one click; source-level stepping only (an instruction
+  granularity awaits a disassembly view).
+| Fixed, uncommitted; test `integration-blaise/test_42_step_into_managed`
 |===
