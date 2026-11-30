@@ -74,7 +74,7 @@ begin
 end;
 
 const
-  Version = '0.1.0-SNAPSHOT';
+  Version = '0.1.0';
 
 procedure Usage();
 begin
