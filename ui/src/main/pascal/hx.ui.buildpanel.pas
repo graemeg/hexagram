@@ -81,11 +81,15 @@ end;
 
 procedure TBuildJob.Execute;
 var
-  R: TProcessResult;
+  R, Got: TProcessResult;
   Done: TBuildDone;
 begin
   try
-    R := FTool.RunGoal(FProjectFile, FGoal, FModule, Args([]));
+    { Through Got, not straight into R, until a released Blaise fixes issue
+      19 (docs/blaise-patches): on x86_64 a record result assigned to a
+      local that a closure captures (R, below) is lost. }
+    Got := FTool.RunGoal(FProjectFile, FGoal, FModule, Args([]));
+    R := Got;
   except
     on E: Exception do
     begin

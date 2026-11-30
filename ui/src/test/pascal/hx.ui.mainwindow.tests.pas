@@ -1865,6 +1865,13 @@ begin
   D.PressKey(kcF9, [mdShift]);
   WaitForPause(3);
   E := FWin.Editors.Active().Editor;
+  { The values come with the variables, which can follow the stop. }
+  Tries := 0;
+  while (E.LineNote(1) = '') and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
   AssertEquals('the parameter''s line', 'N = 4', E.LineNote(1));
   AssertEquals('the stop line', 'N = 4', E.LineNote(3));
   AssertEquals('not past it', '', E.LineNote(4));

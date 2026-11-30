@@ -16,7 +16,7 @@
   </moduleDependencies>
 
   <dependencies>
-    <dependency><name>bui-widgets</name><version>0.1.0-SNAPSHOT</version></dependency>
+    <dependency><name>bui-widgets</name><version>0.1.0</version></dependency>
   </dependencies>
 
   <test>

@@ -66,6 +66,12 @@
       </compilerOptions>
     </profile>
     <profile>
+      <id>windows</id>
+      <compilerOptions>
+        <option>--target windows-x86_64</option>
+      </compilerOptions>
+    </profile>
+    <profile>
       <id>macos</id>
       <compilerOptions>
         <option>--target macos-arm64</option>

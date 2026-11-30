@@ -55,10 +55,12 @@ libraries and the toolchain that is kept on disk and follows changes.
 |===
 | Platform | State
 
-| macOS (arm64) | The main development platform; everything above works.
-| Linux (x86_64) | Everything above works.
+| macOS (arm64) | The main development platform, and the most tested;
+  everything above works.
+| Linux (x86_64) | Everything above works; tested less than macOS.
 | FreeBSD (x86_64) | Not tested yet.
-| Windows (x86_64) | Not tested yet; there is no debugger for Windows yet.
+| Windows (x86_64) | Builds, but not tested yet; there is no debugger for
+  Windows yet.
 |===
 
 == Known limitations
@@ -82,13 +84,6 @@ You need:
   release archives for macOS, Linux and FreeBSD include `pdr-dap`, which
   Hexagram uses for debugging.
 * https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.
-* BlaiseUI installed into PasBuild's local repository.  From a BlaiseUI
-  checkout:
-+
-[source,sh]
-----
-pasbuild install
-----
 
 Then, from this repository's root:
 
@@ -100,6 +95,19 @@ pasbuild test
 
 PasBuild finds the compiler on the `PATH`, or through `--compiler` or
 `PASBUILD_COMPILER`.
+
+Hexagram uses https://github.com/graemeg/BlaiseUI[BlaiseUI] 0.1.0.  The
+first build downloads it from the
+https://github.com/graemeg/pasbuild-registry[PasBuild registry], checks
+it, and builds and installs it into PasBuild's local repository
+(`~/.pasbuild/repository`); later builds need no network.  PasBuild loads
+OpenSSL 3 for the download: most Linux and FreeBSD systems have it; on
+macOS install it with Homebrew or MacPorts.
+
+To build against BlaiseUI's `master` instead, run `pasbuild install` in
+a BlaiseUI checkout and change the `bui-*` dependency versions in
+`app/project.xml`, `ui/project.xml` and `spikes/project.xml` to that
+checkout's version (for example `0.2.0-SNAPSHOT`).
 
 == Running
 

@@ -16,7 +16,7 @@ Blaise only (not FPC or Delphi).
 | Repository | Local path | Use |
 |---|---|---|
 | Blaise | `~/devel/blaise` | Compiler, RTL, stdlib. Compiler binary: `~/devel/blaise/compiler/target/blaise`. |
-| BlaiseUI | `~/devel/blaiseui` | The toolkit, consumed as installed PasBuild artefacts (`pasbuild install` there). |
+| BlaiseUI | `~/devel/blaiseui` | The toolkit. Hexagram depends on the released 0.1.0 from the PasBuild registry; for unreleased changes, `pasbuild install` there and point the `bui-*` dependencies at its `-SNAPSHOT` version. |
 | PasBuild | `/nas/data/devel/pasbuild` | Build tool; Hexagram calls its CLI (`resolve`, `compile`, `test`). |
 | opdebugger (OPDF, PDR) | `/nas/data/devel/opdebugger` | Debugger engine; `pdr-dap` goes here. FPC, BSD-3-Clause. |
 | Maximus (fpGUI IDE) | `/nas/data/devel/fpgui/ide` | Source of ported pure-logic units and their tests. |
@@ -33,7 +33,10 @@ BUI_BACKEND=headless app/target/hexagram .   # renders hexagram.png
 cli/target/hexagram-cli project ~/devel/blaiseui
 ```
 
-After changing BlaiseUI, run `pasbuild install` there first.
+The `bui-*` dependencies (`app`, `ui`, `spikes`) name BlaiseUI 0.1.0,
+which PasBuild fetches from the registry.  To use a BlaiseUI change before
+it is released, run `pasbuild install` in BlaiseUI and switch those
+versions to its `-SNAPSHOT` (do not commit that switch with a release).
 
 ## Architecture rules
 
