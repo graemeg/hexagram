@@ -1,40 +1,104 @@
 = Hexagram, the Blaise IDE
-:toc: left
+:toc: macro
 
 Hexagram is an IDE for the https://github.com/graemeg/blaise[Blaise]
-programming language and PasBuild projects, written in Blaise on
-BlaiseUI.  It follows IntelliJ IDEA's way of working: search
-everywhere, precise navigation, tool windows, keyboard first, and a
-source-level debugger built on OPDF and PDR.
+programming language and https://github.com/graemeg/PasBuild[PasBuild]
+projects, written in Blaise on
+https://github.com/graemeg/BlaiseUI[BlaiseUI].  It follows IntelliJ IDEA's
+way of working: search everywhere, precise navigation, tool windows,
+keyboard first, and a source-level debugger built on OPDF and PDR.
 
 Hexagram understands Blaise only.  It does not build Free Pascal or Delphi
 projects.
 
-*Status:* Phase 0 (foundations).  See link:docs/plan.adoc[the plan] and
-link:docs/progress.adoc[progress].
+*Status:* a preview.  Phases 0 to 4 of link:docs/plan.adoc[the plan] are
+done (see link:docs/progress.adoc[progress]); code insight and
+refactoring (Phase 5) come next.
+
+toc::[]
+
+== Features
+
+Editing::
+Tabs with sessions, find and replace, Find in Files, syntax highlighting
+(Pascal, XML, Markdown, AsciiDoc), syntax errors as you type and compiler
+diagnostics on save, an error stripe, folding, `begin`/`end` matching,
+comment toggling, new units, programs, tests and files from templates.
+Files changed on disk are reloaded.
+
+Navigation::
+Search Everywhere, Go to File, Class and Symbol, Go to Declaration (into
+the Blaise stdlib and RTL too), Go to Implementation and Super Method,
+declaration ↔ implementation, Find Usages and Show Usages, Highlight
+Usages in File, Type and Call Hierarchy, Recent Files and Recent
+Locations, Back and Forward, breadcrumbs, the Structure tool window.
+Name resolution agrees with the compiler's on every name in BlaiseUI and
+Hexagram.
+
+Build, run and test::
+PasBuild builds with problems linked to the source, run configurations
+with a Run tool window, and a test runner that streams `blaise.testing`
+results.
+
+Debugging::
+Breakpoints (with conditions), stepping, Run to Cursor, pause, the call
+stack, variables and watches, values shown inline and on hover.
+
+Workspace::
+IntelliJ IDEA and Hexagram keymaps for Windows/Linux and macOS, Find
+Action, light and dark themes, and an index of the project, its
+libraries and the toolchain that is kept on disk and follows changes.
+
+== Platforms
+
+[cols="1,3", options="header"]
+|===
+| Platform | State
+
+| macOS (arm64) | The main development platform; everything above works.
+| Linux (x86_64) | Everything above works.
+| FreeBSD (x86_64) | Not tested yet.
+| Windows (x86_64) | Not tested yet; there is no debugger for Windows yet.
+|===
+
+== Known limitations
+
+* The debugger does not stop on exceptions raised in Blaise programs yet.
+* On Linux, a breakpoint hit in a thread other than the main one ends the
+  program being debugged (the Linux debugger does not follow threads yet).
+* On Linux, copy and paste work within Hexagram only (BlaiseUI does not
+  connect the system clipboard there yet).
+* Find Usages chooses between overloads by the number of arguments, not
+  their types.
+* No quick documentation, quick fixes, refactoring or Git integration
+  yet: they are Phases 5 and 6 of the plan.
 
 == Building
 
-Requirements:
+You need:
 
-* A Blaise compiler from `master` at `8d7e6454` or later.
-* PasBuild 1.10.0-SNAPSHOT or later (built from its `master`).
-* BlaiseUI installed into PasBuild's local repository.  From a
-  BlaiseUI checkout:
+* https://github.com/graemeg/blaise/releases[Blaise] 0.16.0 or later.  The
+  release archives for macOS, Linux and FreeBSD include `pdr-dap`, which
+  Hexagram uses for debugging.
+* https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.
+* BlaiseUI installed into PasBuild's local repository.  From a BlaiseUI
+  checkout:
 +
 [source,sh]
 ----
-pasbuild install --compiler /path/to/blaise
+pasbuild install
 ----
 
 Then, from this repository's root:
 
 [source,sh]
 ----
-export PASBUILD_COMPILER=/path/to/blaise
 pasbuild compile
 pasbuild test
 ----
+
+PasBuild finds the compiler on the `PATH`, or through `--compiler` or
+`PASBUILD_COMPILER`.
 
 == Running
 
@@ -44,9 +108,17 @@ app/target/hexagram path/to/project.xml       # the IDE
 cli/target/hexagram-cli project path/to/dir   # the resolved project as JSON
 ----
 
-Hexagram runs PasBuild with the Blaise compiler.  It finds them through
-`$HEXAGRAM_PASBUILD` (else `pasbuild` on the `PATH`) and `$HEXAGRAM_BLAISE`
-(else `$PASBUILD_COMPILER`, else `blaise` on the `PATH`).
+Hexagram finds its tools on the `PATH`, or through these variables:
+
+[cols="1,3", options="header"]
+|===
+| Variable | Default
+
+| `HEXAGRAM_PASBUILD` | `pasbuild` on the `PATH`.
+| `HEXAGRAM_BLAISE` | `$PASBUILD_COMPILER`, else `blaise` on the `PATH`.
+| `HEXAGRAM_DEBUG_ADAPTER` | `pdr-dap` on the `PATH`, else beside the `hexagram` executable.
+|===
+
 `BUI_BACKEND=headless` renders the window once to `hexagram.png` instead
 of opening it.
 
