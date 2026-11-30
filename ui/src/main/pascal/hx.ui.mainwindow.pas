@@ -4137,7 +4137,7 @@ begin
   FActions.Add('hexagram.about', 'About Hexagram', procedure [Weak Self] ()
     begin
       if Self <> nil then
-        TAboutDialog.Create('0.1.0').ShowIn(Self);
+        TAboutDialog.Create('0.2.0-SNAPSHOT').ShowIn(Self);
     end);
 end;
 
