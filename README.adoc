@@ -66,8 +66,9 @@ libraries and the toolchain that is kept on disk and follows changes.
 * The debugger does not stop on exceptions raised in Blaise programs yet.
 * On Linux, a breakpoint hit in a thread other than the main one ends the
   program being debugged (the Linux debugger does not follow threads yet).
-* On Linux, copy and paste work within Hexagram only (BlaiseUI does not
-  connect the system clipboard there yet).
+* On Linux, the system clipboard works on X11 (including XWayland); on
+  the Wayland backend, copy and paste work within Hexagram only
+  (`BUI_BACKEND=x11` gives the system clipboard).
 * Find Usages chooses between overloads by the number of arguments, not
   their types.
 * No quick documentation, quick fixes, refactoring or Git integration
