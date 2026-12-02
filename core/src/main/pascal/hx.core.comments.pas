@@ -27,7 +27,7 @@ function ToggleBlockComment(const AText: string): string;
 implementation
 
 uses
-  SysUtils, hx.core.text;
+  StrUtils, SysUtils;
 
 function IsBlank(const S: string): Boolean;
 begin
@@ -43,7 +43,7 @@ end;
 
 function IsCommented(const S: string): Boolean;
 begin
-  Result := StartsWith(Copy(S, Indent(S), Length(S)), '//');
+  Result := StartsStr('//', Copy(S, Indent(S), Length(S)));
 end;
 
 function ToggleLineComments(ALines: TList<string>): TList<string>;
@@ -77,10 +77,10 @@ end;
 
 function ToggleBlockComment(const AText: string): string;
 begin
-  if StartsWith(AText, '{') and not StartsWith(AText, '{$') and EndsWith(AText, '}') and
+  if StartsStr('{', AText) and not StartsStr('{$', AText) and EndsStr('}', AText) and
     (Length(AText) >= 2) then
     Exit(Copy(AText, 1, Length(AText) - 2));
-  if StartsWith(AText, '(*') and not StartsWith(AText, '(*$') and EndsWith(AText, '*)') and
+  if StartsStr('(*', AText) and not StartsStr('(*$', AText) and EndsStr('*)', AText) and
     (Length(AText) >= 4) then
     Exit(Copy(AText, 2, Length(AText) - 4));
   if Pos('}', AText) >= 0 then

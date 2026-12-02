@@ -45,7 +45,7 @@
 program HexagramCli;
 
 uses
-  SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
+  StrUtils, SysUtils, Generics.Collections, hx.core.paths, hx.core.process, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
@@ -860,7 +860,7 @@ begin
   Fs := TLocalFileSystem.Create();
   Files := TList<string>.Create();
   for I := 0 to Inputs.Count - 1 do
-    if EndsWith(LowerCase(Inputs[I]), '.pas') then
+    if EndsStr('.pas', LowerCase(Inputs[I])) then
       Files.Add(ExpandFileName(Inputs[I]))
     else
     begin
@@ -1053,7 +1053,7 @@ begin
   Fs := TLocalFileSystem.Create();
   Files := TList<string>.Create();
   for I := 0 to Inputs.Count - 1 do
-    if EndsWith(LowerCase(Inputs[I]), '.pas') then
+    if EndsStr('.pas', LowerCase(Inputs[I])) then
     begin
       Files.Add(ExpandFileName(Inputs[I]));
       UnitDirs.Add(ExtractFileDir(ExpandFileName(Inputs[I])));

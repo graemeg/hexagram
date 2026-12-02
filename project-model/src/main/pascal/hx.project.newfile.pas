@@ -241,23 +241,6 @@ begin
   Result := JoinPath(AProjectDir, '.ide/templates');
 end;
 
-function ReplaceAll(const S, AOld, ANew: string): string;
-var
-  P: Int;
-  Rest: string;
-begin
-  Result := '';
-  Rest := S;
-  P := Pos(AOld, Rest);
-  while P >= 0 do
-  begin
-    Result := Result + Copy(Rest, 0, P) + ANew;
-    Rest := Copy(Rest, P + Length(AOld), Length(Rest) - P - Length(AOld));
-    P := Pos(AOld, Rest);
-  end;
-  Result := Result + Rest;
-end;
-
 function Capitalised(const S: string): string;
 begin
   Result := UpperCase(Copy(S, 0, 1)) + Copy(S, 1, Length(S) - 1);

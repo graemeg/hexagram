@@ -10,10 +10,9 @@ unit hx.ui.debugpanel.tests;
 interface
 
 uses
-  SysUtils, blaise.testing,
+  StrUtils, SysUtils, blaise.testing,
   bui.platform, bui.platform.events, bui.platform.headless,
-  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.widgets.views,
-  hx.core.text, hx.core.process, hx.core.breakpoints, hx.core.debugsession, hx.project.runconfig,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.widgets.views, hx.core.process, hx.core.breakpoints, hx.core.debugsession, hx.project.runconfig,
   hx.ui.fakes, hx.ui.debugpanel;
 
 type
@@ -349,7 +348,7 @@ begin
     FPlatform.ProcessPending();
     Tries := Tries + 1;
   end;
-  AssertTrue(FPanel.TreeText(), StartsWith(FPanel.TreeText(), 'evaluateExpression N * 6 = 42' + #10));
+  AssertTrue(FPanel.TreeText(), StartsStr('evaluateExpression N * 6 = 42' + #10, FPanel.TreeText()));
   AssertEquals('Evaluated expression', FPanel.Variables.Root(0).IconTooltip);
   FPanel.Evaluate('N * 7');
   for Tries := 1 to 2000 do

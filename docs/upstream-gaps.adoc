@@ -23,8 +23,9 @@ owner reviews them.
   environment or stdin, and a failed `execvp` looks like exit code 127.
 | Fixed by the new stdlib unit `IO.Process` (Blaise `3df36db1`): separate
   pipes, stdin, working directory, `EProcessStartError`.  hx.adapters.process
-  uses it for both ports.  Still open: setting the child's environment.
-| Fixed (environment open)
+  uses it for both ports.  The child's environment followed
+  (`TProcess.Environment`, Blaise `58d8cbcd`, in 0.16.0).
+| Fixed
 | B2
 | No file or directory watching (kqueue `EVFILT_VNODE`, inotify).
 | `IO.Watch` (Blaise `b03cc6d6`): Hexagram's external change detection.
@@ -42,23 +43,29 @@ owner reviews them.
 | Fixed, `e6238a57` (`Keys`, `Values`)
 | B5
 | No `StringReplace` (or `ReplaceStr`) in SysUtils/StrUtils.
-| hx.core.text.ReplaceAll.
-| Open
+| Not a gap: `StrUtils` has `ReplaceAll` (Blaise `2f54707a`), `StartsStr`
+  and `EndsStr`, and Hexagram now uses them.  hx.core.text keeps only
+  `SplitLines`, which ends the last line at a final line break, as an
+  editor counts lines (`StrUtils.SplitLines` starts an empty line after it).
+| Not a gap
 | B6
 | `TList` had no `Insert` or `AddRange`.
 | Recent files list.
 | Fixed, `b95bfffe`
 | B7
 | No `FloatToStr`; no `Random` in SysUtils.
-| Minor.
-| Open
+| None: Hexagram formats floats with `Format`, and `Random` is in `Math`.
+| Open (`FloatToStr`)
 | B8
 | `Security.Crypto` SHA-256 runs at about 20 MB/s (6.7 MB in 334 ms on
   macOS arm64); FNV-1a 64 in plain Blaise runs at about 560 MB/s.
 | The persisted index keys files by an FNV-1a content hash instead: hashing
   the 15 MB corpus with SHA-256 would take most of the 1 s warm-start
-  budget.
-| Open
+  budget.  The cost is the native code generator, not the stdlib: it keeps
+  every operand in memory (no register allocation), so a SHA-256 round is
+  about 100 cycles.  FNV-1a stays: a change key needs no cryptographic
+  hash, and it would stay faster after any code generator work.
+| Open (code generation)
 | B9
 | A program's own global variables are released after every unit's
   `finalization` section has run (`main` calls each `<unit>_final`, then

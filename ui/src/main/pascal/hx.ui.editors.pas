@@ -102,7 +102,7 @@ type
 implementation
 
 uses
-  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.text, hx.core.diskchange, hx.ui.highlighters;
+  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.diskchange, hx.ui.highlighters;
 
 function TEditorDoc.Name(): string;
 begin

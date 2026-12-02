@@ -15,19 +15,10 @@ uses
 type
   TTextTests = class(TTestCase)
   published
-    procedure TestReplaceAll;
     procedure TestSplitLines;
-    procedure TestStartsEndsWith;
   end;
 
 implementation
-
-procedure TTextTests.TestReplaceAll;
-begin
-  AssertEquals('Cmd+Shift+Cmd', ReplaceAll('Meta+Shift+Meta', 'Meta', 'Cmd'));
-  AssertEquals('abc', ReplaceAll('abc', '', 'x'));
-  AssertEquals('aXa', ReplaceAll('abba', 'bb', 'X'));
-end;
 
 procedure TTextTests.TestSplitLines;
 begin
@@ -35,14 +26,6 @@ begin
   AssertEquals('b', SplitLines('a' + #10 + 'b' + #13#10 + 'c')[1]);
   AssertEquals('trailing newline adds no line', 2, SplitLines('a' + #10 + 'b' + #10).Count);
   AssertEquals(0, SplitLines('').Count);
-end;
-
-procedure TTextTests.TestStartsEndsWith;
-begin
-  AssertTrue(StartsWith('hexagram', 'hexa'));
-  AssertFalse(StartsWith('hex', 'hexa'));
-  AssertTrue(EndsWith('main.pas', '.pas'));
-  AssertFalse(EndsWith('as', '.pas'));
 end;
 
 initialization

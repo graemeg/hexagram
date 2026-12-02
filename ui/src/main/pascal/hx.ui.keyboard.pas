@@ -28,7 +28,7 @@ function BindingText(AKeymap: TKeymap; const AAction: string; AMac: Boolean): st
 implementation
 
 uses
-  SysUtils, Generics.Collections, hx.core.text;
+  StrUtils, SysUtils, Generics.Collections;
 
 function KeyNameOf(const E: TKeyEvent): string;
 begin

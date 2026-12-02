@@ -44,14 +44,14 @@ function ModulesWithTests(AProject: TProject; AFs: IFileSystem): TList<TModule>;
 implementation
 
 uses
-  SysUtils, json.types, json.parser, hx.core.paths, hx.core.text;
+  StrUtils, SysUtils, json.types, json.parser, hx.core.paths;
 
 function ParseObject(const ALine: string): TJSONObject;
 var
   D: TJSONData;
 begin
   Result := nil;
-  if not StartsWith(Trim(ALine), '{') then
+  if not StartsStr('{', Trim(ALine)) then
     Exit;
   try
     D := TJSONParser.Create(ALine).Parse();

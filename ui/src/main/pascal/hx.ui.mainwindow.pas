@@ -371,7 +371,7 @@ type
 implementation
 
 uses
-  SysUtils,
+  StrUtils, SysUtils,
   bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
   DateUtils,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
@@ -449,7 +449,7 @@ end;
 
 function IsPascalSource(const APath: string): Boolean;
 begin
-  Result := EndsWith(LowerCase(APath), '.pas') or EndsWith(LowerCase(APath), '.pp');
+  Result := EndsStr('.pas', LowerCase(APath)) or EndsStr('.pp', LowerCase(APath));
 end;
 
 function IsWordByte(B: Int): Boolean;
@@ -881,8 +881,8 @@ end;
   checks again when it is done. }
 procedure THexagramWindow.CheckFile(const APath: string);
 begin
-  if (FChecker = nil) or not (EndsWith(LowerCase(APath), '.pas') or EndsWith(LowerCase(APath), '.pp') or
-    EndsWith(LowerCase(APath), '.inc')) then
+  if (FChecker = nil) or not (EndsStr('.pas', LowerCase(APath)) or EndsStr('.pp', LowerCase(APath)) or
+    EndsStr('.inc', LowerCase(APath))) then
     Exit;
   if FCheckJob <> nil then
   begin
@@ -967,7 +967,7 @@ var
   L: string;
 begin
   L := LowerCase(APath);
-  Result := EndsWith(L, '.pas') or EndsWith(L, '.pp') or EndsWith(L, '.lpr') or EndsWith(L, '.inc');
+  Result := EndsStr('.pas', L) or EndsStr('.pp', L) or EndsStr('.lpr', L) or EndsStr('.inc', L);
 end;
 
 function THexagramWindow.TreeOf(ADoc: TEditorDoc): TGreen;
@@ -1920,7 +1920,7 @@ var
   I: Int;
 begin
   for I := 0 to FToolchainDirs.Count - 1 do
-    if StartsWith(APath, IncludeTrailingPathDelimiter(FToolchainDirs[I])) then
+    if StartsStr(IncludeTrailingPathDelimiter(FToolchainDirs[I]), APath) then
       Exit(True);
   Result := False;
 end;
@@ -2865,7 +2865,7 @@ begin
   Needle := LowerCase('procedure ' + AOutcome.Suite + '.' + AOutcome.Test);
   for I := 0 to FFiles.Count - 1 do
   begin
-    if not StartsWith(FFiles[I].Path, M.TestRoot + '/') then
+    if not StartsStr(M.TestRoot + '/', FFiles[I].Path) then
       Continue;
     try
       Text := FFs.ReadText(FFiles[I].Path);
@@ -2875,7 +2875,7 @@ begin
     end;
     Lines := SplitLines(Text);
     for J := 0 to Lines.Count - 1 do
-      if StartsWith(LowerCase(Trim(Lines[J])), Needle) then
+      if StartsStr(Needle, LowerCase(Trim(Lines[J]))) then
       begin
         Jump(FFiles[I].Path, J, 0);
         Exit;
@@ -3398,7 +3398,7 @@ var
 begin
   Result := nil;
   F := AFile;
-  if not EndsWith(LowerCase(F), '.xml') then
+  if not EndsStr('.xml', LowerCase(F)) then
     F := JoinPath(F, 'project.xml');
   if F = ProjectFileName() then
     Exit;

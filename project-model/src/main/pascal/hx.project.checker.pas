@@ -50,14 +50,14 @@ function CompilerUnitPaths(ARunner: IProcessRunner; const ACompiler: string): TL
 implementation
 
 uses
-  SysUtils, hx.core.paths, hx.core.text;
+  StrUtils, SysUtils, hx.core.paths;
 
 function CheckSource(AModule: TModule; const APath: string; AFs: IFileSystem): string;
 var
   Boot: string;
 begin
   Result := APath;
-  if (AModule.TestRoot <> '') and StartsWith(APath, AModule.TestRoot + '/') then
+  if (AModule.TestRoot <> '') and StartsStr(AModule.TestRoot + '/', APath) then
     Exit;
   if (AModule.Kind = mkApplication) and (AModule.MainSource <> '') then
     Exit(JoinPath(AModule.SourceRoot, AModule.MainSource));

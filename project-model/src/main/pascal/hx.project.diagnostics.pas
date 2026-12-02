@@ -44,7 +44,7 @@ function ParseJsonDiagnostics(const AOutput: string; AProject: TProject;
 implementation
 
 uses
-  SysUtils, json.types, json.parser, hx.core.text, hx.core.paths;
+  StrUtils, SysUtils, json.types, json.parser, hx.core.text, hx.core.paths;
 
 function AfterPrefix(const ALine, APrefix: string; out ARest: string): Boolean;
 var
@@ -62,10 +62,10 @@ var
   Name: string;
 begin
   Result := '';
-  if EndsWith(AWhere, '.pas') or EndsWith(AWhere, '.inc') or EndsWith(AWhere, '.pp') then
+  if EndsStr('.pas', AWhere) or EndsStr('.inc', AWhere) or EndsStr('.pp', AWhere) then
   begin
     for I := 0 to AFiles.Count - 1 do
-      if EndsWith(AFiles[I].Path, '/' + AWhere) or (AFiles[I].Path = AWhere) then
+      if EndsStr('/' + AWhere, AFiles[I].Path) or (AFiles[I].Path = AWhere) then
         Exit(AFiles[I].Path);
     Exit;
   end;
@@ -187,7 +187,7 @@ begin
   for I := 0 to Lines.Count - 1 do
   begin
     L := Trim(Lines[I]);
-    if not StartsWith(L, '{') then
+    if not StartsStr('{', L) then
       Continue;
     try
       Data := TJSONParser.Create(L).Parse();

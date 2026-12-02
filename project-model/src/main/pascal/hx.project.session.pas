@@ -69,7 +69,7 @@ procedure SaveSession(AFs: IFileSystem; const AProjectDir: string; ASession: TSe
 implementation
 
 uses
-  SysUtils, json.types, json.parser, hx.core.paths, hx.core.text;
+  StrUtils, SysUtils, json.types, json.parser, hx.core.paths;
 
 constructor TSession.Create();
 begin
@@ -99,7 +99,7 @@ end;
 { APath as stored: relative to AProjectDir when inside it. }
 function Stored(const AProjectDir, APath: string): string;
 begin
-  if StartsWith(APath, AProjectDir + '/') then
+  if StartsStr(AProjectDir + '/', APath) then
     Result := Copy(APath, Length(AProjectDir) + 1, Length(APath) - Length(AProjectDir) - 1)
   else
     Result := APath;

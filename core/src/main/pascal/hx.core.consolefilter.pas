@@ -37,7 +37,7 @@ function IsAdapterLine(const ALine: string): Boolean;
 implementation
 
 uses
-  SysUtils, hx.core.text;
+  StrUtils, SysUtils;
 
 const
   Tags: array[0..2] of string = ('[INFO] ', '[DEBUG] ', '[WARN] ');
@@ -85,7 +85,7 @@ var
   Complete: Boolean;
 begin
   for T in Tags do
-    if StartsWith(ALine, T) then
+    if StartsStr(T, ALine) then
       Exit(True);
   Result := FrameState(ALine, Complete) and Complete;
 end;
@@ -97,7 +97,7 @@ var
   Complete: Boolean;
 begin
   for T in Tags do
-    if StartsWith(T, AText) or StartsWith(AText, T) then
+    if StartsStr(AText, T) or StartsStr(T, AText) then
       Exit(True);
   Result := FrameState(AText, Complete);
 end;
@@ -133,7 +133,7 @@ begin
       Continue;
     end;
     Bare := Copy(Line, 0, Length(Line) - 1);
-    if EndsWith(Bare, #13) then
+    if EndsStr(#13, Bare) then
       Bare := Copy(Bare, 0, Length(Bare) - 1);
     if not IsAdapterLine(Bare) then
       Result := Result + Line;

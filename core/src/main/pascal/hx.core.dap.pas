@@ -29,7 +29,7 @@ function DapEncode(const ABody: string): string;
 implementation
 
 uses
-  SysUtils, hx.core.text;
+  StrUtils, SysUtils;
 
 function DapEncode(const ABody: string): string;
 begin
@@ -60,7 +60,7 @@ begin
     if LineEnd < 0 then
       LineEnd := Length(Headers) - Start;
     Line := Copy(Headers, Start, LineEnd);
-    if StartsWith(LowerCase(Line), 'content-length:') then
+    if StartsStr('content-length:', LowerCase(Line)) then
       Len := StrToIntDef(Trim(Copy(Line, 15, Length(Line) - 15)), -1);
     Start := Start + LineEnd + 2;
   end;

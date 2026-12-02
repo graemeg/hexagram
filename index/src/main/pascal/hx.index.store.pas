@@ -132,7 +132,7 @@ function ProjectStorePath(const AProjectDir: string): string;
 implementation
 
 uses
-  StrUtils, hx.core.text, hx.lang.outline;
+  StrUtils, hx.lang.outline;
 
 const
   Header = 'hexagram-index ';
@@ -495,7 +495,7 @@ function TIndexStores.StoreFor(const APath: string): TIndexStore;
 var
   Where, Dir: string;
 begin
-  if (FProjectDir <> '') and StartsWith(APath, FProjectDir + '/') then
+  if (FProjectDir <> '') and StartsStr(FProjectDir + '/', APath) then
     Where := ProjectStorePath(FProjectDir)
   else
   begin
