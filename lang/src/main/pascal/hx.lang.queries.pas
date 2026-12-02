@@ -68,18 +68,6 @@ implementation
 uses
   SysUtils, hx.lang.syntax, hx.lang.outline;
 
-const
-  { Unit level, not local to MatchingPair and FoldRanges, until a released
-    Blaise fixes issue 17 (docs/blaise-patches): a set constant of more than
-    64 elements declared inside a routine gives wrong answers on Linux
-    x86_64 and does not link on Windows. }
-  Openers = [skKwBegin, skKwTry, skKwCase, skKwRepeat, skKwRecord, skKwClass, skKwAsm, skKwInterface,
-    skLParen, skLBracket];
-  Closers = [skKwEnd, skKwUntil, skRParen, skRBracket];
-  Foldable = [skUsesClause, skClassType, skRecordType, skInterfaceType, skRoutineDecl,
-    skCompoundStatement, skTryStatement, skCaseStatement, skRepeatStatement, skAsmStatement,
-    skAnonMethod];
-
 procedure CollectErrors(AGreen: TGreen; AOffset: Int; AList: TList<TSyntaxError>);
 var
   I, At, Len: Int;
@@ -179,6 +167,10 @@ begin
 end;
 
 function MatchingPair(ARoot: TGreen; AOffset: Int; out AOpen, AClose, AOpenLength, ACloseLength: Int): Boolean;
+const
+  Openers = [skKwBegin, skKwTry, skKwCase, skKwRepeat, skKwRecord, skKwClass, skKwAsm, skKwInterface,
+    skLParen, skLBracket];
+  Closers = [skKwEnd, skKwUntil, skRParen, skRBracket];
 var
   Root, Tok, P, C, First, Last: TSyntaxNode;
 begin
@@ -269,6 +261,10 @@ end;
 
 
 function FoldRanges(ARoot: TGreen): TList<TFoldRange>;
+const
+  Foldable = [skUsesClause, skClassType, skRecordType, skInterfaceType, skRoutineDecl,
+    skCompoundStatement, skTryStatement, skCaseStatement, skRepeatStatement, skAsmStatement,
+    skAnonMethod];
 var
   Ranges: TList<TFoldRange>;
 

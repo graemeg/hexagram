@@ -80,7 +80,7 @@ libraries and the toolchain that is kept on disk and follows changes.
 
 You need:
 
-* https://github.com/graemeg/blaise/releases[Blaise] 0.16.0 or later.  The
+* https://github.com/graemeg/blaise/releases[Blaise] 0.16.1 or later.  The
   release archives for macOS, Linux and FreeBSD include `pdr-dap`, which
   Hexagram uses for debugging.
 * https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.

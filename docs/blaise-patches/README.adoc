@@ -10,9 +10,10 @@ Open compiler defects that affect Hexagram, as in BlaiseUI's
 the id given.  A defect is removed from this page once it is fixed on
 Blaise `master`; the fixing commit is the record.
 
-Minimum compiler: Blaise `master` at `88b45b57` or later (`5ba5f9fa` for
-the unwind fixes of issue 15).  Every defect
-Hexagram met before that commit is fixed there.
+Minimum compiler: Blaise 0.16.1, which fixes issues 17 and 19 (x86_64
+code generation).  Issue 16 (a nested routine calling a sibling declared
+after it) is fixed on Blaise `master` at `996868f6`; Hexagram declares
+those routines in order, so it needs no newer compiler.
 
 [cols="1,3,1,2", options="header"]
 |===
@@ -29,60 +30,6 @@ Hexagram met before that commit is fixed there.
   `BUG-20261028-money-mismatch-raise-leaks`.
 | Open (no known case)
 | None known in Hexagram; no workaround is needed.
-
-| 16
-| A nested routine that calls a sibling declared after it, where that
-  sibling assigns a local of the enclosing routine, stops arm64 code
-  generation: `internal error: address of 'Seed', which is neither a
-  frame slot nor a global`.  Either the call should be rejected as
-  undeclared (as Pascal requires) or compiled.  A 25-line program
-  reproduces it.
-| Open
-| Met writing `hexagram-cli bench`; the routines are declared in order.
-
-| 17
-| A set constant of a type with more than 64 elements, declared inside a
-  routine, is referenced but never emitted on the x86_64 targets.  On
-  Linux x86_64 the program links (at most a warning, `unresolved C symbols
-  (__bac_1_Openers)`) and `K in Openers` gives wrong answers (`False
-  True` for `True False`); on Windows x86_64 the link fails (`pe linker
-  error: undefined symbol '__bac_1_Openers'`).  At unit level, and on macOS
-  arm64, it is correct.  Blaise 0.16.0 and `master` (2026-11-30) both have
-  it; a 17-line program reproduces it.
-| Open
-| Worked around for Hexagram 0.1.0 (owner's decision, 2026-11-30):
-  `hx.lang.queries` declares `Openers`, `Closers` and `Foldable` at unit
-  level, so begin/end matching and folding are correct with the 0.16.0
-  release.  Move them back into `MatchingPair` and `FoldRanges` once a
-  released Blaise fixes this.
-
-| 18
-| Weak references in bulk were quadratic in the runtime (`runtime.weak`):
-  a fixed 256-bucket table walked on every release, and a slot list
-  scanned to unregister each slot.  Releasing a 28,000-line unit's syntax
-  tree took over a second; 40,000 children naming one parent, 1.1 s.
-  Fixed in a Blaise working tree (growing tables, slots found by address
-  and unlinked in constant time; `TestRun_WeakRefs_InBulk_ScaleLinearly`),
-  not yet committed.
-| Fix pending
-| The index no longer builds red nodes for occurrences (green walk), so
-  the keystroke target is met either way; Go to Declaration and the
-  editors still release red trees.
-
-| 19
-| On x86_64, a record returned by a function (interface or class method)
-  and assigned straight to a local that an anonymous method captures is
-  lost: the local reads as zero and empty strings.  Through an uncaptured
-  temporary it is correct, and arm64 is correct.  Blaise 0.16.0 and
-  `master` (2026-11-30) both have it.  Blaise
-  `BUG-20261130-x86-record-result-into-captured-local`.
-| Open
-| Worked around for Hexagram 0.1.0 (owner's decision, 2026-11-30):
-  `TBuildJob.Execute` (`hx.ui.buildpanel`) takes `RunGoal`'s result
-  through a temporary; without it every build on Linux reported success
-  with no output (`TestBuildShowsProblems`).  Other places with the same
-  shape may exist; none is known.  Remove the workaround once a released
-  Blaise fixes this.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the
