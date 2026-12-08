@@ -10,7 +10,7 @@ unit hx.ui.aboutdialog.tests;
 interface
 
 uses
-  blaise.testing, bui.core.version, hx.ui.aboutdialog;
+  blaise.testing, bui.core.version, bui.toolkit.layouts, bui.widgets.about, hx.ui.aboutdialog;
 
 type
   TAboutDialogTests = class(TTestCase)
@@ -26,10 +26,13 @@ procedure TAboutDialogTests.TestShowsTheVersions;
 var
   D: TAboutDialog;
 begin
-  D := TAboutDialog.Create('1.2.3');
+  D := NewAboutDialog('1.2.3', nil);
+  AssertEquals('title', 'About Hexagram', D.Title);
   AssertEquals('version', 'Version 1.2.3', D.VersionLabel.Text);
-  AssertTrue('BlaiseUI version: ' + D.RuntimeLabel.Text,
-    Pos('BlaiseUI ' + BlaiseUIVersion + ' on ', D.RuntimeLabel.Text) = 0);
+  AssertTrue('BlaiseUI version: ' + D.ComponentsLabel.Text,
+    Pos('BlaiseUI ' + BlaiseUIVersion + ' on ', D.ComponentsLabel.Text) = 0);
+  AssertTrue('the issue tracker', D.Info.IssueUrl <> '');
+  AssertTrue('the credit line', D.Extra().ChildCount() > 0);
 end;
 
 initialization
