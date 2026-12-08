@@ -96,18 +96,17 @@ pasbuild test
 PasBuild finds the compiler on the `PATH`, or through `--compiler` or
 `PASBUILD_COMPILER`.
 
-Hexagram uses https://github.com/graemeg/BlaiseUI[BlaiseUI] 0.1.0.  The
-first build downloads it from the
-https://github.com/graemeg/pasbuild-registry[PasBuild registry], checks
-it, and builds and installs it into PasBuild's local repository
+Hexagram uses https://github.com/graemeg/BlaiseUI[BlaiseUI].  A
+released Hexagram names a released BlaiseUI, which the first build
+downloads from the
+https://github.com/graemeg/pasbuild-registry[PasBuild registry], checks,
+and builds and installs into PasBuild's local repository
 (`~/.pasbuild/repository`); later builds need no network.  PasBuild loads
 OpenSSL 3 for the download: most Linux and FreeBSD systems have it; on
 macOS install it with Homebrew or MacPorts.
 
-To build against BlaiseUI's `master` instead, run `pasbuild install` in
-a BlaiseUI checkout and change the `bui-*` dependency versions in
-`app/project.xml`, `ui/project.xml` and `spikes/project.xml` to that
-checkout's version (for example `0.2.0-SNAPSHOT`).
+Between releases, `master` builds against BlaiseUI's `master`
+(`0.2.0-SNAPSHOT`): run `pasbuild install` in a BlaiseUI checkout first.
 
 == Running
 

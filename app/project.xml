@@ -16,8 +16,8 @@
   <!-- BlaiseUI, installed with `pasbuild install` from its
        repository (README.adoc, "Building"). -->
   <dependencies>
-    <dependency><name>bui-widgets</name><version>0.1.0</version></dependency>
-    <dependency><name>bui-platform-default</name><version>0.1.0</version></dependency>
-    <dependency><name>bui-toolkit-cocoa</name><version>0.1.0</version></dependency>
+    <dependency><name>bui-widgets</name><version>0.2.0-SNAPSHOT</version></dependency>
+    <dependency><name>bui-platform-default</name><version>0.2.0-SNAPSHOT</version></dependency>
+    <dependency><name>bui-toolkit-cocoa</name><version>0.2.0-SNAPSHOT</version></dependency>
   </dependencies>
 </project>
