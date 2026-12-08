@@ -23,6 +23,7 @@ uses
   hx.ui.settingsdialog.tests,
   hx.ui.startwindow.tests,
   hx.ui.testpanel.tests,
+  hx.ui.aboutdialog.tests,
   hx.ui.highlighters.tests;
 
 begin

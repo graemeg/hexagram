@@ -28,34 +28,9 @@ type
 implementation
 
 uses
+  bui.core.version,
   hx.ui.icons,
   platform.info;
-
-{ What Facet runs on: BlaiseUI, the system and the processor. }
-function RuntimeDescription(): string;
-var
-  System_, Processor: string;
-begin
-{$IFDEF DARWIN}
-  System_ := 'macOS';
-{$ELSE}
-{$IFDEF LINUX}
-  System_ := 'Linux';
-{$ELSE}
-{$IFDEF FREEBSD}
-  System_ := 'FreeBSD';
-{$ELSE}
-  System_ := 'Windows';
-{$ENDIF}
-{$ENDIF}
-{$ENDIF}
-{$IFDEF CPUARM64}
-  Processor := 'arm64';
-{$ELSE}
-  Processor := 'x86_64';
-{$ENDIF}
-  Result := 'BlaiseUI on ' + System_ + ' ' + Processor;
-end;
 
 constructor TAboutDialog.Create(const AVersion: string);
 var
@@ -85,7 +60,7 @@ begin
   TLabel.Create(Credit, 'for the Pascal community by Graeme.');
   Line := TLabel.Create(Content(), 'Licensed under the Apache-2.0 WITH Swift-exception.');
   Line.Layout.Margin := TInsets.Create(0, 8, 0, 0);
-  RuntimeLabel := TLabel.Create(Content(), 'BlaiseUI on ' + TargetOSDisplayName() + ' (' + TargetCPU + ')');
+  RuntimeLabel := TLabel.Create(Content(), 'BlaiseUI ' + BlaiseUIVersion + ' on ' + TargetOSDisplayName() + ' (' + TargetCPU + ')');
   RuntimeLabel.ColorRole := crTextSecondary;
   RuntimeLabel.Layout.Margin := TInsets.Create(0, 8, 0, 0);
   AddButton('OK', drOK, True);
