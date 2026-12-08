@@ -75,6 +75,7 @@ type
     procedure TestStructureToolWindow;
     procedure TestMatchingBeginEnd;
     procedure TestTypingReparsesIncrementally;
+    procedure TestTypingDefersTheTreeUntilAPause;
     procedure TestCommentWithLineComment;
     procedure TestCommentWithBlockComment;
     procedure TestFolding;
@@ -1209,6 +1210,28 @@ end;
 { Typing re-parses only the block or declaration around the caret; the
   tree is still the one a full parse gives (the pair marks and the
   syntax errors are read from it). }
+{ The breadcrumbs and pair marks need the file's tree: while typing they
+  wait for a pause, as the syntax check does, instead of re-parsing on
+  every key.  Typing in a comment outside any routine needs a full parse,
+  which took most of each keystroke in a large file. }
+procedure TMainWindowTests.TestTypingDefersTheTreeUntilAPause;
+var
+  D: TTestDriver;
+  Before: Int;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 11, 0);
+  D.AdvanceTime(500);
+  Before := FWin.TreeBuildCount;
+  D.TypeText('(* a note *) ');
+  AssertEquals('no parse while typing', Before, FWin.TreeBuildCount);
+  AssertEquals('the caret position is shown at once', '12:14', FWin.StatusText(1));
+  D.AdvanceTime(500);
+  AssertEquals('one parse after the pause', Before + 1, FWin.TreeBuildCount);
+  AssertEquals('app › shapes', FWin.StatusText(0));
+end;
+
 procedure TMainWindowTests.TestTypingReparsesIncrementally;
 var
   D: TTestDriver;

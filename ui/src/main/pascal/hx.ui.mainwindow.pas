@@ -183,6 +183,12 @@ type
     FSyntaxPending: Boolean;
     FUsageTimer: TTimerId;
     FUsagePending: Boolean;
+    { The document version the caret last moved at, to tell typing from
+      moving; while typing, the work on the tree waits for the pause. }
+    FCaretPath: string;
+    FCaretVersion: Int64;
+    FTreeDeferred: Boolean;
+    procedure CaretMoved();
     procedure ScheduleUsageMarks();
     procedure UpdateUsageMarks();
     FSyntaxPath: string;
@@ -202,6 +208,7 @@ type
     FTreeLinks: TDictionary<string, TConnection>;
     FTreeDocs: TDictionary<string, TTextDocument>;
     FFullParses: Int;
+    FTreeBuilds: Int;
     function TreeOf(ADoc: TEditorDoc): TGreen;
     function GoToIndexedDeclaration(ADoc: TEditorDoc): Boolean;
     { APath's text: its editor's when open, else the file's. }
@@ -269,6 +276,8 @@ type
     { Full parses of a Pascal editor's text, for tests (typing re-parses
       incrementally). }
     property FullParseCount: Int read FFullParses;
+    { Trees built for edited text, incrementally or in full. }
+    property TreeBuildCount: Int read FTreeBuilds;
     { ABuildTool may be nil (no builds), ALauncher nil (nothing runs). }
     { ADebugAdapter: the debug adapter program (pdr-dap). }
     constructor Create(AApp: TApplication; AProject: TProject; AFs: IFileSystem; ABuildTool: IBuildTool;
@@ -690,11 +699,7 @@ begin
   FEditors.CaretMoved.Connect(procedure [Weak Self] ()
     begin
       if Self <> nil then
-      begin
-        Self.UpdateStatus();
-        Self.UpdatePairMarks();
-        Self.ScheduleUsageMarks();
-      end;
+        Self.CaretMoved();
     end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
@@ -994,6 +999,7 @@ begin
     Result := Parse(ADoc.Editor.Text);
     FFullParses := FFullParses + 1;
   end;
+  FTreeBuilds := FTreeBuilds + 1;
   FTrees[ADoc.Path] := Result;
   FTreeVersions[ADoc.Path] := ADoc.Editor.Document.Version;
   FTreeSeen[ADoc.Path] := ADoc.Editor.Document.Version;
@@ -1092,6 +1098,38 @@ begin
   D.Editor.SetPairMarks(M);
 end;
 
+{ The breadcrumbs and pair marks come from the file's tree.  When an edit
+  moved the caret, they wait for the caret to rest (the usage marks'
+  timer): re-parsing on every key made typing slow in a large file, most of
+  all outside a routine, where only a full parse will do. }
+procedure THexagramWindow.CaretMoved();
+var
+  D: TEditorDoc;
+  Typed: Boolean;
+begin
+  D := FEditors.Active();
+  Typed := (D <> nil) and IsPascalPath(D.Path) and (D.Path = FCaretPath) and
+    (D.Editor.Document.Version <> FCaretVersion);
+  if D <> nil then
+  begin
+    FCaretPath := D.Path;
+    FCaretVersion := D.Editor.Document.Version;
+  end;
+  if Typed then
+  begin
+    FTreeDeferred := True;
+    FStatus.SetField(1, IntToStr(D.Editor.Caret.Line + 1) + ':' + IntToStr(D.Editor.Caret.Col + 1));
+    D.Editor.SetPairMarks(nil);
+  end
+  else
+  begin
+    FTreeDeferred := False;
+    UpdateStatus();
+    UpdatePairMarks();
+  end;
+  ScheduleUsageMarks();
+end;
+
 { The marks of the uses at the caret go as soon as it leaves them, and are
   worked out again once it rests. }
 procedure THexagramWindow.ScheduleUsageMarks();
@@ -1122,6 +1160,12 @@ begin
       if Self <> nil then
       begin
         Self.FUsagePending := False;
+        if Self.FTreeDeferred then
+        begin
+          Self.FTreeDeferred := False;
+          Self.UpdateStatus();
+          Self.UpdatePairMarks();
+        end;
         Self.UpdateUsageMarks();
       end;
     end);
