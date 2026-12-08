@@ -384,7 +384,7 @@ uses
   bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
   DateUtils,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
-  bui.widgets.about, hx.ui.aboutdialog;
+  bui.widgets.about, hx.ui.aboutdialog, hx.core.version;
 
 type
   TMainToolBar = class(TToolBar)
@@ -4181,7 +4181,7 @@ begin
   FActions.Add('hexagram.about', 'About Hexagram', procedure [Weak Self] ()
     begin
       if Self <> nil then
-        NewAboutDialog('0.2.0-SNAPSHOT', Self).ShowIn(Self);
+        NewAboutDialog(HexagramVersion, Self).ShowIn(Self);
     end);
 end;
 

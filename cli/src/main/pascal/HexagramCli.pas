@@ -49,7 +49,7 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.queries, hx.index.code, hx.index.store, hx.core.text;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.queries, hx.index.code, hx.index.store, hx.core.text, hx.core.version;
 
 type
   TCliDebugView = class(IDebugView)
@@ -72,9 +72,6 @@ procedure TCliDebugView.Evaluated(const AExpression, AResult: string; AOk: Boole
 begin
   WriteLn('  ', AExpression, ' = ', AResult);
 end;
-
-const
-  Version = '0.2.0-SNAPSHOT';
 
 procedure Usage();
 begin
@@ -1515,7 +1512,7 @@ begin
   end;
   if ParamStr(1) = '--version' then
   begin
-    WriteLn('hexagram-cli ', Version);
+    WriteLn('hexagram-cli ', HexagramVersion);
     Halt(0);
   end;
   if ParamStr(1) = 'project' then
