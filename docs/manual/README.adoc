@@ -1,0 +1,35 @@
+= The Hexagram Books
+:toc: left
+
+The user documentation for Hexagram, published as HTML, PDF and EPUB with
+every release.  The plan for all the Blaise, BlaiseUI and Hexagram books is
+Blaise's `docs/documentation-plan.adoc`; how to write and check a book is
+in Blaise's `docs/manual/README.adoc`.  The design documents directly under
+`docs/` are for people working on Hexagram.
+
+== The books
+
+[cols="2,3,1",options="header"]
+|===
+| Directory | Book | Status
+
+| `user-guide/`
+| _The Hexagram User Guide_, with a chapter on debugging applications.
+| Planned
+|===
+
+== Building
+
+[source,sh]
+----
+pasbuild docs          # target/docs/: html/<book>.html, and a PDF and EPUB of each
+pasbuild docs-check    # the books build cleanly and their examples build
+----
+
+The `docs` and `docs-check` plugins come from Blaise: install them as its
+`docs/manual/README.adoc` describes.  Screenshots are generated with the
+headless backend (`BUI_BACKEND=headless`), from a script kept with the
+book, so they can be regenerated when the interface changes.
+
+The text is licensed under CC BY 4.0 and the examples as Hexagram's code
+is: see `LICENSE.adoc`.
