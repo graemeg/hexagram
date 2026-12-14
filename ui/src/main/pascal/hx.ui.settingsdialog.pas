@@ -9,8 +9,8 @@
   IDEA's: pages listed on the left, the chosen page on the right, Cancel,
   Apply and OK.  Pages so far: Appearance (the system's theme, or light, dark or high contrast),
   System Settings (how another project is opened), Keymap (the keymap,
-  and with the window's actions its editor, hx.ui.keymapeditor) and Editor
-  (the inlay hints).  It edits
+  and with the window's actions its editor, hx.ui.keymapeditor), Editor
+  (the inlay hints) and Build Tools (the PasBuild to run).  It edits
   a copy and hands it to OnApply, and the keymaps' changes to
   OnKeymapChanges. }
 
@@ -23,6 +23,7 @@ uses
   bui.core.geometry, bui.core.colour, bui.graphics.canvas,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.controls, bui.widgets.views, bui.widgets.menus, bui.widgets.dialogs,
+  bui.widgets.edit,
   hx.core.settings, hx.ui.actions, hx.ui.keymapeditor;
 
 type
@@ -59,6 +60,7 @@ type
     FEditor: TKeymapEditor;
     FOnKeymapChanges: TKeymapChangesProc;
     FParameterHints: TCheckBox;
+    FPasBuild: TEdit;
     procedure Finished_(AResult: TDialogResult);
   public
     { With AActions, the Keymap page edits the keymaps' shortcuts, starting
@@ -74,6 +76,8 @@ type
     function ChooseAccent(): TColourDialog;
     { The theme's own accent again (the Restore Default button). }
     procedure UseDefaultAccent();
+    { Pick the PasBuild executable (the Browse… button). }
+    function BrowsePasBuild(): TFileDialog;
     { '#rrggbb', or '' for the theme's. }
     property AccentColour: string read FAccent;
     property SystemTheme: TRadioButton read FSystem;
@@ -88,6 +92,8 @@ type
     property ShowRecentProjects: TRadioButton read FShowRecent;
     property KeymapList: TComboBox read FKeymaps;
     property ParameterHints: TCheckBox read FParameterHints;
+    { The PasBuild to run; empty to look for one. }
+    property PasBuild: TEdit read FPasBuild;
     { nil without the window's actions. }
     property KeymapEditor: TKeymapEditor read FEditor;
     property OnApply: TSettingsApplyProc read FOnApply write FOnApply;
@@ -254,6 +260,29 @@ begin
   FTitles.Add('Editor');
   FPages.Add(Page);
 
+  { Build Tools }
+  Page := TVBox.Create(Right);
+  Page.Spacing := 8;
+  Heading(Page, 'PasBuild');
+  Row := THBox.Create(Page);
+  Row.Spacing := 8;
+  FPasBuild := TEdit.Create(Row, FSettings.PasBuild);
+  FPasBuild.AccessibleName := 'PasBuild executable';
+  FPasBuild.Placeholder := 'Look for pasbuild';
+  FPasBuild.Layout.Stretch := 1;
+  B := TButton.Create(Row, 'Browse…');
+  B.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.BrowsePasBuild(); end);
+  L := TLabel.Create(Page, 'Empty: $HEXAGRAM_PASBUILD, else pasbuild on the PATH, else the one beside ' +
+    'Hexagram.  A program started from the desktop may not have the PATH your shell sets up.');
+  L.TextStyle := tsCaption;
+  { The dialog is as wide as its content asks: the page's width, not the
+    caption's one line. }
+  L.WrapWidth := 440;
+  L.WordWrap := True;
+  L.Layout.HAlign := alStart;
+  FTitles.Add('Build Tools');
+  FPages.Add(Page);
+
   AddButton('Cancel', drCancel);
   AddButton('Apply', drApply);
   AddButton('OK', drOK, True);
@@ -306,10 +335,24 @@ begin
   SetAccent('');
 end;
 
+function TSettingsDialog.BrowsePasBuild(): TFileDialog;
+var
+  Dir: string;
+begin
+  Dir := ExtractFilePath(Trim(FPasBuild.Text));
+  Result := ShowFileDialog(Window(), fdOpen, 'PasBuild', Dir, '*',
+    procedure [Weak Self] (AOk: Boolean; const APath: string)
+    begin
+      if (Self <> nil) and AOk then
+        Self.FPasBuild.Text := APath;
+    end);
+end;
+
 procedure TSettingsDialog.Apply();
 var
   Id: string;
 begin
+  FSettings.PasBuild := Trim(FPasBuild.Text);
   FSettings.AccentColour := FAccent;
   FSettings.ParameterHints := FParameterHints.Checked;
   if FNew.Checked then

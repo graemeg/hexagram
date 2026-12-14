@@ -29,7 +29,7 @@ uses
   hx.core.paths, hx.core.process, hx.core.files, hx.index.store, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   hx.adapters.watch,
-  hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.ui.startwindow;
+  hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.ui.startwindow, hx.ui.settingsdialog;
 
 var
   Fs: IFileSystem;
@@ -47,9 +47,10 @@ begin
     Result := JoinPath(Result, 'project.xml');
 end;
 
-function NewBuildTool(): IBuildTool;
+function NewBuildTool(ASettings: TIdeSettings): IBuildTool;
 begin
-  Result := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(), DefaultBlaiseCompiler());
+  Result := TPasBuildTool.Create(TLocalProcessRunner.Create(), DefaultPasBuild(ASettings.PasBuild),
+    DefaultBlaiseCompiler());
 end;
 
 function Resolve(const AFile: string; out AProblem: string): TProject;
@@ -57,7 +58,7 @@ begin
   Result := nil;
   AProblem := '';
   try
-    Result := NewBuildTool().Resolve(AFile, Args([]));
+    Result := NewBuildTool(Settings).Resolve(AFile, Args([]));
   except
     on E: EBuildToolError do
       AProblem := E.Message;
@@ -75,11 +76,46 @@ end;
 
 function OpenProject(const AFile: string): Boolean; forward;
 
+{ The start window: why AFile's project could not be loaded (AProblem, ''
+  for nothing), the recent projects, and the settings (the PasBuild to
+  run, saved for every window). }
+function NewStartWindow(const AProblem, ADirectory: string): TStartWindow;
+var
+  [Weak] W: TStartWindow;
+begin
+  Result := TStartWindow.Create(App, AProblem, ADirectory, Settings.RecentProjects,
+    procedure (const AProjectFile: string)
+    begin
+      OpenProject(AProjectFile);
+    end);
+  W := Result;
+  Result.OnSettings := procedure ()
+    begin
+      if W = nil then
+        Exit;
+      ShowSettingsDialog(W, Settings, DefaultKeymap(),
+        procedure (ASettings: TIdeSettings; const AKeymapId: string)
+        begin
+          Settings.Assign(ASettings);
+          try
+            SaveSettings(Fs, DefaultSettingsPath(), Settings);
+          except
+            on E: EFileError do
+              WriteLn('settings not saved: ', E.Message);
+          end;
+        end);
+    end;
+end;
+
 { The IDE window on AProject, with the real adapters. }
 function NewMainWindow(AProject: TProject): THexagramWindow;
 begin
-  Result := THexagramWindow.Create(App, AProject, Fs, NewBuildTool(), TLocalProcessLauncher.Create(),
+  Result := THexagramWindow.Create(App, AProject, Fs, NewBuildTool(Settings), TLocalProcessLauncher.Create(),
     DefaultDebugAdapter(), DefaultKeymap());
+  Result.NewBuildTool := function (ASettings: TIdeSettings): IBuildTool
+    begin
+      Result := NewBuildTool(ASettings);
+    end;
   Result.Checker := TBlaiseChecker.Create(TLocalProcessRunner.Create(), DefaultBlaiseCompiler(), Fs);
   Result.ToolchainDirs := CompilerUnitPaths(TLocalProcessRunner.Create(), DefaultBlaiseCompiler());
   Result.IndexCacheDir := DefaultIndexCacheDir();
@@ -103,11 +139,7 @@ begin
   P := Resolve(AFile, Problem);
   Result := P <> nil;
   if P = nil then
-    W := TStartWindow.Create(App, Problem, ParentDir(AFile), Settings.RecentProjects,
-      procedure (const AProjectFile: string)
-      begin
-        OpenProject(AProjectFile);
-      end)
+    W := NewStartWindow(Problem, ParentDir(AFile))
   else
     W := NewMainWindow(P);
   W.Show();
@@ -131,11 +163,7 @@ begin
     if P <> nil then
       Exit(NewMainWindow(P));
   end;
-  Result := TStartWindow.Create(App, Problem, GetCurrentDir(), Settings.RecentProjects,
-    procedure (const AProjectFile: string)
-    begin
-      OpenProject(AProjectFile);
-    end);
+  Result := NewStartWindow(Problem, GetCurrentDir());
 end;
 
 { Before the program ends: its units are finalised (the lexer's keyword

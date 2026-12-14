@@ -5,8 +5,9 @@
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
-{ Where the external tools are, until the settings store (Phase 1) holds
-  them: $HEXAGRAM_PASBUILD, else 'pasbuild' on PATH; $HEXAGRAM_BLAISE,
+{ Where the external tools are: PasBuild as Settings > Build Tools names
+  it, else $HEXAGRAM_PASBUILD, else 'pasbuild' on PATH, else beside the
+  running executable; $HEXAGRAM_BLAISE,
   else $PASBUILD_COMPILER, else 'blaise' on PATH; $HEXAGRAM_DEBUG_ADAPTER,
   else pdr-dap on the PATH, else pdr-dap beside the running executable.
   A GUI started from the desktop may not have the shell's PATH, so the
@@ -16,7 +17,13 @@ unit hx.adapters.toolchain;
 
 interface
 
-function DefaultPasBuild(): string;
+{ ASetting: the PasBuild the settings name ('' for none). }
+function DefaultPasBuild(const ASetting: string = ''): string;
+{ The PasBuild to run: ASetting (looked for when a bare name); else
+  AEnvValue ($HEXAGRAM_PASBUILD); else AName on APath; else in ABesideDir;
+  else AName itself. }
+function PasBuildFrom(const ASetting, AEnvValue, APath, ABesideDir: string;
+  const AName: string = 'pasbuild'): string;
 function DefaultBlaiseCompiler(): string;
 function DefaultDebugAdapter(): string;
 { The first directory in APath (':'-separated) holding an executable
@@ -31,11 +38,10 @@ implementation
 uses
   SysUtils;
 
-function DefaultPasBuild(): string;
+function DefaultPasBuild(const ASetting: string = ''): string;
 begin
-  Result := GetEnvironmentVariable('HEXAGRAM_PASBUILD');
-  if Result = '' then
-    Result := FindTool('pasbuild', GetEnvironmentVariable('PATH'), ExtractFilePath(ParamStr(0)));
+  Result := PasBuildFrom(ASetting, GetEnvironmentVariable('HEXAGRAM_PASBUILD'),
+    GetEnvironmentVariable('PATH'), ExtractFilePath(ParamStr(0)));
 end;
 
 function DefaultBlaiseCompiler(): string;
@@ -82,6 +88,16 @@ begin
     Result := IncludeTrailingPathDelimiter(ABesideDir) + AName;
   if Result = '' then
     Result := AName;
+end;
+
+function PasBuildFrom(const ASetting, AEnvValue, APath, ABesideDir: string;
+  const AName: string = 'pasbuild'): string;
+begin
+  if ASetting <> '' then
+    Exit(FindTool(ASetting, APath, ABesideDir));
+  if AEnvValue <> '' then
+    Exit(AEnvValue);
+  Result := FindTool(AName, APath, ABesideDir);
 end;
 
 function DefaultDebugAdapter(): string;

@@ -6,16 +6,18 @@
   See LICENSE file in the project root for full license terms.
 }
 { The window shown with no project open: why (when a project failed to
-  load), the projects opened recently (activating one opens it), and an
-  Open Project button that asks for a project.xml.  The project goes to
-  the composition root, and this window closes. }
+  load, wrapped to the window's width in the error colour), the projects
+  opened recently (activating one opens it), an Open Project button that
+  asks for a project.xml, and a Settings button (the PasBuild to run, when
+  the one found cannot load the project).  The project goes to the
+  composition root, and this window closes. }
 
 unit hx.ui.startwindow;
 
 interface
 
 uses
-  Generics.Collections, bui.toolkit.widget, bui.widgets.views;
+  Generics.Collections, bui.platform, bui.toolkit.widget, bui.widgets.basic, bui.widgets.views;
 
 type
   TOpenProjectProc = reference to procedure(const AProjectFile: string);
@@ -27,7 +29,10 @@ type
     FRecentFiles: TList<string>;
     FRecentModel: TStringListModel;
     FRecent: TListView;
+    FProblem: TLabel;
+    FOnSettings: TProc;
     procedure OpenClicked();
+    procedure SettingsClicked();
     procedure Open(const AProjectFile: string);
   public
     { ARecent: project files, the most recent first. }
@@ -36,13 +41,17 @@ type
     { One line per recent project, as listed. }
     function RecentText(): string;
     property Recent: TListView read FRecent;
+    { Why the project could not be loaded; nil when nothing failed. }
+    property Problem: TLabel read FProblem;
+    { Called by the Settings… button (the composition root shows them). }
+    property OnSettings: TProc read FOnSettings write FOnSettings;
   end;
 
 implementation
 
 uses
   bui.core.geometry, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.layouts,
-  bui.widgets.basic, bui.widgets.dialogs, hx.core.paths;
+  bui.widgets.dialogs, hx.core.paths;
 
 constructor TStartWindow.Create(AApp: TApplication; const AProblem, ADirectory: string;
   ARecent: TList<string>; AOnOpen: TOpenProjectProc);
@@ -50,6 +59,7 @@ var
   Root: TVBox;
   L: TLabel;
   B: TButton;
+  Buttons: THBox;
   F, Dir: string;
 begin
   inherited Create(AApp, 'Hexagram — the Blaise IDE', 720, 460);
@@ -67,8 +77,10 @@ begin
   L.Layout.HAlign := alStart;
   if AProblem <> '' then
   begin
-    L := TLabel.Create(Root, AProblem);
-    L.Layout.HAlign := alStart;
+    FProblem := TLabel.Create(Root, AProblem);
+    FProblem.WordWrap := True;
+    FProblem.ColorRole := crError;
+    FProblem.Layout.HAlign := alStart;
   end;
   FRecentModel := TStringListModel.Create();
   for F in ARecent do
@@ -93,10 +105,14 @@ begin
       if (Self <> nil) and (AIndex >= 0) and (AIndex < Self.FRecentFiles.Count) then
         Self.Open(Self.FRecentFiles[AIndex]);
     end);
-  B := TButton.Create(Root, 'Open Project…');
+  Buttons := THBox.Create(Root);
+  Buttons.Spacing := 8;
+  Buttons.Layout.HAlign := alStart;
+  B := TButton.Create(Buttons, 'Open Project…');
   B.StyleClass := 'primary';
-  B.Layout.HAlign := alStart;
   B.Clicked.ConnectMethod(Self, @OpenClicked);
+  B := TButton.Create(Buttons, 'Settings…');
+  B.Clicked.ConnectMethod(Self, @SettingsClicked);
   SetRoot(Root);
 end;
 
@@ -116,6 +132,12 @@ begin
   { The project's window (or a new start window saying why it failed)
     replaces this one. }
   Close();
+end;
+
+procedure TStartWindow.SettingsClicked();
+begin
+  if FOnSettings <> nil then
+    FOnSettings();
 end;
 
 procedure TStartWindow.OpenClicked();

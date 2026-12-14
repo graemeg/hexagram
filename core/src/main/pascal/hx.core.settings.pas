@@ -38,6 +38,9 @@ type
     AccentColour: string;
     { The editor shows a parameter's name before a literal argument. }
     ParameterHints: Boolean;
+    { The PasBuild to run, a path or a name looked for on the PATH; '' to
+      look for one (hx.adapters.toolchain, PasBuildFrom). }
+    PasBuild: string;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
@@ -87,6 +90,7 @@ begin
   Startup := ASource.Startup;
   AccentColour := ASource.AccentColour;
   ParameterHints := ASource.ParameterHints;
+  PasBuild := ASource.PasBuild;
   RecentProjects.Clear();
   RecentProjects.AddRange(ASource.RecentProjects);
 end;
@@ -156,6 +160,9 @@ begin
   V := Root.Find('parameterHints');
   if (V <> nil) and (V.JSONType = jtBoolean) then
     Result.ParameterHints := V.AsBoolean;
+  V := Root.Find('pasbuild');
+  if (V <> nil) and (V.JSONType = jtString) then
+    Result.PasBuild := V.AsString;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -179,6 +186,8 @@ begin
   if ASettings.AccentColour <> '' then
     Root.Add('accentColour', ASettings.AccentColour);
   Root.Add('parameterHints', ASettings.ParameterHints);
+  if ASettings.PasBuild <> '' then
+    Root.Add('pasbuild', ASettings.PasBuild);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);

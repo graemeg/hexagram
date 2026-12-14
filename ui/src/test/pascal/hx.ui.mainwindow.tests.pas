@@ -86,6 +86,7 @@ type
       it), kept beside the settings, used at once, and reset. }
     procedure TestKeymapEditor;
     procedure TestGoldenKeymapSettings;
+    procedure TestGoldenBuildToolsSettings;
     procedure TestRecentChanges;
     procedure TestGoldenCodeInsight;
     procedure TestGoldenParameterHints;
@@ -110,6 +111,7 @@ type
     procedure TestUsagesHighlightedAtTheCaret;
     procedure TestParameterHints;
     procedure TestMultipleCarets;
+    procedure TestPasBuildSettingApplies;
     procedure TestShowUsages;
     procedure TestGoToSuperMethod;
     procedure TestTypeHierarchy;
@@ -467,6 +469,41 @@ begin
   Dlg := FWin.ShowSettings();
   AssertTrue('shown when opened again', Dlg.ShowRecentProjects.Checked);
   Dlg.Done(drCancel);
+end;
+
+{ A PasBuild chosen in Settings builds from then on: the window asks the
+  composition root for a build tool made with the settings applied. }
+procedure TMainWindowTests.TestPasBuildSettingApplies;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  Second: TFakeBuildTool;
+  MadeWith: string;
+  Tries: Int;
+begin
+  D := Driver();
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  Second := TFakeBuildTool.Create();
+  MadeWith := '';
+  FWin.NewBuildTool := function (ASettings: TIdeSettings): IBuildTool
+    begin
+      MadeWith := ASettings.PasBuild;
+      Result := Second;
+    end;
+  Dlg := FWin.ShowSettings();
+  Dlg.PasBuild.Text := '/opt/pasbuild/bin/pasbuild';
+  Dlg.Done(drOK);
+  AssertEquals('made with the setting', '/opt/pasbuild/bin/pasbuild', MadeWith);
+  AssertTrue('saved', Pos('/opt/pasbuild/bin/pasbuild', FFs.ReadText('/home/u/.config/hexagram/settings.json')) >= 0);
+  D.PressKey(kcF9, [mdControl]);
+  Tries := 0;
+  while FWin.BuildRunning() and (Tries < 100000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertEquals('the new tool builds', 'compile;', Second.Goals);
+  AssertEquals('not the old one', '', FTool.Goals);
 end;
 
 procedure TMainWindowTests.TestAppearance;
@@ -949,6 +986,20 @@ begin
   Dlg.KeymapEditor.SelectAction('find.usages');
   D.RunFrames(2);
   AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'settings-keymap', Msg));
+end;
+
+procedure TMainWindowTests.TestGoldenBuildToolsSettings;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  Msg: string;
+begin
+  D := Driver();
+  Dlg := FWin.ShowSettings();
+  Dlg.ShowPage(4);
+  Dlg.PasBuild.Text := '/opt/pasbuild/bin/pasbuild';
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'settings-build-tools', Msg));
 end;
 
 procedure TMainWindowTests.TestCompletionAfterADot;

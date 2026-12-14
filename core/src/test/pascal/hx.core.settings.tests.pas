@@ -26,6 +26,7 @@ type
     procedure TestAssignCopiesEverything;
     procedure TestAccentColour;
     procedure TestParameterHints;
+    procedure TestPasBuild;
   end;
 
 implementation
@@ -212,6 +213,22 @@ begin
   C := TIdeSettings.Create();
   C.Assign(S);
   AssertFalse('copied', C.ParameterHints);
+end;
+
+procedure TSettingsTests.TestPasBuild;
+var
+  F: TMemoryFileSystem;
+  S, C: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  AssertEquals('none by default: looked for', '', S.PasBuild);
+  S.PasBuild := '/opt/pasbuild/bin/pasbuild';
+  SaveSettings(F, '/c/settings.json', S);
+  AssertEquals('saved', '/opt/pasbuild/bin/pasbuild', LoadSettings(F, '/c/settings.json').PasBuild);
+  C := TIdeSettings.Create();
+  C.Assign(S);
+  AssertEquals('copied', '/opt/pasbuild/bin/pasbuild', C.PasBuild);
 end;
 
 initialization

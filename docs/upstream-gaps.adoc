@@ -157,6 +157,7 @@ All on the BlaiseUI `hexagram` branch.
 | C15 | `TCodeEditor.FirstLineNumber`: the gutter numbers lines from it, for an excerpt of a file (Quick Definition). | Done, BlaiseUI a2848cf
 | C16 | Inlays in `TCodeEditor` (`SetInlays`, `ClearInlays`, `CodeInlay`): a short text in a grey box between two characters, on a gap in the line's layout (`TTextLine.InsertGap`, `GapAt`), which the caret, the mouse and the selection pass over and which follows edits; a `Scrolled` signal.  A line's glyph run came from the shaper's shared cache, so a gap widened every later line of the same text: a line with a gap now has its own copy.  Golden `code-editor-inlays`. | Done, BlaiseUI a2848cf
 | C17 | Multiple carets in `TCodeEditor`: `AddCaret`, `KeepOneCaret`, `CaretCount`, `CaretPos`, `CaretAnchor`, `SelectNextOccurrence`, `UnselectOccurrence`, `SelectAllOccurrences`; Alt+Shift+click; editing, the clipboard and movement at every caret, an edit as one undo step (`TTextDocument.BeginGroup(AMerge)`, so typing at several carets undoes as typing at one does).  Golden `code-editor-multiple-carets`. | Done, BlaiseUI a2848cf
+| C18 | `TLabel.WordWrap`: the text wraps between words (inside a word wider than the line) to the width the layout gives the label, and rewraps when that changes; with `WrapWidth` too, the narrower of the two.  Measured without a width limit it keeps each line whole, so a label in a dialog sized to its content needs `WrapWidth` as well.  Golden `label-word-wrap`. | Done, BlaiseUI 0b038cc
 |===
 
 == PDR (opdebugger)

@@ -17,6 +17,7 @@ type
   published
     procedure TestFindOnPath;
     procedure TestFindTool;
+    procedure TestPasBuildFrom;
   end;
 
 implementation
@@ -34,6 +35,16 @@ begin
   AssertEquals('found on the PATH', '/bin/sh', FindTool('sh', '/bin', '/opt'));
   AssertEquals('beside Hexagram', '/bin/sh', FindTool('sh', '/no/such', '/bin'));
   AssertEquals('else the bare name', 'no-such-tool-xyz', FindTool('no-such-tool-xyz', '/bin', '/usr/bin'));
+end;
+
+procedure TToolchainTests.TestPasBuildFrom;
+begin
+  AssertEquals('the setting first', '/s/pasbuild', PasBuildFrom('/s/pasbuild', '/e/pasbuild', '/bin', '/opt'));
+  AssertEquals('a setting naming a tool is looked for', '/bin/sh', PasBuildFrom('sh', '/e/pasbuild', '/bin', '/opt'));
+  AssertEquals('then $HEXAGRAM_PASBUILD', '/e/pasbuild', PasBuildFrom('', '/e/pasbuild', '/bin', '/opt'));
+  AssertEquals('then the PATH', '/bin/sh', PasBuildFrom('', '', '/bin', '/opt', 'sh'));
+  AssertEquals('then beside Hexagram', '/bin/sh', PasBuildFrom('', '', '/no/such', '/bin', 'sh'));
+  AssertEquals('else the bare name', 'pasbuild', PasBuildFrom('', '', '/no/such', '/no/such'));
 end;
 
 initialization

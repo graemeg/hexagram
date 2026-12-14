@@ -13,7 +13,7 @@ uses
   SysUtils, blaise.testing,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
-  bui.widgets.dialogs, bui.widgets.controls, bui.widgets.basic,
+  bui.widgets.dialogs, bui.widgets.controls, bui.widgets.basic, bui.widgets.edit,
   hx.core.settings, hx.ui.settingsdialog;
 
 type
@@ -34,6 +34,7 @@ type
     procedure TestKeymap;
     procedure TestCancelChangesNothing;
     procedure TestParameterHints;
+    procedure TestPasBuild;
   end;
 
 implementation
@@ -63,11 +64,12 @@ var
   Dlg: TSettingsDialog;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  AssertEquals(4, Dlg.PageCount());
+  AssertEquals(5, Dlg.PageCount());
   AssertEquals('Appearance', Dlg.PageTitle(0));
   AssertEquals('System Settings', Dlg.PageTitle(1));
   AssertEquals('Keymap', Dlg.PageTitle(2));
   AssertEquals('Editor', Dlg.PageTitle(3));
+  AssertEquals('Build Tools', Dlg.PageTitle(4));
   AssertTrue('the first page shown', Dlg.LightTheme.IsEffectivelyVisible());
   AssertFalse('the others hidden', Dlg.SameWindow.IsEffectivelyVisible());
 end;
@@ -150,6 +152,24 @@ begin
   AssertFalse(FApplied.ParameterHints);
   Dlg := Driver(FApplied);
   AssertFalse('shown when opened again', Dlg.ParameterHints.Checked);
+end;
+
+procedure TSettingsDialogTests.TestPasBuild;
+var
+  Dlg: TSettingsDialog;
+  S: TIdeSettings;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertEquals('empty: looked for', '', Dlg.PasBuild.Text);
+  Dlg.ShowPage(4);
+  AssertTrue('on the Build Tools page', Dlg.PasBuild.IsEffectivelyVisible());
+  Dlg.PasBuild.Text := '  /opt/pasbuild/bin/pasbuild ';
+  Dlg.Done(drOK);
+  AssertEquals('trimmed', '/opt/pasbuild/bin/pasbuild', FApplied.PasBuild);
+  S := TIdeSettings.Create();
+  S.PasBuild := '/usr/local/bin/pasbuild';
+  Dlg := Driver(S);
+  AssertEquals('shown when opened again', '/usr/local/bin/pasbuild', Dlg.PasBuild.Text);
 end;
 
 procedure TSettingsDialogTests.TestKeymap;

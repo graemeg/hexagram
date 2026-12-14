@@ -32,6 +32,8 @@ type
   { Open a project in a window of its own (the composition root's job);
     False when it could not be opened. }
   TOpenProjectProc = reference to function(const AProjectFile: string): Boolean;
+  { A build tool made as ASettings say (the composition root's job). }
+  TNewBuildToolFunc = reference to function(ASettings: TIdeSettings): IBuildTool;
 
   TCheckDone = reference to procedure(const APath: string; AProblems: TList<TDiagnostic>);
 
@@ -131,6 +133,7 @@ type
     procedure RefreshInlineValues();
     function HoverValue(const APath: string; const APos: TCodePos; var AFrom, ATo: Int): string;
     FOnOpenProject: TOpenProjectProc;
+    FNewBuildTool: TNewBuildToolFunc;
     FSettings: TIdeSettings;
     FSettingsPath: string;
     { The window's frame when last normal (not maximised), kept for the
@@ -423,6 +426,9 @@ type
     function StructureText(): string;
     { Called with the project file the user chose (File > Open Project). }
     property OnOpenProject: TOpenProjectProc read FOnOpenProject write FOnOpenProject;
+    { Makes the build tool again when the settings are applied, so a
+      PasBuild chosen there builds from then on; nil keeps the one given. }
+    property NewBuildTool: TNewBuildToolFunc read FNewBuildTool write FNewBuildTool;
     { Open AFile (a project.xml, or a directory holding one) through
       OnOpenProject, in this window or a new one as Settings say; when
       they say to ask, the dialog asking (else nil). }
@@ -5264,6 +5270,9 @@ begin
         Exit;
       Self.FSettings.Assign(ASettings);
       Self.SaveIdeSettings();
+      { A build already running keeps the tool it started with. }
+      if Self.FNewBuildTool <> nil then
+        Self.FBuildTool := Self.FNewBuildTool(Self.FSettings);
       Self.ApplyAppearance();
       Self.UpdateParameterHints();
       { Always: its changes may have been edited. }
