@@ -66,6 +66,23 @@ those routines in order, so it needs no newer compiler.
   `PlanRename` takes seven parameters and a hidden result pointer, so its
   two callbacks are stack-passed.  Found by Hexagram's first CI run.  No
   workaround in Hexagram.
+
+| 22
+| x86-64 ELF: a dynamically linked program put its PLT GOT inside
+  PT_GNU_RELRO but asked for lazy binding.  FreeBSD 15's rtld
+  write-protects the sub-page RELRO range that glibc and FreeBSD 14's rtld
+  leave writable, so the first PLT call faulted (SIGBUS) before `main`.
+  The linker now asks for every slot to be bound at load (`DF_BIND_NOW`,
+  `DF_1_NOW`: full RELRO).  `BUG-20261214-freebsd15-relro-lazy-pltgot`;
+  tests `TDynLinkerTests.TestDyn_RelroOverPltGot_BindsNow_Linux` and
+  `_FreeBSD`.  Binding at load exposed a second defect, fixed with it: a
+  unit compiled on its own with `--debug-opdf` named its module variables
+  by their bare names on x86-64
+  (`BUG-20261214-opdf-unit-global-bare-symbol`).
+| Fixed on Blaise master (d10c0825; the OPDF fix is 508eca2e)
+| PasBuild 1.11.1's FreeBSD binary, built by an unfixed Blaise, dies on
+  FreeBSD 15 (upstream gap P-FreeBSD15), so Hexagram's FreeBSD CI job runs
+  14.5.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the

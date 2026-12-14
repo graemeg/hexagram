@@ -133,11 +133,12 @@ owner reviews them.
 | P-FreeBSD15
 | The PasBuild 1.11.1 FreeBSD binary died with a bus error (exit 138) on
   its first command, `pasbuild install` in BlaiseUI, in a FreeBSD 15.2
-  guest (`vmactions/freebsd-vm`'s default).  It is built by Blaise, whose
-  CI and local guest run FreeBSD 14.2 and 14.3; nothing in the toolchain
-  has run on 15.  Not yet reproduced outside CI, so the cause (the Blaise
-  runtime's FreeBSD layer, or the guest's shared workspace) is not known.
-| Hexagram's FreeBSD CI job is pinned to 14.5, the newest 14.x release (Blaise's CI pins 14.2, end of life since September 2025).
+  guest (`vmactions/freebsd-vm`'s default).  The cause is Blaise's linker,
+  not PasBuild: every dynamically linked program it built bound its PLT
+  lazily into a GOT that FreeBSD 15's rtld write-protects (blaise-patches
+  issue 22).  A PasBuild built by a fixed Blaise runs on 14.5 and 15.2.
+| Hexagram's FreeBSD CI job is pinned to 14.5, the newest 14.x release,
+  until PasBuild publishes a FreeBSD binary built by a fixed Blaise.
 | Open
 |===
 
