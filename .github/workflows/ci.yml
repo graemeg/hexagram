@@ -80,10 +80,11 @@ jobs:
       - name: Build and test (FreeBSD VM)
         uses: vmactions/freebsd-vm@v1
         with:
-          # The release Blaise's own CI tests on: unpinned, the action takes
-          # its newest (15.2), where PasBuild 1.11.1 died with a bus error on
-          # its first command (docs/upstream-gaps.adoc, P-FreeBSD15).
-          release: "14.2"
+          # The newest 14.x release (supported to 30 June 2027).  Unpinned,
+          # the action takes its newest image (15.2), where PasBuild 1.11.1
+          # died with a bus error on its first command
+          # (docs/upstream-gaps.adoc, P-FreeBSD15).
+          release: "14.5"
           usesh: true
           prepare: pkg install -y bash git
           run: bash scripts/ci/build-and-test.sh .ci-tools

@@ -60,8 +60,8 @@ those routines in order, so it needs no newer compiler.
   `BUG-20261214-x86-stack-closure-param-overwrites-next-arg`; tests
   `TAnonMethodTests.TestCodegen_StackClosureParam_CopiedIntoLocal` and
   `TE2EAnonMethodTests.TestRun_ClosureArgs_OnTheStack`.
-| Fixed in the Blaise worktree `.claude/worktrees/closure-stack-args`
-  (branch `fix/x86-closure-stack-args`, commit `ebc4cab1`, not yet merged)
+| Fixed on Blaise `master` (ebc4cab1); fixpoint, compiler suite (6321)
+  and stdlib suite (893) pass on macOS arm64 and Linux x86-64
 | Every `TRenameTests` test crashed on Linux and FreeBSD x86-64:
   `PlanRename` takes seven parameters and a hidden result pointer, so its
   two callbacks are stack-passed.  Found by Hexagram's first CI run.  No

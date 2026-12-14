@@ -137,7 +137,7 @@ owner reviews them.
   CI and local guest run FreeBSD 14.2 and 14.3; nothing in the toolchain
   has run on 15.  Not yet reproduced outside CI, so the cause (the Blaise
   runtime's FreeBSD layer, or the guest's shared workspace) is not known.
-| Hexagram's FreeBSD CI job is pinned to 14.2, as Blaise's is.
+| Hexagram's FreeBSD CI job is pinned to 14.5, the newest 14.x release (Blaise's CI pins 14.2, end of life since September 2025).
 | Open
 |===
 
