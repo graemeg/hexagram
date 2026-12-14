@@ -169,6 +169,16 @@ type
     { Asked again while a refresh ran: run one more when it ends. }
     FVcsAgain: Boolean;
     FBranchButton: TToolButton;
+    { Each open file's changes against HEAD, as its gutter marks them. }
+    FVcsChanges: TDictionary<string, TList<TLineChange>>;
+    FChangePopup: TChangePopup;
+    procedure ShowChangePopup(const APath: string; AIndex: Int);
+    procedure CloseChangePopup();
+    procedure ChangeCommand(const APath: string; ACommand: TChangeCommand);
+    procedure GoToChange(ANext: Boolean);
+    procedure RollbackChange(const APath: string; AIndex: Int);
+    procedure RollbackLines();
+    function ChangesOf(const APath: string): TList<TLineChange>;
     procedure VcsDone(ASnapshot: TVcsSnapshot);
     procedure ApplyVcs();
     procedure UpdateChangeMarks(const APath: string);
@@ -507,6 +517,8 @@ type
     function VcsBusy(): Boolean;
     { The project is in a Git working tree. }
     function VcsActive(): Boolean;
+    { The open change mark popup, or nil. }
+    function ChangePopup(): TChangePopup;
     property FindPanel: TFindPanel read FFind;
     property Hierarchy: THierarchyPanel read FHierarchy;
     property ProblemsPanel: TProblemsPanel read FProblemsPanel;
@@ -955,6 +967,11 @@ begin
       if Self <> nil then
         Self.RecordRevision(APath, 'External change');
     end);
+  FEditors.OnChangeMark := procedure [Weak Self] (const APath: string; AIndex: Int)
+    begin
+      if Self <> nil then
+        Self.ShowChangePopup(APath, AIndex);
+    end;
   FEditors.OnGutter := procedure [Weak Self] (const APath: string; ALine: Int)
     begin
       if Self = nil then
@@ -980,6 +997,11 @@ begin
         Exit(True);
       if (Self <> nil) and (E.Phase = kpDown) and Self.CompletionKey(E) then
         Exit(True);
+      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (Self.ChangePopup() <> nil) then
+      begin
+        Self.CloseChangePopup();
+        Exit(True);
+      end;
       if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and
         ((Self.ParameterInfo() <> nil) or (Self.QuickDocumentation() <> nil) or
         (Self.QuickDefinition() <> nil)) then
@@ -5919,6 +5941,18 @@ begin
     begin
       if Self <> nil then Self.GoToProblem(False);
     end);
+  FActions.Add('vcs.rollback', 'Rollback Lines', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RollbackLines();
+    end);
+  FActions.Add('vcs.nextChange', 'Next Change', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToChange(True);
+    end);
+  FActions.Add('vcs.prevChange', 'Previous Change', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToChange(False);
+    end);
   FActions.Add('navigate.lastEditLocation', 'Last Edit Location', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GoToLastEdit();
@@ -6544,6 +6578,10 @@ begin
   FCatchItem := MenuAction(M, 'debug.stopOnExceptions');
   FCatchItem.Checkable := True;
   FCatchItem.Checked := True;
+  M := ABar.AddMenu('&Git');
+  MenuAction(M, 'vcs.rollback');
+  MenuAction(M, 'vcs.nextChange');
+  MenuAction(M, 'vcs.prevChange');
   M := ABar.AddMenu('&Help');
   MenuAction(M, 'hexagram.about');
 end;
@@ -6886,16 +6924,153 @@ procedure THexagramWindow.UpdateChangeMarks(const APath: string);
 var
   D: TEditorDoc;
   Head: string;
+  Changes: TList<TLineChange>;
 begin
   D := FEditors.DocOf(APath);
   if D = nil then
     Exit;
+  if FVcsChanges = nil then
+    FVcsChanges := TDictionary<string, TList<TLineChange>>.Create();
   if (FVcsHeads = nil) or not FVcsHeads.TryGetValue(APath, Head) then
   begin
+    FVcsChanges.Remove(APath);
     D.Editor.ClearChangeMarks();
     Exit;
   end;
-  D.Editor.SetChangeMarks(ChangeMarksOf(LineChanges(Head, D.Editor.Text), CurrentTheme().Dark));
+  Changes := LineChanges(Head, D.Editor.Text);
+  FVcsChanges[APath] := Changes;
+  D.Editor.SetChangeMarks(ChangeMarksOf(Changes, CurrentTheme().Dark));
+end;
+
+function THexagramWindow.ChangesOf(const APath: string): TList<TLineChange>;
+begin
+  if (FVcsChanges = nil) or not FVcsChanges.TryGetValue(APath, Result) then
+    Result := TList<TLineChange>.Create();
+end;
+
+function THexagramWindow.ChangePopup(): TChangePopup;
+begin
+  Result := nil;
+  if (FChangePopup <> nil) and FChangePopup.IsOpen() then
+    Result := FChangePopup;
+end;
+
+procedure THexagramWindow.CloseChangePopup();
+begin
+  if ChangePopup() <> nil then
+    FChangePopup.Close();
+  FChangePopup := nil;
+end;
+
+{ The popup for change AIndex of APath, under its last line (under the
+  line before a deletion's wedge), as IntelliJ IDEA shows it. }
+procedure THexagramWindow.ShowChangePopup(const APath: string; AIndex: Int);
+var
+  D: TEditorDoc;
+  Changes: TList<TLineChange>;
+  C: TLineChange;
+  Head: string;
+  Below: Int;
+begin
+  CloseChangePopup();
+  D := FEditors.DocOf(APath);
+  Changes := ChangesOf(APath);
+  if (D = nil) or (AIndex < 0) or (AIndex >= Changes.Count) or not FVcsHeads.TryGetValue(APath, Head) then
+    Exit;
+  C := Changes[AIndex];
+  Below := C.Line + C.Count - 1;
+  if Below < 0 then
+    Below := 0;
+  FChangePopup := TChangePopup.Create(APath, BaseText(Head, C), C, CurrentTheme().Dark,
+    procedure [Weak Self] (ACommand: TChangeCommand)
+    begin
+      if Self <> nil then
+        Self.ChangeCommand(APath, ACommand);
+    end);
+  ShowPopup(FChangePopup, AnchorAt(D, OffsetOfPos(D.Editor, CodePos(Below, 0))), plBelow);
+end;
+
+procedure THexagramWindow.ChangeCommand(const APath: string; ACommand: TChangeCommand);
+var
+  Changes: TList<TLineChange>;
+  K: Int;
+begin
+  if ChangePopup() = nil then
+    Exit;
+  Changes := ChangesOf(APath);
+  K := ChangeAtLine(Changes, FChangePopup.Change.Line);
+  case ACommand of
+    ccRollback:
+      begin
+        CloseChangePopup();
+        RollbackChange(APath, K);
+      end;
+    ccNext, ccPrevious:
+      GoToChange(ACommand = ccNext);
+  end;
+end;
+
+{ The caret to the next (previous) change in the active editor, wrapping
+  round, with its popup. }
+procedure THexagramWindow.GoToChange(ANext: Boolean);
+var
+  D: TEditorDoc;
+  Changes: TList<TLineChange>;
+  Line, K: Int;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  Changes := ChangesOf(D.Path);
+  Line := D.Editor.Caret.Line;
+  { From the popup's change, when one is open. }
+  if ChangePopup() <> nil then
+    Line := FChangePopup.Change.Line;
+  if ANext then
+    K := NextChange(Changes, Line)
+  else
+    K := PreviousChange(Changes, Line);
+  if K < 0 then
+  begin
+    FStatus.SetField(0, 'No changes against HEAD');
+    Exit;
+  end;
+  D.Editor.SetCaret(Changes[K].Line, 0);
+  ShowChangePopup(D.Path, K);
+end;
+
+{ Change AIndex of APath back to HEAD's lines, as one undoable edit. }
+procedure THexagramWindow.RollbackChange(const APath: string; AIndex: Int);
+var
+  D: TEditorDoc;
+  Changes: TList<TLineChange>;
+  Head, Text: string;
+  E: TTextEdit;
+  A, B: TCodePos;
+begin
+  D := FEditors.DocOf(APath);
+  Changes := ChangesOf(APath);
+  if (D = nil) or D.ReadOnly or (AIndex < 0) or (AIndex >= Changes.Count) or
+    not FVcsHeads.TryGetValue(APath, Head) then
+    Exit;
+  Text := D.Editor.Text;
+  E := RollbackEdit(Text, Head, Changes[AIndex]);
+  A := PosOfOffset(Text, E.Start);
+  B := PosOfOffset(Text, E.Stop);
+  D.Editor.SetSelection(A, B);
+  D.Editor.ReplaceSelection(E.Text);
+  D.Editor.SetCaret(A.Line, 0);
+end;
+
+{ Git > Rollback Lines: the change at the caret's line. }
+procedure THexagramWindow.RollbackLines();
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  RollbackChange(D.Path, ChangeAtLine(ChangesOf(D.Path), D.Editor.Caret.Line));
 end;
 
 end.

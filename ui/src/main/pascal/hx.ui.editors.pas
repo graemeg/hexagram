@@ -48,6 +48,7 @@ type
     FFs: IFileSystem;
     FReadOnly: TReadOnlyQuery;
     FOnGutter: TGutterHandler;
+    FOnChangeMark: TGutterHandler;
     FRecent: TList<string>;
     FDiskWatch: TDiskWatch;
     FDiskDialog: TDialog;
@@ -100,6 +101,8 @@ type
     function DocOf(const APath: string): TEditorDoc;
     property Tabs: TTabControl read FTabs;
     property OnGutter: TGutterHandler read FOnGutter write FOnGutter;
+    { A press on a change mark (its index, in place of a line). }
+    property OnChangeMark: TGutterHandler read FOnChangeMark write FOnChangeMark;
     { Watches open files for changes made outside the IDE: an unedited
       editor reloads, an edited one asks (docs/progress.adoc). }
     property DiskWatch: TDiskWatch read FDiskWatch write SetDiskWatch;
@@ -249,6 +252,11 @@ begin
       begin
         if (Self <> nil) and (Doc <> nil) and (Self.FOnGutter <> nil) then
           Self.FOnGutter(Doc.Path, ALine);
+      end);
+    D.Editor.ChangeMarkClicked.Connect(procedure [Weak Self] (AIndex: Int)
+      begin
+        if (Self <> nil) and (Doc <> nil) and (Self.FOnChangeMark <> nil) then
+          Self.FOnChangeMark(Doc.Path, AIndex);
       end);
     D.Editor.CaretMoved.Connect(procedure [Weak Self] ()
       begin

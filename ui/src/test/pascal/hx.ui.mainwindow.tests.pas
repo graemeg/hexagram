@@ -170,6 +170,10 @@ type
       tabs, changed lines in the gutter (docs/plan.adoc, "Git"). }
     procedure TestGitStatus;
     procedure TestNotAGitRepository;
+    { A change mark's popup: HEAD's lines, Rollback, Previous and Next
+      Change; and Git > Rollback Lines, Next and Previous Change. }
+    procedure TestChangePopupRollsBack;
+    procedure TestNextChangeAndRollbackLines;
   end;
 
 implementation
@@ -3305,6 +3309,80 @@ begin
   WaitForVcs();
   AssertFalse('no branch widget', FWin.VcsActive());
   AssertEquals(0, FWin.Editors.Active().Editor.ChangeMarkCount());
+end;
+
+procedure TMainWindowTests.TestChangePopupRollsBack;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  P: TChangePopup;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  AssertEquals(1, E.ChangeMarkCount());
+  { A press on the mark's bar. }
+  E.ChangeMarkClicked.Emit(0);
+  P := FWin.ChangePopup();
+  AssertTrue('the popup shows', P <> nil);
+  AssertEquals('HEAD''s line', 'uses SysUtils;', P.BaseCode.Text);
+  AssertEquals('numbered as HEAD numbers it', 2, P.BaseCode.FirstLineNumber);
+  AssertTrue(D.Exists(srButton, 'Rollback'));
+  AssertTrue(D.Exists(srButton, 'Previous Change'));
+  AssertTrue(D.Exists(srButton, 'Next Change'));
+  D.RunFrames(2);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'change-popup', Msg);
+  AssertTrue(Msg, Ok);
+  D.Perform(srButton, 'Rollback', saPress);
+  AssertEquals('the line as HEAD has it', 'uses SysUtils;', E.Line(1));
+  AssertEquals('no change left', 0, E.ChangeMarkCount());
+  AssertTrue('the popup closes', FWin.ChangePopup() = nil);
+  { One undo step brings the change back. }
+  E.Undo();
+  AssertEquals('uses app.util;', E.Line(1));
+  AssertEquals(1, E.ChangeMarkCount());
+end;
+
+procedure TMainWindowTests.TestNextChangeAndRollbackLines;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  { A second change: a line added at the end. }
+  E.SetCaret(3, 4);
+  D.PressKey(kcEnter, []);
+  D.TypeText('// added');
+  AssertEquals(2, E.ChangeMarkCount());
+  E.SetCaret(0, 0);
+  FWin.RunAction('vcs.nextChange');
+  AssertEquals('the first change', 1, E.Caret.Line);
+  AssertTrue('its popup', FWin.ChangePopup() <> nil);
+  FWin.RunAction('vcs.nextChange');
+  AssertEquals('the next', 4, E.Caret.Line);
+  AssertEquals('an addition has no HEAD lines', '', FWin.ChangePopup().BaseCode.Text);
+  FWin.RunAction('vcs.nextChange');
+  AssertEquals('round to the first', 1, E.Caret.Line);
+  FWin.RunAction('vcs.prevChange');
+  AssertEquals('back round to the last', 4, E.Caret.Line);
+  { Rollback Lines: the change at the caret. }
+  FWin.RunAction('vcs.rollback');
+  AssertEquals(4, E.LineCount());
+  AssertEquals(1, E.ChangeMarkCount());
+  AssertEquals('the other stays', 1, E.ChangeMark(0).Line);
+  { On a line no change marks, nothing happens. }
+  E.SetCaret(0, 0);
+  FWin.RunAction('vcs.rollback');
+  AssertEquals(1, E.ChangeMarkCount());
+  AssertTrue('the Git menu', D.Exists(srMenuItem, 'Git'));
 end;
 
 initialization
