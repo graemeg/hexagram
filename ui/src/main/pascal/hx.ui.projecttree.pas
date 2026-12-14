@@ -17,10 +17,14 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.signals, bui.core.geometry, bui.toolkit.widget, bui.widgets.views,
+  bui.core.signals, bui.core.geometry, bui.core.colour, bui.toolkit.widget, bui.widgets.views,
   hx.core.files, hx.project.model;
 
 type
+  { A file's text colour (its version control status); alpha 0 for the
+    theme's. }
+  TPathColorFunc = reference to function(const APath: string): TColor;
+
   TNodeInfo = class
   public
     Path: string;
@@ -36,7 +40,13 @@ type
     function NodeOf(AItem: TTreeItem): TNodeInfo;
     function DirIcon(const APath: string): string;
     function ModuleAt(const APath: string): TModule;
+    procedure ColorItem(AItem: TTreeItem);
+    procedure RecolorBelow(AItem: TTreeItem);
   public
+    { Colours the files as they load and at Recolor; nil for none. }
+    StatusColor: TPathColorFunc;
+    { The statuses changed: every loaded file takes its colour again. }
+    procedure Recolor();
     { A file was opened (double-click or Enter). }
     FileActivated: TSignal<string>;
     constructor Create(AParent: TWidget; AProject: TProject; AFs: IFileSystem);
@@ -169,8 +179,42 @@ begin
         Child.MayHaveChildren := True;
       end
       else
+      begin
         Child.Icon := FileIcon(E[I].Name);
+        ColorItem(Child);
+      end;
     end;
+end;
+
+procedure TProjectTree.ColorItem(AItem: TTreeItem);
+var
+  N: TNodeInfo;
+begin
+  N := NodeOf(AItem);
+  if (N = nil) or N.IsDir then
+    Exit;
+  if StatusColor = nil then
+    AItem.TextColor := TColor.FromHex('#00000000')
+  else
+    AItem.TextColor := StatusColor(N.Path);
+end;
+
+procedure TProjectTree.RecolorBelow(AItem: TTreeItem);
+var
+  I: Int;
+begin
+  ColorItem(AItem);
+  for I := 0 to AItem.ChildCount() - 1 do
+    RecolorBelow(AItem.Child(I));
+end;
+
+procedure TProjectTree.Recolor();
+var
+  I: Int;
+begin
+  for I := 0 to RootCount() - 1 do
+    RecolorBelow(Root(I));
+  Invalidate();
 end;
 
 procedure TProjectTree.Rebuild();

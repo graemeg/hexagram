@@ -40,6 +40,14 @@
       at random, each re-parsed incrementally from the clean tree; prints
       the median and the slowest, for the Phase 3 target of 16 ms.
 
+    hexagram-cli vcs <directory> [file...]
+      The Git state the IDE shows for a project in the directory: the
+      branch (and its upstream), each changed file with its state, and
+      each named file's changed lines against HEAD, as the gutter marks
+      them ("M1+2": two modified lines from line 1, 0-based; "A" added;
+      "D3-1": one line deleted before line 3).  git runs from PATH.
+      Exit code 1 when the directory is in no Git working tree.
+
   Exit codes: 0 success, 1 the command failed, 2 usage error. }
 
 program HexagramCli;
@@ -50,7 +58,7 @@ uses
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.completion, hx.lang.queries, hx.lang.outline, hx.index.code, hx.index.store, hx.index.usages, hx.index.rename,
-  hx.core.search, hx.core.text, hx.core.version, hx.core.files;
+  hx.core.search, hx.core.text, hx.core.version, hx.core.files, hx.vcs.status, hx.vcs.changes, hx.vcs.git;
 
 type
   TCliDebugView = class(IDebugView)
@@ -87,6 +95,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] [--cache <dir>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli bench [--compiler <blaise>] [--copies <n>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli rename-check <project directory> [--count <n>] [--batch <n>] [--seed <n>] [--goal <goal>]');
+  WriteLn(StdErr, '       hexagram-cli vcs <directory> [file...]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -1787,6 +1796,106 @@ begin
   Result := 0;
 end;
 
+function StateName(AState: TVcsFileState): string;
+begin
+  case AState of
+    vfsModified: Result := 'modified';
+    vfsAdded: Result := 'added';
+    vfsDeleted: Result := 'deleted';
+    vfsRenamed: Result := 'renamed';
+    vfsUntracked: Result := 'untracked';
+    vfsIgnored: Result := 'ignored';
+    vfsConflicted: Result := 'conflicted';
+  else
+    Result := 'unmodified';
+  end;
+end;
+
+function ChangesText(AChanges: TList<TLineChange>): string;
+var
+  C: TLineChange;
+begin
+  Result := '';
+  for C in AChanges do
+  begin
+    if Result <> '' then
+      Result := Result + ' ';
+    case C.Kind of
+      lcAdded: Result := Result + 'A' + IntToStr(C.Line) + '+' + IntToStr(C.Count);
+      lcModified: Result := Result + 'M' + IntToStr(C.Line) + '+' + IntToStr(C.Count);
+      lcDeleted: Result := Result + 'D' + IntToStr(C.Line) + '-' + IntToStr(C.BaseCount);
+    end;
+  end;
+  if Result = '' then
+    Result := 'unchanged';
+end;
+
+function RunVcs(): Int;
+var
+  Runner: TLocalProcessRunner;
+  Dir, Root, P, Rel, Head, Line: string;
+  Repo: TGitRepository;
+  S: TVcsStatus;
+  Paths: TList<string>;
+  I: Int;
+  Fs: TLocalFileSystem;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Dir := ParamStr(2);
+  if not IsAbsolutePath(Dir) then
+    Dir := NormalisePath(JoinPath(GetCurrentDir(), Dir));
+  Runner := TLocalProcessRunner.Create();
+  Root := TGitRepository.Discover(Runner, 'git', Dir);
+  if Root = '' then
+  begin
+    WriteLn(StdErr, 'hexagram-cli: not in a Git working tree: ', Dir);
+    Exit(1);
+  end;
+  Repo := TGitRepository.Create(Runner, 'git', Root);
+  try
+    S := Repo.Status();
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  if S.Branch.Detached then
+    Line := 'branch (detached at ' + Copy(S.Branch.Oid, 0, 8) + ')'
+  else
+    Line := 'branch ' + S.Branch.Head;
+  if S.Branch.Upstream <> '' then
+    Line := Line + ' tracking ' + S.Branch.Upstream + ' +' + IntToStr(S.Branch.Ahead) + ' -' + IntToStr(S.Branch.Behind);
+  WriteLn(Line);
+  Paths := TList<string>.Create();
+  for P in S.Files.Keys() do
+    Paths.Add(P);
+  Paths.Sort((A, B) -> CompareStr(A, B));
+  for P in Paths do
+    if S.OriginalPath(P) <> '' then
+      WriteLn(StateName(S.StateOf(P)), ' ', P, ' (from ', S.OriginalPath(P), ')')
+    else
+      WriteLn(StateName(S.StateOf(P)), ' ', P);
+  Fs := TLocalFileSystem.Create();
+  for I := 3 to ParamCount() do
+  begin
+    P := ParamStr(I);
+    if not IsAbsolutePath(P) then
+      P := NormalisePath(JoinPath(GetCurrentDir(), P));
+    Rel := Repo.RelativePath(P);
+    if (Rel = '') or not Repo.HeadContent(Rel, Head) then
+      WriteLn('lines ', ParamStr(I), ': not in HEAD')
+    else
+      WriteLn('lines ', Rel, ': ', ChangesText(LineChanges(Head, Fs.ReadText(P))));
+  end;
+  Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -1820,6 +1929,8 @@ begin
     Halt(RunTokenCheck());
   if ParamStr(1) = 'index' then
     Halt(RunIndex());
+  if ParamStr(1) = 'vcs' then
+    Halt(RunVcs());
   Usage();
   Halt(2);
 end.

@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -33,6 +33,8 @@ type
     function Project(): TProject;
     procedure WaitForRun();
     procedure WaitForPause(ALine: Int);
+    procedure WaitForVcs();
+    function GitRunner(): TScriptedRunner;
     function HasGlyph(AEditor: TCodeEditor; ALine: Int; AGlyph: TGutterGlyph): Boolean;
     function Driver(): TTestDriver;
     function TopChooser(): TChooserPopup;
@@ -164,6 +166,10 @@ type
     procedure TestExceptionStopShowsTheRaise;
     procedure TestSaveChecksTheFile;
     procedure TestRunAllTestsAndOpenOne;
+    { Git: the branch in the toolbar, status colours in the tree and the
+      tabs, changed lines in the gutter (docs/plan.adoc, "Git"). }
+    procedure TestGitStatus;
+    procedure TestNotAGitRepository;
   end;
 
 implementation
@@ -3216,6 +3222,89 @@ begin
   FWin.TestPanel.Results.Activated.Emit(0);
   AssertEquals('/w/app/src/test/pascal/app.tests.pas', FWin.Editors.Active().Path);
   AssertEquals('the test method', 2, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ git for /w/app on branch main: App.pas modified (HEAD has a different
+  second line), notes.txt new and untracked. }
+function TMainWindowTests.GitRunner(): TScriptedRunner;
+begin
+  Result := TScriptedRunner.Create();
+  Result.Answer('-C /w/app rev-parse --show-prefix', 0, #10);
+  Result.Answer('--no-optional-locks -C /w/app status --porcelain=v2 -z --branch --untracked-files=all', 0,
+    '# branch.oid 5d23372aa9' + #0 + '# branch.head main' + #0 + '# branch.upstream github/main' + #0 +
+    '# branch.ab +1 -0' + #0 +
+    '1 .M N... 100644 100644 100644 a a src/main/pascal/App.pas' + #0 +
+    '? notes.txt' + #0);
+  Result.Answer('--no-optional-locks -C /w/app show HEAD:src/main/pascal/App.pas', 0,
+    'program App;' + #10 + 'uses SysUtils;' + #10 + 'begin' + #10 + 'end.');
+  Result.Answer('--no-optional-locks -C /w/app show HEAD:src/main/pascal/app.util.pas', 0,
+    'unit app.util;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'end.');
+end;
+
+{ Until the window has applied a git status it asked for. }
+procedure TMainWindowTests.WaitForVcs();
+var
+  Tries: Int;
+begin
+  Tries := 0;
+  while FWin.VcsBusy() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  FPlatform.ProcessPending();
+end;
+
+procedure TMainWindowTests.TestGitStatus;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Tab: Int;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/notes.txt', 'x');
+  FWin.Tree.RefreshDir('/w/app');
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  { The branch in the main toolbar. }
+  AssertTrue('the branch widget', D.Exists(srButton, 'main'));
+  AssertTrue(D.Find(srButton, 'main').Description, Pos('github/main', D.Find(srButton, 'main').Description) >= 0);
+  { Status colours: the tree and the tabs. }
+  AssertTrue('App.pas in the tree', FWin.Tree.Reveal('/w/app/src/main/pascal/App.pas'));
+  AssertTrue('a modified file is blue in the tree',
+    FWin.Tree.ItemAt(FWin.Tree.CurrentRow()).TextColor = VcsStateColor(vfsModified, False));
+  AssertTrue('notes.txt in the tree', FWin.Tree.Reveal('/w/app/notes.txt'));
+  AssertTrue('an untracked one in its colour',
+    FWin.Tree.ItemAt(FWin.Tree.CurrentRow()).TextColor = VcsStateColor(vfsUntracked, False));
+  { App.pas opened first: the first tab. }
+  Tab := 0;
+  AssertTrue('and its tab', FWin.Editors.Tabs.TabColor(Tab) = VcsStateColor(vfsModified, False));
+  AssertEquals('an unchanged file''s tab keeps the theme''s', 0, Int(FWin.Editors.Tabs.TabColor(1 - Tab).A));
+  { The changed line in the gutter, against HEAD. }
+  E := FWin.Editors.DocOf('/w/app/src/main/pascal/App.pas').Editor;
+  AssertEquals(1, E.ChangeMarkCount());
+  AssertEquals(1, E.ChangeMark(0).Line);
+  AssertEquals(0, FWin.Editors.DocOf('/w/app/src/main/pascal/app.util.pas').Editor.ChangeMarkCount());
+  { Typing changes the marks at once. }
+  E.SetCaret(3, 4);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  D.PressKey(kcEnter, []);
+  D.TypeText('x');
+  AssertEquals('the new line is marked too', 2, E.ChangeMarkCount());
+end;
+
+procedure TMainWindowTests.TestNotAGitRepository;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(TScriptedRunner.Create(), 'git');
+  WaitForVcs();
+  AssertFalse('no branch widget', FWin.VcsActive());
+  AssertEquals(0, FWin.Editors.Active().Editor.ChangeMarkCount());
 end;
 
 initialization

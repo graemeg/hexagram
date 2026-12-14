@@ -12,5 +12,6 @@
     <module>../adapters</module>
     <module>../lang</module>
     <module>../index</module>
+    <module>../vcs</module>
   </moduleDependencies>
 </project>

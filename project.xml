@@ -26,6 +26,8 @@
     <!-- The language engine (Phase 3): lexer, lossless tree, parser. -->
     <module>lang</module>
     <module>index</module>
+    <!-- Git (Phase 6): status, branch, changed lines. -->
+    <module>vcs</module>
     <module>project-model</module>
     <module>adapters</module>
     <module>ui</module>

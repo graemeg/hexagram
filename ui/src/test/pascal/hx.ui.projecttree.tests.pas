@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, blaise.testing,
-  bui.platform, bui.platform.headless, bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.core.colour, bui.platform, bui.platform.headless, bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   hx.core.memfs, hx.project.model, hx.ui.projecttree;
 
 type
@@ -31,6 +31,7 @@ type
     procedure TestExternalLibraries;
     procedure TestReveal;
     procedure TestRefreshDir;
+    procedure TestStatusColours;
   end;
 
 implementation
@@ -163,6 +164,38 @@ begin
   FTree.RefreshDir('/w/app/src/test');
   D.RunFrames(1);
   AssertFalse('never loaded', D.Exists(srTreeItem, 'app.tests.pas'));
+end;
+
+procedure TProjectTreeTests.TestStatusColours;
+var
+  D: TTestDriver;
+  Blue: TColor;
+  Changed: string;
+begin
+  D := Driver();
+  Blue := TColor.FromHex('#3574f0');
+  Changed := '/w/app/src/main/pascal/app.util.pas';
+  FTree.StatusColor := function (const APath: string): TColor
+    begin
+      if APath = Changed then
+        Result := Blue
+      else
+        Result := TColor.FromHex('#00000000');
+    end;
+  { Items loaded from now on take their colour. }
+  AssertTrue(FTree.Reveal(Changed));
+  AssertTrue('coloured as it loads', FTree.ItemAt(FTree.CurrentRow()).TextColor = Blue);
+  AssertTrue(FTree.Reveal('/w/app/src/main/pascal/App.pas'));
+  AssertEquals('another file keeps the theme''s', 0, Int(FTree.ItemAt(FTree.CurrentRow()).TextColor.A));
+  { The status changed: every loaded item takes its new colour. }
+  Changed := '/w/app/src/main/pascal/App.pas';
+  FTree.Recolor();
+  AssertTrue(FTree.ItemAt(FTree.CurrentRow()).TextColor = Blue);
+  AssertTrue(FTree.Reveal('/w/app/src/main/pascal/app.util.pas'));
+  AssertEquals(0, Int(FTree.ItemAt(FTree.CurrentRow()).TextColor.A));
+  { Directories are not coloured. }
+  AssertTrue(FTree.Reveal('/w/app/src/main/pascal'));
+  AssertEquals(0, Int(FTree.ItemAt(FTree.CurrentRow()).TextColor.A));
 end;
 
 initialization

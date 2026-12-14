@@ -121,6 +121,8 @@ begin
   Result.IndexCacheDir := DefaultIndexCacheDir();
   Result.StartIndexing();
   Result.Watcher := TNativeFileWatcher.Create();
+  { git from PATH; a project outside a working tree shows no Git state. }
+  Result.StartVcs(TLocalProcessRunner.Create(), 'git');
   Result.UseSettings(Settings, DefaultSettingsPath());
   Result.OnOpenProject := function (const AProjectFile: string): Boolean
     begin

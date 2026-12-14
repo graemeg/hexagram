@@ -68,6 +68,8 @@ const
   I_copy: array of Byte = {$EMBED '../resources/icons/copy.hvif'};
   I_debug_dark: array of Byte = {$EMBED '../resources/icons/debug_dark.hvif'};
   I_debug: array of Byte = {$EMBED '../resources/icons/debug.hvif'};
+  I_diff_dark: array of Byte = {$EMBED '../resources/icons/diff_dark.hvif'};
+  I_diff: array of Byte = {$EMBED '../resources/icons/diff.hvif'};
   I_down_dark: array of Byte = {$EMBED '../resources/icons/down_dark.hvif'};
   I_down: array of Byte = {$EMBED '../resources/icons/down.hvif'};
   I_enum_dark: array of Byte = {$EMBED '../resources/icons/enum_dark.hvif'};
@@ -150,6 +152,8 @@ const
   I_rerun: array of Byte = {$EMBED '../resources/icons/rerun.hvif'};
   I_resume_dark: array of Byte = {$EMBED '../resources/icons/resume_dark.hvif'};
   I_resume: array of Byte = {$EMBED '../resources/icons/resume.hvif'};
+  I_revert_dark: array of Byte = {$EMBED '../resources/icons/revert_dark.hvif'};
+  I_revert: array of Byte = {$EMBED '../resources/icons/revert.hvif'};
   I_run_dark: array of Byte = {$EMBED '../resources/icons/run_dark.hvif'};
   I_run: array of Byte = {$EMBED '../resources/icons/run.hvif'};
   I_runToCursor_dark: array of Byte = {$EMBED '../resources/icons/runToCursor_dark.hvif'};
@@ -188,6 +192,8 @@ const
   I_up: array of Byte = {$EMBED '../resources/icons/up.hvif'};
   I_variable_dark: array of Byte = {$EMBED '../resources/icons/variable_dark.hvif'};
   I_variable: array of Byte = {$EMBED '../resources/icons/variable.hvif'};
+  I_vcs_dark: array of Byte = {$EMBED '../resources/icons/vcs_dark.hvif'};
+  I_vcs: array of Byte = {$EMBED '../resources/icons/vcs.hvif'};
   I_watch_dark: array of Byte = {$EMBED '../resources/icons/watch_dark.hvif'};
   I_watch: array of Byte = {$EMBED '../resources/icons/watch.hvif'};
   I_xml_dark: array of Byte = {$EMBED '../resources/icons/xml_dark.hvif'};
@@ -214,6 +220,7 @@ begin
   if AName = 'constant' then begin if ADark then Exit(Bytes(I_constant_dark)) else Exit(Bytes(I_constant)); end;
   if AName = 'copy' then begin if ADark then Exit(Bytes(I_copy_dark)) else Exit(Bytes(I_copy)); end;
   if AName = 'debug' then begin if ADark then Exit(Bytes(I_debug_dark)) else Exit(Bytes(I_debug)); end;
+  if AName = 'diff' then begin if ADark then Exit(Bytes(I_diff_dark)) else Exit(Bytes(I_diff)); end;
   if AName = 'down' then begin if ADark then Exit(Bytes(I_down_dark)) else Exit(Bytes(I_down)); end;
   if AName = 'enum' then begin if ADark then Exit(Bytes(I_enum_dark)) else Exit(Bytes(I_enum)); end;
   if AName = 'evaluateExpression' then begin if ADark then Exit(Bytes(I_evaluateExpression_dark)) else Exit(Bytes(I_evaluateExpression)); end;
@@ -256,6 +263,7 @@ begin
   if AName = 'remove' then begin if ADark then Exit(Bytes(I_remove_dark)) else Exit(Bytes(I_remove)); end;
   if AName = 'rerun' then begin if ADark then Exit(Bytes(I_rerun_dark)) else Exit(Bytes(I_rerun)); end;
   if AName = 'resume' then begin if ADark then Exit(Bytes(I_resume_dark)) else Exit(Bytes(I_resume)); end;
+  if AName = 'revert' then begin if ADark then Exit(Bytes(I_revert_dark)) else Exit(Bytes(I_revert)); end;
   if AName = 'run' then begin if ADark then Exit(Bytes(I_run_dark)) else Exit(Bytes(I_run)); end;
   if AName = 'runToCursor' then begin if ADark then Exit(Bytes(I_runToCursor_dark)) else Exit(Bytes(I_runToCursor)); end;
   if AName = 'search' then begin if ADark then Exit(Bytes(I_search_dark)) else Exit(Bytes(I_search)); end;
@@ -275,6 +283,7 @@ begin
   if AName = 'unknown' then begin if ADark then Exit(Bytes(I_unknown_dark)) else Exit(Bytes(I_unknown)); end;
   if AName = 'up' then begin if ADark then Exit(Bytes(I_up_dark)) else Exit(Bytes(I_up)); end;
   if AName = 'variable' then begin if ADark then Exit(Bytes(I_variable_dark)) else Exit(Bytes(I_variable)); end;
+  if AName = 'vcs' then begin if ADark then Exit(Bytes(I_vcs_dark)) else Exit(Bytes(I_vcs)); end;
   if AName = 'watch' then begin if ADark then Exit(Bytes(I_watch_dark)) else Exit(Bytes(I_watch)); end;
   if AName = 'xml' then begin if ADark then Exit(Bytes(I_xml_dark)) else Exit(Bytes(I_xml)); end;
   if AName = 'xsd' then begin if ADark then Exit(Bytes(I_xsd_dark)) else Exit(Bytes(I_xsd)); end;
@@ -282,7 +291,7 @@ end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable watch xml xsd ';
+  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug diff down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume revert run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable vcs watch xml xsd ';
 end;
 
 end.

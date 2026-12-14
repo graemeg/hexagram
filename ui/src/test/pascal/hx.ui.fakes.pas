@@ -117,6 +117,21 @@ type
     function Check(AProject: TProject; AFiles: TList<TProjectFile>; const APath: string): TList<TDiagnostic>;
   end;
 
+  { Answers each command line (arguments joined by spaces) with a scripted
+    result, under a lock (git runs on a worker thread); an unscripted one
+    exits 128, as git does for a bad request. }
+  TScriptedRunner = class(IProcessRunner)
+  private
+    FLock: TCriticalSection;
+    FAnswers: TDictionary<string, TProcessResult>;
+    FCalls: Int;
+  public
+    constructor Create();
+    procedure Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
+    function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    function Calls(): Int;
+  end;
+
   TFakeLauncher = class(IProcessLauncher)
   public
     Launched: TList<TProcessSpec>;
@@ -572,6 +587,58 @@ begin
   D.Line := 1;
   D.Col := 0;
   Result.Add(D);
+end;
+
+constructor TScriptedRunner.Create();
+begin
+  FLock := TCriticalSection.Create();
+  FAnswers := TDictionary<string, TProcessResult>.Create();
+end;
+
+procedure TScriptedRunner.Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
+var
+  R: TProcessResult;
+begin
+  R.ExitCode := AExitCode;
+  R.Output := AOutput;
+  R.Error := '';
+  FLock.Enter();
+  try
+    FAnswers[AArgs] := R;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TScriptedRunner.Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+var
+  Line: string;
+begin
+  Line := JoinArgs(AArgs);
+  FLock.Enter();
+  try
+    FCalls := FCalls + 1;
+    if FAnswers.ContainsKey(Line) then
+      Result := FAnswers[Line]
+    else
+    begin
+      Result.ExitCode := 128;
+      Result.Output := '';
+      Result.Error := 'fatal: unscripted: ' + Line;
+    end;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TScriptedRunner.Calls(): Int;
+begin
+  FLock.Enter();
+  try
+    Result := FCalls;
+  finally
+    FLock.Leave();
+  end;
 end;
 
 end.

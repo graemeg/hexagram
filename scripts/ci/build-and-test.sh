@@ -13,7 +13,9 @@
 #   4. the IDE starts headless on an example project and renders a frame;
 #   5. hexagram-cli: the project model, and the parser's and lexer's parity
 #      checks over Hexagram's own sources;
-#   6. the debugger end to end (debug-e2e.sh).
+#   6. the debugger end to end (debug-e2e.sh);
+#   7. Git end to end (vcs-e2e.sh): hexagram-cli vcs over a scratch
+#      repository, against the git on the host.
 #
 # Usage: scripts/ci/build-and-test.sh <toolchain dir>   (from the repository root)
 
@@ -56,3 +58,6 @@ SOURCES=$(ls -d ./*/src)
 
 step "Debugger end to end"
 scripts/ci/debug-e2e.sh
+
+step "Git end to end"
+scripts/ci/vcs-e2e.sh

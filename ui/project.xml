@@ -13,6 +13,7 @@
     <module>../project-model</module>
     <module>../lang</module>
     <module>../index</module>
+    <module>../vcs</module>
   </moduleDependencies>
 
   <dependencies>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>hexagram-vcs</name>
+
+  <!-- The Git model (docs/plan.adoc, "Git"): working-tree status, the
+       branch, changed lines against HEAD.  Git runs through the
+       IProcessRunner port, so tests script its output. -->
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <moduleDependencies>
+    <module>../core</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

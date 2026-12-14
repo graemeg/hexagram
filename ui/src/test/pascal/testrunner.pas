@@ -14,6 +14,7 @@ uses
   blaise.testing.runner.text,
   hx.ui.chooser.tests,
   hx.ui.projecttree.tests,
+  hx.ui.vcs.tests,
   hx.ui.editors.tests,
   hx.ui.mainwindow.tests,
   hx.ui.findbar.tests,

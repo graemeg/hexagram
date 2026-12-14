@@ -26,7 +26,7 @@ uses
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.lang.runmarkers, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
-  hx.core.localhistory, hx.ui.historydialog;
+  hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, bui.core.colour;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -160,6 +160,19 @@ type
     FDiskWatch: TDiskWatch;
     procedure SetWatcher(AValue: IFileWatcher);
     FCheckJob: TThread;
+    { Git (docs/plan.adoc, "Git"): nil outside a working tree. }
+    FVcs: TGitRepository;
+    FVcsStatus: TVcsStatus;
+    { HEAD's text of each open file HEAD has (absolute paths). }
+    FVcsHeads: TDictionary<string, string>;
+    FVcsJob: TThread;
+    { Asked again while a refresh ran: run one more when it ends. }
+    FVcsAgain: Boolean;
+    FBranchButton: TToolButton;
+    procedure VcsDone(ASnapshot: TVcsSnapshot);
+    procedure ApplyVcs();
+    procedure UpdateChangeMarks(const APath: string);
+    function VcsColorOf(const APath: string): TColor;
     FIndex: TCodeIndex;
     FIndexJob: TThread;
     { Keeps the index current with changes on disk, once both the index
@@ -485,6 +498,15 @@ type
     property Actions: TActionRegistry read FActions;
     property Editors: TEditorArea read FEditors;
     property Tree: TProjectTree read FTree;
+    { Find the Git working tree holding the project, with ARunner running
+      AGit, and show its state; nothing when there is none. }
+    procedure StartVcs(ARunner: IProcessRunner; const AGit: string);
+    { Read git's state again (after a save, on returning to the window). }
+    procedure RefreshVcs();
+    { A refresh is running or waiting to. }
+    function VcsBusy(): Boolean;
+    { The project is in a Git working tree. }
+    function VcsActive(): Boolean;
     property FindPanel: TFindPanel read FFind;
     property Hierarchy: THierarchyPanel read FHierarchy;
     property ProblemsPanel: TProblemsPanel read FProblemsPanel;
@@ -510,7 +532,7 @@ implementation
 
 uses
   StrUtils, SysUtils,
-  bui.core.colour, bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
   DateUtils,
   hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
   bui.widgets.about, hx.ui.aboutdialog, hx.core.version;
@@ -694,6 +716,13 @@ begin
   Head.Layout.HAlign := alStart;
   FTree := TProjectTree.Create(FProjectPage, AProject, AFs);
   FTree.Layout.Stretch := 1;
+  FTree.StatusColor := function [Weak Self] (const APath: string): TColor
+    begin
+      if Self = nil then
+        Result := TColor.FromHex('#00000000')
+      else
+        Result := Self.VcsColorOf(APath);
+    end;
   FStructurePage := TVBox.Create(Left);
   FStructurePage.Layout.Stretch := 1;
   FStructurePage.Visible := False;
@@ -881,8 +910,10 @@ begin
   FSelSteps := TList<Int>.Create();
   FEditors.Edited.Connect(procedure [Weak Self] (APath: string)
     begin
-      if Self <> nil then
-        Self.ScheduleSyntaxCheck(APath);
+      if Self = nil then
+        Exit;
+      Self.ScheduleSyntaxCheck(APath);
+      Self.UpdateChangeMarks(APath);
     end);
   FEditors.Saved.Connect(procedure [Weak Self] (APath: string)
     begin
@@ -890,13 +921,24 @@ begin
         Exit;
       Self.RecordRevision(APath, 'Saved');
       Self.CheckFile(APath);
+      Self.RefreshVcs();
     end);
   { Local History: the text as opened, saved and changed outside the IDE,
     and unsaved changes a reload is about to replace. }
   FEditors.Opened.Connect(procedure [Weak Self] (APath: string)
     begin
-      if Self <> nil then
-        Self.RecordRevision(APath, 'Opened');
+      if Self = nil then
+        Exit;
+      Self.RecordRevision(APath, 'Opened');
+      { Its colour on the tab now; its HEAD text when git answers. }
+      Self.ApplyVcs();
+      Self.RefreshVcs();
+    end);
+  { Back in the window: a commit or checkout in a terminal shows. }
+  ActiveChanged.Connect(procedure [Weak Self] (AActive: Boolean)
+    begin
+      if (Self <> nil) and AActive then
+        Self.RefreshVcs();
     end);
   FEditors.Reloading.Connect(procedure [Weak Self] (APath: string)
     var
@@ -3028,6 +3070,11 @@ begin
     J.Terminate();
     J.WaitFor();
   end;
+  J := FVcsJob;
+  FVcsJob := nil;
+  FVcs := nil;
+  if J <> nil then
+    J.WaitFor();
   if FDiskWatch <> nil then
     FDiskWatch.Stop();
 end;
@@ -5059,6 +5106,10 @@ begin
   FProjectSwitch.DropDown := True;
   FProjectSwitch.Tooltip := 'Recent projects';
   FProjectSwitch.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowProjectMenu(); end);
+  { The Git branch, shown once the project is found in a working tree. }
+  FBranchButton := Bar.AddButton('');
+  FBranchButton.Icon := Icon('vcs');
+  FBranchButton.Visible := False;
   Spacer := TWidget.Create(Bar);
   Spacer.Layout.Stretch := 1;
   FToolBuild := Bar.AddButton('Build Project');
@@ -5401,6 +5452,10 @@ begin
     UseAccent(CurrentTheme(), Accent);
   GAppliedAccent := FSettings.AccentColour;
   UseDarkIcons(Dark);
+  { Status colours are the theme's kind's. }
+  for I := 0 to Self.Application.WindowCount() - 1 do
+    if Self.Application.Window(I) is THexagramWindow then
+      THexagramWindow(Self.Application.Window(I)).ApplyVcs();
   for I := 0 to Self.Application.WindowCount() - 1 do
     Self.Application.Window(I).InvalidateAll();
 end;
@@ -6724,6 +6779,123 @@ begin
     begin
       if Self <> nil then Self.StoreSession();
     end);
+end;
+
+
+{ Git (docs/plan.adoc, "Git").  git status and git show run on a worker
+  thread (TVcsJob); what they find is applied here, on the UI thread: the
+  branch widget, the colours of files in the tree and on the tabs, and the
+  change marks of every open editor. }
+
+procedure THexagramWindow.StartVcs(ARunner: IProcessRunner; const AGit: string);
+var
+  Root: string;
+begin
+  FVcs := nil;
+  FVcsStatus := nil;
+  FVcsHeads := TDictionary<string, string>.Create();
+  Root := TGitRepository.Discover(ARunner, AGit, FProject.ProjectDir);
+  if Root <> '' then
+    FVcs := TGitRepository.Create(ARunner, AGit, Root);
+  RefreshVcs();
+end;
+
+function THexagramWindow.VcsActive(): Boolean;
+begin
+  Result := FVcs <> nil;
+end;
+
+function THexagramWindow.VcsBusy(): Boolean;
+begin
+  Result := (FVcsJob <> nil) or FVcsAgain;
+end;
+
+procedure THexagramWindow.RefreshVcs();
+var
+  Paths: TList<string>;
+  I: Int;
+begin
+  if FVcs = nil then
+    Exit;
+  if FVcsJob <> nil then
+  begin
+    FVcsAgain := True;
+    Exit;
+  end;
+  FVcsAgain := False;
+  Paths := TList<string>.Create();
+  for I := 0 to FEditors.DocCount() - 1 do
+    Paths.Add(FEditors.Doc(I).Path);
+  FVcsJob := TVcsJob.Create(FVcs, Paths, Backend(),
+    procedure [Weak Self] (ASnapshot: TVcsSnapshot)
+    begin
+      if Self <> nil then
+        Self.VcsDone(ASnapshot);
+    end);
+end;
+
+procedure THexagramWindow.VcsDone(ASnapshot: TVcsSnapshot);
+begin
+  if FVcsJob = nil then
+    Exit;
+  FVcsJob.WaitFor();
+  FVcsJob := nil;
+  { git failed (the working tree went away): keep what was shown. }
+  if ASnapshot.Status <> nil then
+  begin
+    FVcsStatus := ASnapshot.Status;
+    FVcsHeads := ASnapshot.Heads;
+    ApplyVcs();
+  end;
+  if FVcsAgain then
+    RefreshVcs();
+end;
+
+function THexagramWindow.VcsColorOf(const APath: string): TColor;
+var
+  Rel: string;
+begin
+  Result := TColor.FromHex('#00000000');
+  if (FVcs = nil) or (FVcsStatus = nil) then
+    Exit;
+  Rel := FVcs.RelativePath(APath);
+  if Rel <> '' then
+    Result := VcsStateColor(FVcsStatus.StateOf(Rel), CurrentTheme().Dark);
+end;
+
+procedure THexagramWindow.ApplyVcs();
+var
+  I: Int;
+begin
+  if (FVcs = nil) or (FVcsStatus = nil) then
+    Exit;
+  FBranchButton.Text := BranchText(FVcsStatus);
+  FBranchButton.Tooltip := BranchTooltip(FVcsStatus);
+  FBranchButton.Visible := True;
+  FTree.Recolor();
+  for I := 0 to FEditors.DocCount() - 1 do
+  begin
+    FEditors.Tabs.SetTabColor(I, VcsColorOf(FEditors.Doc(I).Path));
+    UpdateChangeMarks(FEditors.Doc(I).Path);
+  end;
+end;
+
+{ APath's changed lines against HEAD; none for a file HEAD does not have
+  (a new file is coloured, not marked line by line). }
+procedure THexagramWindow.UpdateChangeMarks(const APath: string);
+var
+  D: TEditorDoc;
+  Head: string;
+begin
+  D := FEditors.DocOf(APath);
+  if D = nil then
+    Exit;
+  if (FVcsHeads = nil) or not FVcsHeads.TryGetValue(APath, Head) then
+  begin
+    D.Editor.ClearChangeMarks();
+    Exit;
+  end;
+  D.Editor.SetChangeMarks(ChangeMarksOf(LineChanges(Head, D.Editor.Text), CurrentTheme().Dark));
 end;
 
 end.
