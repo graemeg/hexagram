@@ -59,7 +59,9 @@ type
   TCodeIndex = class
   private
     FFiles: TDictionary<string, TIndexedFile>;
-    FUnits: TDictionary<string, string>;
+    { By unit name, lower case: every file declaring it (modules may
+      each have their own). }
+    FUnits: TDictionary<string, TList<string>>;
     FSymbolCount: Int;
     function Build(const APath, AText: string; ARoot: TGreen): TIndexedFile;
   public
@@ -76,8 +78,11 @@ type
     function FileCount(): Int;
     function SymbolCount(): Int;
     function Paths(): TList<string>;
-    { The file of the unit named AUnitName (any case); '' when none. }
-    function UnitFile(const AUnitName: string): string;
+    { The file of the unit named AUnitName (any case) that AFromPath uses:
+      of the files declaring it, the one whose directory shares the most
+      directories with AFromPath's (its own module's), the first by path
+      among equals; '' when none. }
+    function UnitFile(const AFromPath, AUnitName: string): string;
     { Declarations matching APattern (fuzzy, as Go to File; a pattern with a
       dot matches Container.Name), best first, at most AMax; types only when
       ATypesOnly. }
@@ -115,7 +120,7 @@ function ContentHash(const AText: string): string;
 implementation
 
 uses
-  SysUtils, hx.core.fuzzy, hx.lang.syntax, hx.lang.parser;
+  SysUtils, hx.core.fuzzy, hx.core.paths, hx.lang.syntax, hx.lang.parser;
 
 function IsTypeKind(AKind: TOutlineKind): Boolean;
 begin
@@ -132,7 +137,7 @@ end;
 constructor TCodeIndex.Create();
 begin
   FFiles := TDictionary<string, TIndexedFile>.Create();
-  FUnits := TDictionary<string, string>.Create();
+  FUnits := TDictionary<string, TList<string>>.Create();
 end;
 
 { Each identifier token's offset under its lower-case name.  Walks the
@@ -225,12 +230,21 @@ begin
 end;
 
 procedure TCodeIndex.Add(AFile: TIndexedFile);
+var
+  Paths_: TList<string>;
 begin
   Remove(AFile.Path);
   FFiles[AFile.Path] := AFile;
   FSymbolCount := FSymbolCount + AFile.Symbols.Count;
   if AFile.UnitName <> '' then
-    FUnits[LowerCase(AFile.UnitName)] := AFile.Path;
+  begin
+    if not FUnits.TryGetValue(LowerCase(AFile.UnitName), Paths_) then
+    begin
+      Paths_ := TList<string>.Create();
+      FUnits[LowerCase(AFile.UnitName)] := Paths_;
+    end;
+    Paths_.Add(AFile.Path);
+  end;
 end;
 
 function TCodeIndex.FileAt(const APath: string): TIndexedFile;
@@ -261,13 +275,20 @@ end;
 procedure TCodeIndex.Remove(const APath: string);
 var
   F: TIndexedFile;
-  P: string;
+  P: TList<string>;
+  I: Int;
 begin
   if not FFiles.TryGetValue(APath, F) then
     Exit;
   FSymbolCount := FSymbolCount - F.Symbols.Count;
-  if (F.UnitName <> '') and FUnits.TryGetValue(LowerCase(F.UnitName), P) and (P = APath) then
-    FUnits.Remove(LowerCase(F.UnitName));
+  if (F.UnitName <> '') and FUnits.TryGetValue(LowerCase(F.UnitName), P) then
+  begin
+    I := P.IndexOf(APath);
+    if I >= 0 then
+      P.Delete(I);
+    if P.Count = 0 then
+      FUnits.Remove(LowerCase(F.UnitName));
+  end;
   FFiles.Remove(APath);
 end;
 
@@ -286,10 +307,25 @@ begin
   Result := FFiles.Keys();
 end;
 
-function TCodeIndex.UnitFile(const AUnitName: string): string;
+function TCodeIndex.UnitFile(const AFromPath, AUnitName: string): string;
+var
+  Paths_: TList<string>;
+  P: string;
+  Best, Shared: Int;
 begin
-  if not FUnits.TryGetValue(LowerCase(AUnitName), Result) then
-    Result := '';
+  Result := '';
+  if not FUnits.TryGetValue(LowerCase(AUnitName), Paths_) then
+    Exit;
+  Best := -1;
+  for P in Paths_ do
+  begin
+    Shared := SharedDirs(P, AFromPath);
+    if (Shared > Best) or ((Shared = Best) and (CompareStr(P, Result) < 0)) then
+    begin
+      Best := Shared;
+      Result := P;
+    end;
+  end;
 end;
 
 { A sorts after B among equal scores: by container, then name. }

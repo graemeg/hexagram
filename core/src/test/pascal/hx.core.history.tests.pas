@@ -24,6 +24,7 @@ type
     procedure TestRecentLocationsMergeNearby;
     procedure TestRecentLocationsFollowEdits;
     procedure TestRecentLocationsCapacity;
+    procedure TestLastEditLocation;
   end;
 
 implementation
@@ -166,6 +167,32 @@ begin
   for I := 0 to 9 do
     R.Visit(Location('/f' + IntToStr(I) + '.pas', 1, 0));
   AssertEquals('/f9.pas:1 /f8.pas:1 /f7.pas:1', Shown(R));
+end;
+
+{ Last Edit Location steps back through the places edited, latest first,
+  whatever was visited between; from a place not edited, the latest. }
+procedure THistoryTests.TestLastEditLocation;
+var
+  R: TRecentLocations;
+  T: TRecentLocation;
+begin
+  R := TRecentLocations.Create();
+  AssertFalse('none yet', R.EditBefore(Location('/a', 0, 0), T));
+  R.Change(Location('/a', 10, 0));
+  R.Change(Location('/b', 20, 0));
+  R.Visit(Location('/c', 5, 0));
+  R.Change(Location('/a', 40, 0));
+  AssertTrue(R.EditBefore(Location('/c', 5, 0), T));
+  AssertEquals('the latest edit', 40, T.Line);
+  R.Visit(Location('/a', 40, 0));
+  AssertTrue(R.EditBefore(Location('/a', 40, 0), T));
+  AssertEquals('/b', T.Path);
+  R.Visit(Location('/b', 20, 0));
+  AssertTrue(R.EditBefore(Location('/b', 20, 0), T));
+  AssertEquals('/a', T.Path);
+  AssertEquals(10, T.Line);
+  R.Visit(Location('/a', 10, 0));
+  AssertFalse('the first edit', R.EditBefore(Location('/a', 10, 0), T));
 end;
 
 initialization

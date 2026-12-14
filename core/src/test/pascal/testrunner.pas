@@ -28,7 +28,10 @@ uses
   hx.core.diskchange.tests,
   hx.core.settings.tests,
   hx.core.comments.tests,
-  hx.core.consolefilter.tests;
+  hx.core.templates.tests,
+  hx.core.localhistory.tests,
+  hx.core.consolefilter.tests,
+  hx.core.lineops.tests;
 
 begin
   Halt(RunAll());

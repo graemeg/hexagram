@@ -62,6 +62,14 @@ type
   AText: those used in the routine around it up to the end of the stop's
   line, and its parameters, in order (called routines left out). }
 function InlineNames(ARoot: TGreen; const AText: string; AStopOffset: Int): TList<TNameUse>;
+{ Move Statement Up or Down: the statement or declaration at AOffset (the
+  innermost in a list: a block's statements, a section's declarations, a
+  class's members) and the one above (AUp) or below it in the same list,
+  as the line ranges AFirst1..ALast1 (the upper) and AFirst2..ALast2, each
+  with its semicolon.  False when there is none that way, or either shares
+  a line with other code. }
+function StatementSwap(ARoot: TGreen; const AText: string; AOffset: Int; AUp: Boolean;
+  out AFirst1, ALast1, AFirst2, ALast2: Int): Boolean;
 
 implementation
 
@@ -440,6 +448,144 @@ begin
   while (LineEnd < Length(AText)) and (AText[LineEnd] <> 10) do
     LineEnd := LineEnd + 1;
   CollectNames(Routine, LineEnd, Result);
+end;
+
+
+{ Move Statement: what moves, and over what. }
+
+function IsMovable(AKind: TSyntaxKind): Boolean;
+begin
+  case AKind of
+    skAssignment, skExpressionStatement, skIfStatement, skWhileStatement, skRepeatStatement,
+    skForStatement, skCaseStatement, skTryStatement, skRaiseStatement, skExitStatement,
+    skVarStatement, skAsmStatement, skCompoundStatement,
+    skRoutineDecl, skMethodDecl, skFieldDecl, skPropertyDecl, skTypeDecl, skVarDecl, skConstDecl:
+      Result := True;
+  else
+    Result := False;
+  end;
+end;
+
+{ Nodes whose children are a list of statements or declarations. }
+function IsList(AKind: TSyntaxKind): Boolean;
+begin
+  case AKind of
+    skSourceFile, skInterfaceSection, skImplementationSection, skTypeSection, skVarSection,
+    skConstSection, skClassType, skRecordType, skInterfaceType, skBlock,
+    skCompoundStatement, skRepeatStatement, skTryStatement:
+      Result := True;
+  else
+    Result := False;
+  end;
+end;
+
+{ The first and last non-trivia tokens' bounds: [AStart, AEnd). }
+procedure CodeBounds(N: TSyntaxNode; var AStart, AEnd: Int);
+var
+  C: TSyntaxNode;
+begin
+  if N.IsToken() then
+  begin
+    if IsTrivia(N.Kind()) then
+      Exit;
+    if AStart < 0 then
+      AStart := N.Start();
+    AEnd := N.EndOffset();
+    Exit;
+  end;
+  for C in N.Children() do
+    CodeBounds(C, AStart, AEnd);
+end;
+
+function LineOf(const AText: string; AOffset: Int): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to AOffset - 1 do
+    if AText[I] = 10 then
+      Result := Result + 1;
+end;
+
+{ AChildren[AIndex]'s whole lines: its code, with a semicolon after it,
+  alone on them (only blanks before, and blanks or a // comment after);
+  False when it shares a line with other code. }
+function WholeLines(const AText: string; AChildren: TList<TSyntaxNode>; AIndex: Int; out AFirst, ALast: Int): Boolean;
+var
+  S, E, I: Int;
+begin
+  S := -1;
+  E := -1;
+  CodeBounds(AChildren[AIndex], S, E);
+  if S < 0 then
+    Exit(False);
+  I := AIndex + 1;
+  while (I < AChildren.Count) and AChildren[I].IsToken() and IsTrivia(AChildren[I].Kind()) do
+    I := I + 1;
+  if (I < AChildren.Count) and AChildren[I].IsToken() and (AChildren[I].Kind() = skSemi) then
+    E := AChildren[I].EndOffset();
+  I := S - 1;
+  while (I >= 0) and (AText[I] <> 10) do
+  begin
+    if (AText[I] <> 32) and (AText[I] <> 9) then
+      Exit(False);
+    I := I - 1;
+  end;
+  I := E;
+  while (I < Length(AText)) and (AText[I] <> 10) and (AText[I] <> 13) do
+  begin
+    if (AText[I] = 47) and (I + 1 < Length(AText)) and (AText[I + 1] = 47) then
+      Break;
+    if (AText[I] <> 32) and (AText[I] <> 9) then
+      Exit(False);
+    I := I + 1;
+  end;
+  AFirst := LineOf(AText, S);
+  ALast := LineOf(AText, E - 1);
+  Result := True;
+end;
+
+function StatementSwap(ARoot: TGreen; const AText: string; AOffset: Int; AUp: Boolean;
+  out AFirst1, ALast1, AFirst2, ALast2: Int): Boolean;
+var
+  Root, N, P, C: TSyntaxNode;
+  Kids: TList<TSyntaxNode>;
+  I, J, Step: Int;
+begin
+  Result := False;
+  Root := TSyntaxNode.Create(ARoot, 0, nil);
+  N := Root.TokenAt(AOffset);
+  { The innermost statement or declaration in a list. }
+  while (N <> nil) and not (IsMovable(N.Kind()) and (N.Parent() <> nil) and IsList(N.Parent().Kind())) do
+    N := N.Parent();
+  if N = nil then
+    Exit;
+  P := N.Parent();
+  Kids := TList<TSyntaxNode>.Create();
+  for C in P.Children() do
+    Kids.Add(C);
+  I := -1;
+  for J := 0 to Kids.Count - 1 do
+    if Kids[J].Start() = N.Start() then
+      I := J;
+  if I < 0 then
+    Exit;
+  { The neighbour: the next movable child that way, past semicolons and
+    trivia only (not past a keyword such as finally). }
+  if AUp then
+    Step := -1
+  else
+    Step := 1;
+  J := I + Step;
+  while (J >= 0) and (J < Kids.Count) and Kids[J].IsToken() and
+    (IsTrivia(Kids[J].Kind()) or (Kids[J].Kind() = skSemi)) do
+    J := J + Step;
+  if (J < 0) or (J >= Kids.Count) or not IsMovable(Kids[J].Kind()) then
+    Exit;
+  if AUp then
+    Result := WholeLines(AText, Kids, J, AFirst1, ALast1) and WholeLines(AText, Kids, I, AFirst2, ALast2)
+  else
+    Result := WholeLines(AText, Kids, I, AFirst1, ALast1) and WholeLines(AText, Kids, J, AFirst2, ALast2);
 end;
 
 end.

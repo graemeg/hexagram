@@ -13,7 +13,7 @@ uses
   SysUtils, blaise.testing,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
-  bui.widgets.dialogs, bui.widgets.controls,
+  bui.widgets.dialogs, bui.widgets.controls, bui.widgets.basic,
   hx.core.settings, hx.ui.settingsdialog;
 
 type
@@ -33,6 +33,7 @@ type
     procedure TestAccentColour;
     procedure TestKeymap;
     procedure TestCancelChangesNothing;
+    procedure TestParameterHints;
   end;
 
 implementation
@@ -62,10 +63,11 @@ var
   Dlg: TSettingsDialog;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  AssertEquals(3, Dlg.PageCount());
+  AssertEquals(4, Dlg.PageCount());
   AssertEquals('Appearance', Dlg.PageTitle(0));
   AssertEquals('System Settings', Dlg.PageTitle(1));
   AssertEquals('Keymap', Dlg.PageTitle(2));
+  AssertEquals('Editor', Dlg.PageTitle(3));
   AssertTrue('the first page shown', Dlg.LightTheme.IsEffectivelyVisible());
   AssertFalse('the others hidden', Dlg.SameWindow.IsEffectivelyVisible());
 end;
@@ -132,6 +134,22 @@ begin
   Dlg.UseDefaultAccent();
   Dlg.Done(drOK);
   AssertEquals('the theme''s again', '', FApplied.AccentColour);
+end;
+
+{ Editor > Inlay Hints: the parameter name hints, on or off. }
+procedure TSettingsDialogTests.TestParameterHints;
+var
+  Dlg: TSettingsDialog;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertTrue('on by default', Dlg.ParameterHints.Checked);
+  Dlg.ShowPage(3);
+  AssertTrue('on the Editor page', Dlg.ParameterHints.IsEffectivelyVisible());
+  Dlg.ParameterHints.Checked := False;
+  Dlg.Done(drOK);
+  AssertFalse(FApplied.ParameterHints);
+  Dlg := Driver(FApplied);
+  AssertFalse('shown when opened again', Dlg.ParameterHints.Checked);
 end;
 
 procedure TSettingsDialogTests.TestKeymap;

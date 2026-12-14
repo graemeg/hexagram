@@ -8,7 +8,11 @@
 { The IDE's Settings dialog (the toolbar's cog > Settings…), as IntelliJ
   IDEA's: pages listed on the left, the chosen page on the right, Cancel,
   Apply and OK.  Pages so far: Appearance (the system's theme, or light, dark or high contrast),
-  System Settings (how another project is opened) and Keymap.  It edits a copy and hands it to OnApply. }
+  System Settings (how another project is opened), Keymap (the keymap,
+  and with the window's actions its editor, hx.ui.keymapeditor) and Editor
+  (the inlay hints).  It edits
+  a copy and hands it to OnApply, and the keymaps' changes to
+  OnKeymapChanges. }
 
 unit hx.ui.settingsdialog;
 
@@ -19,10 +23,12 @@ uses
   bui.core.geometry, bui.core.colour, bui.graphics.canvas,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.controls, bui.widgets.views, bui.widgets.menus, bui.widgets.dialogs,
-  hx.core.settings;
+  hx.core.settings, hx.ui.actions, hx.ui.keymapeditor;
 
 type
   TSettingsApplyProc = reference to procedure(ASettings: TIdeSettings; const AKeymapId: string);
+  { For every keymap edited, its id and its changes as keymap text. }
+  TKeymapChangesProc = reference to procedure(AChanges: TDictionary<string, string>);
 
   { A small sample of a colour: the accent chosen, or the theme's. }
   TColourSwatch = class(TWidget)
@@ -50,9 +56,15 @@ type
     FKeymaps: TComboBox;
     FKeymapIds: TList<string>;
     FOnApply: TSettingsApplyProc;
+    FEditor: TKeymapEditor;
+    FOnKeymapChanges: TKeymapChangesProc;
+    FParameterHints: TCheckBox;
     procedure Finished_(AResult: TDialogResult);
   public
-    constructor Create(ASettings: TIdeSettings; const AKeymapId: string);
+    { With AActions, the Keymap page edits the keymaps' shortcuts, starting
+      from the changes ASaved gives. }
+    constructor Create(ASettings: TIdeSettings; const AKeymapId: string; AActions: TActionRegistry = nil;
+      ASaved: TKeymapOverridesFunc = nil; AMac: Boolean = False);
     procedure ShowPage(AIndex: Int);
     procedure Apply();
     function PageCount(): Int;
@@ -75,11 +87,16 @@ type
     property ReopenLastProject: TRadioButton read FReopenLast;
     property ShowRecentProjects: TRadioButton read FShowRecent;
     property KeymapList: TComboBox read FKeymaps;
+    property ParameterHints: TCheckBox read FParameterHints;
+    { nil without the window's actions. }
+    property KeymapEditor: TKeymapEditor read FEditor;
     property OnApply: TSettingsApplyProc read FOnApply write FOnApply;
+    property OnKeymapChanges: TKeymapChangesProc read FOnKeymapChanges write FOnKeymapChanges;
   end;
 
 function ShowSettingsDialog(AWindow: TWindow; ASettings: TIdeSettings; const AKeymapId: string;
-  AOnApply: TSettingsApplyProc): TSettingsDialog;
+  AOnApply: TSettingsApplyProc; AActions: TActionRegistry = nil; ASaved: TKeymapOverridesFunc = nil;
+  AMac: Boolean = False): TSettingsDialog;
 
 implementation
 
@@ -107,7 +124,8 @@ begin
   Result.Layout.HAlign := alStart;
 end;
 
-constructor TSettingsDialog.Create(ASettings: TIdeSettings; const AKeymapId: string);
+constructor TSettingsDialog.Create(ASettings: TIdeSettings; const AKeymapId: string; AActions: TActionRegistry = nil;
+  ASaved: TKeymapOverridesFunc = nil; AMac: Boolean = False);
 var
   Body: THBox;
   Right, Page: TVBox;
@@ -210,7 +228,30 @@ begin
     if Ids[I] = AKeymapId then
       FKeymaps.ItemIndex := I;
   end;
+  if AActions <> nil then
+  begin
+    Page.Layout.Stretch := 1;
+    FEditor := TKeymapEditor.Create(Page, AActions, ASaved, AKeymapId, AMac);
+    FKeymaps.SelectionChanged.Connect(procedure [Weak Self] (AIndex: Int)
+      begin
+        if (Self <> nil) and (AIndex >= 0) and (AIndex < Self.FKeymapIds.Count) then
+          Self.FEditor.ShowKeymap(Self.FKeymapIds[AIndex]);
+      end);
+  end;
   FTitles.Add('Keymap');
+  FPages.Add(Page);
+
+  { Editor }
+  Page := TVBox.Create(Right);
+  Page.Spacing := 8;
+  Heading(Page, 'Inlay Hints');
+  FParameterHints := TCheckBox.Create(Page, 'Show parameter name hints');
+  FParameterHints.Layout.HAlign := alStart;
+  FParameterHints.Checked := FSettings.ParameterHints;
+  L := TLabel.Create(Page, 'A parameter''s name before a literal argument: Clamp(N, ALow: 0, AHigh: 10)');
+  L.TextStyle := tsCaption;
+  L.Layout.HAlign := alStart;
+  FTitles.Add('Editor');
   FPages.Add(Page);
 
   AddButton('Cancel', drCancel);
@@ -270,6 +311,7 @@ var
   Id: string;
 begin
   FSettings.AccentColour := FAccent;
+  FSettings.ParameterHints := FParameterHints.Checked;
   if FNew.Checked then
     FSettings.OpenProject := opNewWindow
   else if FAsk.Checked then
@@ -293,6 +335,8 @@ begin
   Id := '';
   if (FKeymaps.ItemIndex >= 0) and (FKeymaps.ItemIndex < FKeymapIds.Count) then
     Id := FKeymapIds[FKeymaps.ItemIndex];
+  if (FEditor <> nil) and (FOnKeymapChanges <> nil) then
+    FOnKeymapChanges(FEditor.Changes());
   if FOnApply <> nil then
     FOnApply(FSettings, Id);
 end;
@@ -319,9 +363,10 @@ begin
 end;
 
 function ShowSettingsDialog(AWindow: TWindow; ASettings: TIdeSettings; const AKeymapId: string;
-  AOnApply: TSettingsApplyProc): TSettingsDialog;
+  AOnApply: TSettingsApplyProc; AActions: TActionRegistry = nil; ASaved: TKeymapOverridesFunc = nil;
+  AMac: Boolean = False): TSettingsDialog;
 begin
-  Result := TSettingsDialog.Create(ASettings, AKeymapId);
+  Result := TSettingsDialog.Create(ASettings, AKeymapId, AActions, ASaved, AMac);
   Result.OnApply := AOnApply;
   Result.ShowIn(AWindow);
 end;

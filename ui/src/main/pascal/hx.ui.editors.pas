@@ -64,10 +64,18 @@ type
     ActiveChanged: TNotifySignal;
     { The active editor's caret moved. }
     CaretMoved: TNotifySignal;
+    { An editor's view moved (its path). }
+    Scrolled: TSignal<string>;
     { A file was saved (its path). }
     Saved: TSignal<string>;
     { An editor's text changed (its path), by typing or a reload. }
     Edited: TSignal<string>;
+    { A file was opened in a new editor (its path). }
+    Opened: TSignal<string>;
+    { An editor's text is about to be replaced by the file's, changed
+      outside the IDE (its path); then it was. }
+    Reloading: TSignal<string>;
+    Reloaded: TSignal<string>;
     constructor Create(AParent: TWidget; AFs: IFileSystem; AReadOnly: TReadOnlyQuery);
     { Open APath (or switch to it) with the caret at ALine, ACol (0-based;
       -1 keeps the current position).  False when it cannot be read. }
@@ -118,8 +126,12 @@ begin
   FRecent := TList<string>.Create();
   ActiveChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
+  Scrolled := TSignal<string>.Create();
   Saved := TSignal<string>.Create();
   Edited := TSignal<string>.Create();
+  Opened := TSignal<string>.Create();
+  Reloading := TSignal<string>.Create();
+  Reloaded := TSignal<string>.Create();
   Layout.Stretch := 1;
   FTabs := TTabControl.Create(Self);
   FTabs.Closable := True;
@@ -243,12 +255,18 @@ begin
         if Self <> nil then
           Self.CaretMoved.Emit();
       end);
+    D.Editor.Scrolled.Connect(procedure [Weak Self] ()
+      begin
+        if (Self <> nil) and (Doc <> nil) then
+          Self.Scrolled.Emit(Doc.Path);
+      end);
     FDocs.Add(D);
     FTabs.AddTab(D.Name(), D.Page);
     if FDiskWatch <> nil then
       FDiskWatch.Watch(APath);
     FTabs.Current := FDocs.Count - 1;
     NoteRecent(APath);
+    Opened.Emit(APath);
     ActiveChanged.Emit();
   end;
   if ALine >= 0 then
@@ -437,6 +455,7 @@ procedure TEditorArea.Reload(ADoc: TEditorDoc; const AText: string);
 var
   Line, Col: Int;
 begin
+  Reloading.Emit(ADoc.Path);
   Line := ADoc.Editor.Caret.Line;
   Col := ADoc.Editor.Caret.Col;
   ADoc.Editor.Text := AText;
@@ -448,6 +467,7 @@ begin
   ADoc.Modified := False;
   ADoc.Deleted := False;
   UpdateTitle(ADoc);
+  Reloaded.Emit(ADoc.Path);
 end;
 
 procedure TEditorArea.AskToReload(ADoc: TEditorDoc; const ADiskText: string);

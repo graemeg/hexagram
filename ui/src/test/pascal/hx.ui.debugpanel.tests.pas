@@ -29,6 +29,9 @@ type
     function Driver(): TTestDriver;
     function Config(): TRunConfig;
     procedure WaitFor(AState: TDebugState);
+    { Until every request to the adapter is answered: how long that takes
+      depends on the machine (an emulated one is several times slower). }
+    procedure Settle();
     procedure WaitUntilDone();
   published
     procedure TestBuildsWithDebugProfileAndStops;
@@ -83,6 +86,20 @@ begin
   Result.Profiles := Args(['debug']);
 end;
 
+procedure TDebugPanelTests.Settle();
+var
+  Tries: Int;
+begin
+  Tries := 0;
+  while (FPanel.Session() <> nil) and FPanel.Session().Waiting() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  for Tries := 1 to 100 do
+    FPlatform.ProcessPending();
+end;
+
 procedure TDebugPanelTests.WaitFor(AState: TDebugState);
 var
   Tries: Int;
@@ -94,8 +111,7 @@ begin
     Tries := Tries + 1;
   end;
   { Let the stack and variables that follow a stop arrive. }
-  for Tries := 1 to 2000 do
-    FPlatform.ProcessPending();
+  Settle();
   AssertTrue('reached the state', (FPanel.Session() <> nil) and (FPanel.Session().State = AState));
 end;
 
@@ -351,8 +367,7 @@ begin
   AssertTrue(FPanel.TreeText(), StartsStr('evaluateExpression N * 6 = 42' + #10, FPanel.TreeText()));
   AssertEquals('Evaluated expression', FPanel.Variables.Root(0).IconTooltip);
   FPanel.Evaluate('N * 7');
-  for Tries := 1 to 2000 do
-    FPlatform.ProcessPending();
+  Settle();
   AssertTrue('replaced, not added: ' + FPanel.TreeText(),
     Pos('N * 6', FPanel.TreeText()) < 0);
 end;
@@ -368,8 +383,7 @@ begin
   AssertEquals('Work:7, App.pas' + #10 + 'main:4, App.pas' + #10, FPanel.FramesText());
   AssertTrue('the selected frame is highlighted', FPanel.Frames.Selection.IsSelected(0));
   FPanel.Session().SelectFrame(1);
-  for Tries := 1 to 2000 do
-    FPlatform.ProcessPending();
+  Settle();
   AssertTrue(FPanel.Frames.Selection.IsSelected(1));
   AssertFalse(FPanel.Frames.Selection.IsSelected(0));
 end;

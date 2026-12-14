@@ -12,14 +12,14 @@ unit hx.ui.mainwindow.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.core.files,
+  SysUtils, hx.ui.completion, hx.ui.insight, hx.ui.renamedialog, bui.widgets.dialogs, Generics.Collections, blaise.testing, hx.core.files,
   bui.core.geometry, bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit, bui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
-  hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes,
+  hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -36,8 +36,11 @@ type
     function HasGlyph(AEditor: TCodeEditor; ALine: Int; AGlyph: TGutterGlyph): Boolean;
     function Driver(): TTestDriver;
     function TopChooser(): TChooserPopup;
+    function Completion(): TCompletionPopup;
   published
     procedure TestShell;
+    { The whole window, with a file open, in the light and dark themes. }
+    procedure TestGoldenShell;
     procedure TestGoToFileByShortcut;
     procedure TestFileStructure;
     procedure TestOpenFileOutsideTheProject;
@@ -53,6 +56,42 @@ type
     procedure TestAppearanceFollowsTheSystem;
     procedure TestAccentColour;
     procedure TestSyntaxErrorsAsYouType;
+    procedure TestLineActions;
+    procedure TestMoveStatement;
+    procedure TestNextAndPreviousError;
+    procedure TestLastEditLocation;
+    procedure TestProblemsToolWindow;
+    procedure TestAddUnitToUses;
+    procedure TestCompletion;
+    procedure TestCompletionAfterADot;
+    procedure TestParameterInfo;
+    procedure TestQuickDocumentation;
+    procedure TestQuickDefinition;
+    procedure TestAltInsertIsGenerateInTheEditor;
+    procedure TestAltInsertIsNewInTheProjectTree;
+    procedure TestOverrideMethods;
+    procedure TestImplementMethods;
+    procedure TestClassCompletion;
+    procedure TestLiveTemplateByTab;
+    procedure TestInsertLiveTemplate;
+    procedure TestSurroundWith;
+    { File > Local History: the text as opened and as saved; Show History
+      compares a revision with the editor's text and reverts to it (one
+      undo step); Recent Changes (Alt+Shift+C) lists every file's. }
+    procedure TestLocalHistory;
+    { Ctrl+Shift+Space: only the names whose type fits where the caret is;
+      the status bar says when none does. }
+    procedure TestSmartCompletion;
+    { Settings > Keymap: a shortcut added (taken from the action that had
+      it), kept beside the settings, used at once, and reset. }
+    procedure TestKeymapEditor;
+    procedure TestGoldenKeymapSettings;
+    procedure TestRecentChanges;
+    procedure TestGoldenCodeInsight;
+    procedure TestGoldenParameterHints;
+    procedure TestRename;
+    procedure TestRenameWithPreview;
+    procedure TestRenameRefusedOutsideTheProject;
     procedure TestExtendAndShrinkSelection;
     procedure TestDeclarationAndImplementation;
     procedure TestGoToDeclaration;
@@ -69,6 +108,8 @@ type
     procedure TestIndexIsPersisted;
     procedure TestFindUsages;
     procedure TestUsagesHighlightedAtTheCaret;
+    procedure TestParameterHints;
+    procedure TestMultipleCarets;
     procedure TestShowUsages;
     procedure TestGoToSuperMethod;
     procedure TestTypeHierarchy;
@@ -109,11 +150,16 @@ type
     procedure TestChooseRunConfiguration;
     procedure TestToggleBreakpoint;
     procedure TestGutterClickTogglesBreakpoint;
+    { A program's header has a run glyph; clicking it offers Run and Debug. }
+    procedure TestRunGlyphOnTheProgram;
+    { A test class and its tests have run glyphs; a test's runs it alone. }
+    procedure TestRunGlyphOnATest;
     procedure TestDebugShowsExecutionPoint;
     procedure TestInlineValuesAndHover;
     procedure TestRunToCursor;
     procedure TestBreakpointCondition;
     procedure TestNewWatchAndStopOnExceptions;
+    procedure TestExceptionStopShowsTheRaise;
     procedure TestSaveChecksTheFile;
     procedure TestRunAllTestsAndOpenOne;
   end;
@@ -133,6 +179,7 @@ begin
   M.SourceRoot := '/w/app/src/main/pascal';
   M.Kind := mkApplication;
   M.Executable := '/w/app/target/app';
+  M.MainSource := 'App.pas';
   M.TestRoot := '/w/app/src/test/pascal';
   Result.Modules.Add(M);
   Result.AvailableProfiles.Add('debug');
@@ -173,6 +220,30 @@ begin
   AssertTrue('stripe button', ssChecked in D.Find(srButton, 'Project').States);
   AssertFalse('find closed', ssChecked in D.Find(srButton, 'Find').States);
   AssertTrue('menu', D.Exists(srMenuItem, 'Navigate'));
+end;
+
+procedure TMainWindowTests.TestGoldenShell;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 1, 4);
+  D.RunFrames(2);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'shell', Msg);
+  AssertTrue(Msg, Ok);
+  CurrentTheme().Dark := True;
+  UseDarkIcons(True);
+  try
+    FWin.InvalidateAll();
+    D.RunFrames(2);
+    Ok := D.MatchesGolden(ModuleTestResource('golden'), 'shell-dark', Msg);
+    AssertTrue(Msg, Ok);
+  finally
+    SetCurrentTheme(TTheme.Create());
+    UseDarkIcons(False);
+  end;
 end;
 
 procedure TMainWindowTests.TestGoToFileByShortcut;
@@ -558,6 +629,858 @@ begin
   E.Undo();
   D.AdvanceTime(500);
   AssertEquals('gone when fixed', 0, E.ProblemCount());
+end;
+
+{ Duplicate, Delete and Move Line: each one edit, undone in one step. }
+procedure TMainWindowTests.TestLineActions;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 1, 2);
+  E := FWin.Editors.Active().Editor;
+  D.PressChar('d', [mdControl]);
+  AssertEquals('program App;' + #10 + 'uses app.util;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.', E.Text);
+  AssertTrue('on the copy', E.Caret = CodePos(2, 2));
+  E.Undo();
+  AssertEquals('one undo', 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.', E.Text);
+  E.SetCaret(1, 2);
+  FWin.RunAction('code.moveLineDown');
+  AssertEquals('program App;' + #10 + 'begin' + #10 + 'uses app.util;' + #10 + 'end.', E.Text);
+  AssertTrue('the caret moves with it', E.Caret = CodePos(2, 2));
+  FWin.RunAction('code.moveLineUp');
+  AssertEquals('program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.', E.Text);
+  D.PressChar('y', [mdControl]);
+  AssertEquals('program App;' + #10 + 'begin' + #10 + 'end.', E.Text);
+  AssertTrue(E.Caret = CodePos(1, 2));
+end;
+
+procedure TMainWindowTests.TestMoveStatement;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/steps.pas', 'unit steps;' + #10 + 'interface' + #10 + 'implementation' + #10 +
+    'procedure P;' + #10 + 'begin' + #10 + '  A := 1;' + #10 + '  if A > 0 then' + #10 + '    B();' + #10 +
+    '  C()' + #10 + 'end;' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/steps.pas', 5, 4);
+  E := FWin.Editors.Active().Editor;
+  FWin.RunAction('code.moveStatementDown');
+  AssertEquals('past the whole if', 'unit steps;' + #10 + 'interface' + #10 + 'implementation' + #10 +
+    'procedure P;' + #10 + 'begin' + #10 + '  if A > 0 then' + #10 + '    B();' + #10 + '  A := 1;' + #10 +
+    '  C()' + #10 + 'end;' + #10 + 'end.', E.Text);
+  AssertTrue(E.Caret = CodePos(7, 4));
+  FWin.RunAction('code.moveStatementDown');
+  AssertEquals('the semicolon stays at the end', 'unit steps;' + #10 + 'interface' + #10 + 'implementation' + #10 +
+    'procedure P;' + #10 + 'begin' + #10 + '  if A > 0 then' + #10 + '    B();' + #10 + '  C();' + #10 +
+    '  A := 1' + #10 + 'end;' + #10 + 'end.', E.Text);
+  FWin.RunAction('code.moveStatementDown');
+  AssertTrue('the last stays', E.Caret = CodePos(8, 4));
+end;
+
+{ F2 and Shift+F2 go to the next and previous problem in the file. }
+procedure TMainWindowTests.TestNextAndPreviousError;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 0);
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(9, 2);
+  D.TypeText('if X ');
+  D.AdvanceTime(500);
+  E.SetCaret(0, 0);
+  D.PressKey(kcF2, []);
+  AssertEquals('at the problem', E.Problem(0).Line, E.Caret.Line);
+  AssertEquals(E.Problem(0).Col, E.Caret.Col);
+  AssertEquals('its message in the status bar', 'Expected ''then''', FWin.StatusText(0));
+  E.SetCaret(11, 0);
+  D.PressKey(kcF2, [mdShift]);
+  AssertEquals('back to it', E.Problem(0).Line, E.Caret.Line);
+end;
+
+{ Ctrl+Shift+Backspace: back to where the text was last changed. }
+procedure TMainWindowTests.TestLastEditLocation;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 2, 5);
+  E := FWin.Editors.Active().Editor;
+  D.TypeText(' ');
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 0, 0);
+  D.PressKey(kcBackspace, [mdControl, mdShift]);
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  AssertEquals(2, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ Alt+6: the active file's problems; activating one goes there. }
+procedure TMainWindowTests.TestProblemsToolWindow;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/shapes.pas', ShapesUnit);
+  FWin.Editors.Open('/w/app/src/main/pascal/shapes.pas', 9, 0);
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(9, 2);
+  D.TypeText('if X ');
+  D.AdvanceTime(500);
+  D.PressChar('6', [mdAlt]);
+  AssertTrue('Problems tool window shown', ssChecked in D.Find(srButton, 'Problems').States);
+  AssertEquals(1, FWin.ProblemsPanel.ProblemCount());
+  AssertEquals('shapes.pas: 1 problem', FWin.ProblemsPanel.Summary.Text);
+  E.SetCaret(0, 0);
+  FWin.ProblemsPanel.Problems.Activated.Emit(0);
+  AssertEquals(E.Problem(0).Line, E.Caret.Line);
+  E.Undo();
+  D.AdvanceTime(500);
+  AssertEquals('follows the file', 0, FWin.ProblemsPanel.ProblemCount());
+end;
+
+{ Alt+Enter on a name declared in a unit the file does not use: Add the
+  unit to the uses clause. }
+procedure TMainWindowTests.TestAddUnitToUses;
+var
+  D: TTestDriver;
+  Dirs: TList<string>;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  Dirs := TList<string>.Create();
+  Dirs.Add('/opt/blaise/stdlib');
+  FWin.ToolchainDirs := Dirs;
+  FFs.AddFile('/opt/blaise/stdlib/numerics.money.pas', 'unit numerics.money;' + #10 + 'interface' + #10 +
+    'type' + #10 + '  TMoney = record' + #10 + '    Amount: Int;' + #10 + '  end;' + #10 +
+    'implementation' + #10 + 'end.');
+  FFs.AddFile('/w/app/src/main/pascal/main7.pas', 'program main7;' + #10 + 'uses app.util;' + #10 + 'var' + #10 +
+    '  M: TMoney;' + #10 + 'begin' + #10 + 'end.');
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/main7.pas', 3, 6);
+  E := FWin.Editors.Active().Editor;
+  D.PressKey(kcEnter, [mdAlt]);
+  AssertTrue('intentions', TopChooser() <> nil);
+  AssertEquals('Add ''numerics.money'' to uses clause', TopChooser().Item(0).Text);
+  D.PressKey(kcEnter, []);
+  AssertEquals('program main7;' + #10 + 'uses app.util, numerics.money;' + #10 + 'var' + #10 + '  M: TMoney;' + #10 +
+    'begin' + #10 + 'end.', E.Text);
+  AssertEquals('the caret stays on the name', 3, E.Caret.Line);
+  E.Undo();
+  AssertEquals('one undo', 'program main7;' + #10 + 'uses app.util;' + #10 + 'var' + #10 + '  M: TMoney;' + #10 +
+    'begin' + #10 + 'end.', E.Text);
+  E.SetCaret(1, 6);
+  D.PressKey(kcEnter, [mdAlt]);
+  AssertTrue('nothing to offer', TopChooser() = nil);
+  AssertEquals('No intentions here', FWin.StatusText(0));
+end;
+
+const
+  CompletionProgram = '''
+    program main8;
+    type
+      TBox = class
+        Width, Height: Int;
+        function Area(): Int;
+        procedure Grow(ABy: Int);
+      end;
+    var
+      Counter, Count2: Int;
+      Box: TBox;
+    function TBox.Area(): Int; begin Result := Width * Height; end;
+    procedure TBox.Grow(ABy: Int); begin Width := Width + ABy; end;
+    procedure Work(AValue: Int);
+    begin
+    end;
+    begin
+
+    end.
+    ''';
+
+{ AText typed a character at a time, as a person types. }
+procedure TypeEach(D: TTestDriver; const AText: string);
+var
+  I: Int;
+begin
+  for I := 0 to Length(AText) - 1 do
+    D.TypeText(Copy(AText, I, 1));
+end;
+
+function TMainWindowTests.Completion(): TCompletionPopup;
+begin
+  Result := nil;
+  if (FWin.PopupCount() > 0) and (FWin.TopPopup() is TCompletionPopup) then
+    Result := TCompletionPopup(FWin.TopPopup());
+end;
+
+{ Typing a name opens the completion list under it, narrowed as it is
+  typed; Enter writes the chosen name, a routine with its parentheses;
+  Escape closes it; Ctrl+Space with one name that fits writes it. }
+procedure TMainWindowTests.TestCompletion;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  E := FWin.Editors.Active().Editor;
+  TypeEach(D, '  Cou');
+  AssertTrue('the list', Completion() <> nil);
+  AssertEquals('the names starting so, then a word start', 3, Completion().ItemCount());
+  AssertEquals('Counter', Completion().Item(0).Text);
+  AssertEquals('Count2', Completion().Item(1).Text);
+  AssertEquals('ParamCount', Completion().Item(2).Text);
+  AssertEquals(': Int', Completion().Item(0).Detail);
+  D.PressKey(kcDown, []);
+  D.PressKey(kcEnter, []);
+  AssertTrue('closed', Completion() = nil);
+  AssertEquals('  Count2', E.Line(16));
+  AssertEquals(8, E.Caret.Col);
+  TypeEach(D, ' := 1;');
+  AssertTrue('no list for punctuation', Completion() = nil);
+  AssertEquals('  Count2 := 1;', E.Line(16));
+  E.SetCaret(16, Length(E.Line(16)));
+  TypeEach(D, ' Wo');
+  AssertEquals('Work', Completion().Item(0).Text);
+  D.PressKey(kcEnter, []);
+  AssertEquals('a routine: its parentheses, the caret between', '  Count2 := 1; Work()', E.Line(16));
+  AssertEquals(20, E.Caret.Col);
+  TypeEach(D, 'Coun');
+  AssertTrue(Completion() <> nil);
+  D.PressKey(kcEscape, []);
+  AssertTrue('Escape closes', Completion() = nil);
+  AssertEquals('  Count2 := 1; Work(Coun)', E.Line(16));
+  TypeEach(D, 'te');
+  D.PressKey(kcSpace, [mdControl]);
+  AssertTrue('one fits: written at once', Completion() = nil);
+  AssertEquals('  Count2 := 1; Work(Counter)', E.Line(16));
+end;
+
+procedure TMainWindowTests.TestSmartCompletion;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  E := FWin.Editors.Active().Editor;
+  D.TypeText('  Box := ');
+  D.PressKey(kcSpace, [mdControl, mdShift]);
+  AssertTrue('the list', Completion() <> nil);
+  AssertEquals('the variable and nil', 2, Completion().ItemCount());
+  AssertEquals('Box', Completion().Item(0).Text);
+  AssertEquals('nil', Completion().Item(1).Text);
+  D.PressKey(kcEscape, []);
+  E.SetCaret(16, 0);
+  D.PressKey(kcSpace, [mdControl, mdShift]);
+  AssertTrue('nothing expected', Completion() = nil);
+  AssertEquals('No type is expected here', FWin.StatusText(0));
+end;
+
+procedure TMainWindowTests.TestKeymapEditor;
+const
+  Saved = '/home/u/.config/hexagram/keymaps/hexagram-windows.keymap';
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  Ed: TKeymapEditor;
+  Sd: TShortcutDialog;
+  B: TKeyBinding;
+begin
+  D := Driver();
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  Dlg := FWin.ShowSettings();
+  Ed := Dlg.KeymapEditor;
+  AssertTrue('the editor', Ed <> nil);
+  Ed.Filter('find usages');
+  AssertEquals(1, Ed.RowCount());
+  AssertEquals('find.usages', Ed.RowAction(0));
+  AssertEquals('Alt+F7', Ed.RowShortcuts(0));
+  Ed.Filter('Ctrl+F12');
+  AssertEquals('by shortcut', 'navigate.fileStructure', Ed.RowAction(0));
+  Ed.Filter('');
+  Ed.SelectAction('find.usages');
+  Sd := Ed.ShowAddShortcut();
+  AssertTrue('asks for the keys', Sd <> nil);
+  Sd.Press(Stroke('F12', [kmCtrl]));
+  AssertEquals('Assigned to File Structure, which will lose it.', Sd.ConflictText());
+  Sd.Done(drOK);
+  AssertEquals('Alt+F7, Ctrl+F12', Ed.ShortcutsText('find.usages'));
+  AssertEquals('taken from the other', '', Ed.ShortcutsText('navigate.fileStructure'));
+  Dlg.Done(drOK);
+  AssertEquals('used at once', 'find.usages', FWin.Keymap.ActionFor(Stroke('F12', [kmCtrl])));
+  AssertTrue('kept', Pos('find.usages = Alt+F7 | Ctrl+F12', FFs.ReadText(Saved)) >= 0);
+  { A chord, from a fresh window reading the saved changes. }
+  Dlg := FWin.ShowSettings();
+  Ed := Dlg.KeymapEditor;
+  AssertEquals('read back', 'Alt+F7, Ctrl+F12', Ed.ShortcutsText('find.usages'));
+  Ed.SelectAction('code.commentLine');
+  Sd := Ed.ShowAddShortcut();
+  Sd.SecondStroke.Checked := True;
+  Sd.Press(Stroke('K', [kmCtrl]));
+  Sd.Press(Stroke('C', [kmCtrl]));
+  AssertTrue(Sd.Binding(B));
+  AssertEquals('Ctrl+K Ctrl+C', B.ToText());
+  Sd.Done(drOK);
+  Ed.ResetAll();
+  AssertEquals('Alt+F7', Ed.ShortcutsText('find.usages'));
+  Dlg.Done(drOK);
+  AssertEquals('navigate.fileStructure', FWin.Keymap.ActionFor(Stroke('F12', [kmCtrl])));
+  AssertFalse('nothing to keep', FFs.Exists(Saved));
+end;
+
+procedure TMainWindowTests.TestGoldenKeymapSettings;
+var
+  D: TTestDriver;
+  Dlg: TSettingsDialog;
+  Msg: string;
+begin
+  D := Driver();
+  Dlg := FWin.ShowSettings();
+  Dlg.ShowPage(2);
+  Dlg.KeymapEditor.Filter('usages');
+  Dlg.KeymapEditor.SelectAction('find.usages');
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'settings-keymap', Msg));
+end;
+
+procedure TMainWindowTests.TestCompletionAfterADot;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  E := FWin.Editors.Active().Editor;
+  TypeEach(D, '  Box.');
+  AssertTrue('the members', Completion() <> nil);
+  AssertEquals(4, Completion().ItemCount());
+  TypeEach(D, 'g');
+  AssertEquals(1, Completion().ItemCount());
+  D.PressKey(kcTab, []);
+  AssertEquals('  Box.Grow()', E.Line(16));
+  AssertEquals('in the parentheses', 11, E.Caret.Col);
+end;
+
+{ Parameter Info: as a call's parentheses open (or completion writes a
+  call), the signature above it, the argument the caret is in marked;
+  Ctrl+P shows it, Escape or leaving the parentheses closes it. }
+procedure TMainWindowTests.TestParameterInfo;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  E := FWin.Editors.Active().Editor;
+  TypeEach(D, '  Box.Grow(');
+  AssertTrue('shown', FWin.ParameterInfo() <> nil);
+  AssertEquals('ABy: Int', FWin.ParameterInfo().LineText(0));
+  D.PressKey(kcEscape, []);
+  AssertTrue('Escape closes it', FWin.ParameterInfo() = nil);
+  D.PressChar('p', [mdControl]);
+  AssertTrue('Ctrl+P', FWin.ParameterInfo() <> nil);
+  TypeEach(D, '1);');
+  AssertTrue('the caret left the parentheses', FWin.ParameterInfo() = nil);
+  TypeEach(D, ' Wo');
+  D.PressKey(kcEnter, []);
+  AssertTrue('completion wrote a call', FWin.ParameterInfo() <> nil);
+  AssertEquals('AValue: Int', FWin.ParameterInfo().LineText(0));
+  E.SetCaret(16, 0);
+  AssertTrue('the caret moved away', FWin.ParameterInfo() = nil);
+end;
+
+{ F1 (Hexagram's keymap; Ctrl+Q in IntelliJ IDEA's): the declaration of
+  the name at the caret, where it is, and its comment. }
+procedure TMainWindowTests.TestQuickDocumentation;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main9.pas', 'program main9;' + #10 + '{ Doubles AValue. }' + #10 +
+    'function Twice(AValue: Int): Int; begin Result := AValue * 2; end;' + #10 + 'begin' + #10 +
+    '  WriteLn(Twice(2));' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/main9.pas', 4, 11);
+  D.PressKey(kcF1, []);
+  AssertTrue('shown', FWin.QuickDocumentation() <> nil);
+  AssertEquals('function Twice(AValue: Int): Int;', FWin.QuickDocumentation().Declaration.Text);
+  AssertEquals('main9', FWin.QuickDocumentation().Location.Text);
+  AssertEquals('Doubles AValue.', FWin.QuickDocumentation().Comment.Text);
+  D.PressKey(kcEscape, []);
+  AssertTrue('Escape closes it', FWin.QuickDocumentation() = nil);
+end;
+
+{ Ctrl+Shift+I: the definition of the name at the caret, its own lines
+  numbered as in its file, read-only. }
+procedure TMainWindowTests.TestQuickDefinition;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main10.pas', 'program main10;' + #10 + '{ Doubles AValue. }' + #10 +
+    'function Twice(AValue: Int): Int; begin Result := AValue * 2; end;' + #10 + 'begin' + #10 +
+    '  WriteLn(Twice(2));' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/main10.pas', 4, 11);
+  D.PressChar('I', [mdControl, mdShift]);
+  AssertTrue('shown', FWin.QuickDefinition() <> nil);
+  AssertEquals('main10.pas', FWin.QuickDefinition().Caption.Text);
+  AssertEquals('function Twice(AValue: Int): Int; begin Result := AValue * 2; end;',
+    FWin.QuickDefinition().Code.Text);
+  AssertEquals('its line', '3', FWin.QuickDefinition().Code.LineNumberText(0));
+  AssertTrue('read-only', FWin.QuickDefinition().Code.ReadOnly);
+  D.PressKey(kcEscape, []);
+  AssertTrue('Escape closes it', FWin.QuickDefinition() = nil);
+end;
+
+const
+  GenUnit = '''
+    unit app.shapes;
+    interface
+    type
+      IDrawable = interface
+        procedure Draw();
+      end;
+      TBase = class
+        procedure Paint(); virtual;
+        procedure Reset(); virtual;
+      end;
+      TShape = class(TBase, IDrawable)
+      public
+        procedure Grow();
+      end;
+    implementation
+    procedure TBase.Paint();
+    begin
+    end;
+    procedure TBase.Reset();
+    begin
+    end;
+    end.
+    ''';
+
+{ The file opened with the caret on TShape's Grow, the editor focused. }
+function OpenGenUnit(AFs: TMemoryFileSystem; AWin: THexagramWindow): TCodeEditor;
+begin
+  AFs.AddFile('/w/app/src/main/pascal/app.shapes.pas', GenUnit);
+  AWin.Editors.Open('/w/app/src/main/pascal/app.shapes.pas', 12, 16);
+  Result := AWin.Editors.Active().Editor;
+  Result.SetFocus();
+end;
+
+{ Alt+Insert in a Pascal editor: Generate, as IntelliJ IDEA. }
+procedure TMainWindowTests.TestAltInsertIsGenerateInTheEditor;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  P: TMenuPopup;
+  Choose: TProc;
+begin
+  D := Driver();
+  E := OpenGenUnit(FFs, FWin);
+  D.PressKey(kcInsert, [mdAlt]);
+  AssertTrue('a menu', FWin.TopPopup() is TMenuPopup);
+  P := TMenuPopup(FWin.TopPopup());
+  AssertEquals('Constructor', P.Menu.Item(0).Text());
+  AssertEquals('Destructor', P.Menu.Item(1).Text());
+  AssertEquals('Override Methods…', P.Menu.Item(2).Text());
+  AssertEquals('Implement Methods…', P.Menu.Item(3).Text());
+  Choose := P.Menu.Item(0).Action;
+  FWin.ClosePopup(P);
+  Choose();
+  AssertTrue('declared', Pos('    procedure Grow();' + #10 + '    constructor Create();' + #10 + '  end;', E.Text) >= 0);
+  AssertTrue('its body', Pos('constructor TShape.Create();' + #10 + 'begin' + #10 + '  inherited Create();', E.Text) >= 0);
+  E.Undo();
+  AssertEquals('one undo step', GenUnit, E.Text);
+end;
+
+{ ... and New in the Project tool window. }
+procedure TMainWindowTests.TestAltInsertIsNewInTheProjectTree;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  OpenGenUnit(FFs, FWin);
+  AssertTrue(FWin.Tree.Reveal('/w/app/src/main/pascal/app.shapes.pas'));
+  FWin.Tree.SetFocus();
+  D.PressKey(kcInsert, [mdAlt]);
+  AssertTrue('a menu', FWin.TopPopup() is TMenuPopup);
+  AssertEquals('Pascal Unit', TMenuPopup(FWin.TopPopup()).Menu.Item(0).Text());
+end;
+
+{ Ctrl+O: the methods to override, one chosen. }
+procedure TMainWindowTests.TestOverrideMethods;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  E := OpenGenUnit(FFs, FWin);
+  D.PressChar('o', [mdControl]);
+  AssertTrue('offered', TopChooser() <> nil);
+  AssertEquals('every one, first', 'All methods', TopChooser().Item(0).Text);
+  AssertEquals('Paint()', TopChooser().Item(1).Text);
+  AssertEquals('TBase', TopChooser().Item(1).Detail);
+  AssertEquals('Reset()', TopChooser().Item(2).Text);
+  TopChooser().Choose(2);
+  AssertTrue('declared', Pos('    procedure Grow();' + #10 + '    procedure Reset(); override;', E.Text) >= 0);
+  AssertTrue('its body', Pos('procedure TShape.Reset();' + #10 + 'begin' + #10 + '  inherited Reset();' + #10 + 'end;',
+    E.Text) >= 0);
+  AssertEquals('Overrode Reset', FWin.StatusText(0));
+end;
+
+{ Ctrl+I: every method of the class's interfaces it lacks. }
+procedure TMainWindowTests.TestImplementMethods;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  E := OpenGenUnit(FFs, FWin);
+  D.PressChar('i', [mdControl]);
+  AssertTrue(Pos('    procedure Grow();' + #10 + '    procedure Draw();', E.Text) >= 0);
+  AssertTrue(Pos('procedure TShape.Draw();' + #10 + 'begin' + #10 + 'end;', E.Text) >= 0);
+  AssertEquals('Implemented 1 method', FWin.StatusText(0));
+  D.PressChar('i', [mdControl]);
+  AssertEquals('No methods to implement', FWin.StatusText(0));
+end;
+
+{ Ctrl+Shift+C: the missing bodies, one undo step. }
+procedure TMainWindowTests.TestClassCompletion;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  E := OpenGenUnit(FFs, FWin);
+  D.PressChar('c', [mdControl, mdShift]);
+  AssertTrue(Pos('procedure TShape.Grow();' + #10 + 'begin' + #10 + 'end;', E.Text) >= 0);
+  AssertEquals('Completed TShape', FWin.StatusText(0));
+  E.Undo();
+  AssertEquals(GenUnit, E.Text);
+  { Undo leaves the caret where the edit was: back into the class. }
+  E.SetCaret(12, 16);
+  D.PressChar('c', [mdControl, mdShift]);
+  D.PressChar('c', [mdControl, mdShift]);
+  AssertEquals('Nothing to complete in TShape', FWin.StatusText(0));
+end;
+
+const
+  TemplateProgram = '''
+    program main11;
+    var
+      Total: Int;
+    begin
+      Total := 0;
+      Total := Total + 1;
+    end.
+    ''';
+
+function OpenTemplateProgram(AFs: TMemoryFileSystem; AWin: THexagramWindow; ALine, ACol: Int): TCodeEditor;
+begin
+  AFs.AddFile('/w/app/src/main/pascal/main11.pas', TemplateProgram);
+  AWin.Editors.Open('/w/app/src/main/pascal/main11.pas', ALine, ACol);
+  Result := AWin.Editors.Active().Editor;
+  Result.SetFocus();
+end;
+
+{ An abbreviation then Tab: the template, its variables selected in turn
+  as Tab moves on, the caret at its end last. }
+procedure TMainWindowTests.TestLiveTemplateByTab;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  E := OpenTemplateProgram(FFs, FWin, 5, 21);
+  D.PressKey(kcEnter, []);
+  TypeEach(D, 'fori');
+  D.PressKey(kcTab, []);
+  AssertTrue('expanded', Pos('  for I := 0 to Count - 1 do' + #10 + '  begin' + #10 + '    ' + #10 + '  end;', E.Text) >= 0);
+  AssertEquals('the first variable', 'I', E.SelectedText());
+  D.TypeText('K');
+  D.PressKey(kcTab, []);
+  AssertEquals('the next', 'Count - 1', E.SelectedText());
+  D.TypeText('9');
+  D.PressKey(kcTab, []);
+  AssertEquals('then its end', '', E.SelectedText());
+  AssertTrue(Pos('  for K := 0 to 9 do' + #10 + '  begin' + #10 + '    ' + #10 + '  end;', E.Text) >= 0);
+  AssertTrue('in the body', E.Caret = CodePos(8, 4));
+end;
+
+{ Ctrl+J: the templates in a list; the one chosen at the caret. }
+procedure TMainWindowTests.TestInsertLiveTemplate;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  I: Int;
+begin
+  D := Driver();
+  E := OpenTemplateProgram(FFs, FWin, 4, 2);
+  D.PressChar('j', [mdControl]);
+  AssertTrue('offered', TopChooser() <> nil);
+  for I := 0 to TopChooser().ItemCount() - 1 do
+    if TopChooser().Item(I).Text = 'wl' then
+    begin
+      AssertEquals('WriteLn', TopChooser().Item(I).Detail);
+      TopChooser().Choose(I);
+      Break;
+    end;
+  AssertTrue(Pos('  WriteLn();Total := 0;', E.Text) >= 0);
+  AssertTrue('between the parentheses', E.Caret = CodePos(4, 10));
+end;
+
+{ Ctrl+Alt+T on lines: they are wrapped in the template chosen. }
+procedure TMainWindowTests.TestLocalHistory;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Path: string;
+  R: TList<TRevision>;
+begin
+  D := Driver();
+  Path := '/w/app/src/main/pascal/App.pas';
+  FWin.Editors.Open(Path, 3, 0);
+  E := FWin.Editors.Active().Editor;
+  D.TypeText('  WriteLn();' + #10);
+  D.PressChar('s', [mdControl]);
+  R := FWin.LocalHistory.Revisions(Path);
+  AssertEquals(2, R.Count);
+  AssertEquals('Saved', R[0].Caption);
+  AssertEquals('Opened', R[1].Caption);
+  AssertTrue(FWin.RunAction('localHistory.showHistory'));
+  AssertTrue('dialog open', FWin.HistoryDialog() <> nil);
+  AssertEquals(2, FWin.HistoryDialog().RevisionCount());
+  AssertTrue('newest shown first', Pos('Saved', FWin.HistoryDialog().RevisionText(0)) > 0);
+  AssertEquals('The same as the current text.', FWin.HistoryDialog().DiffText());
+  FWin.HistoryDialog().Choose(1);
+  AssertTrue('the line added', Pos(#10 + '+  WriteLn();', FWin.HistoryDialog().DiffText()) > 0);
+  FWin.HistoryDialog().Revert();
+  AssertTrue('closed', FWin.HistoryDialog() = nil);
+  AssertEquals('program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.', E.Text);
+  AssertTrue('modified', FWin.Editors.Active().Modified);
+  { The text replaced was the saved one, already kept. }
+  AssertEquals(2, FWin.LocalHistory.Revisions(Path).Count);
+  E.Undo();
+  AssertTrue('one undo step', Pos('WriteLn', E.Text) > 0);
+end;
+
+procedure TMainWindowTests.TestRecentChanges;
+var
+  D: TTestDriver;
+  Tick: Int64;
+begin
+  D := Driver();
+  Tick := 1000;
+  FWin.Clock := function (): Int64
+    begin
+      Tick := Tick + 1000;
+      Result := Tick;
+    end;
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 0, 0);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 0, 0);
+  D.TypeText('{ x }');
+  D.PressChar('s', [mdControl]);
+  D.PressChar('c', [mdAlt, mdShift]);
+  AssertTrue('offered', TopChooser() <> nil);
+  AssertEquals(3, TopChooser().ItemCount());
+  AssertEquals('App.pas', TopChooser().Item(0).Text);
+  AssertTrue(Pos('Saved', TopChooser().Item(0).Detail) > 0);
+  TopChooser().Choose(1);
+  AssertTrue('history open', FWin.HistoryDialog() <> nil);
+  AssertEquals(1, FWin.HistoryDialog().Chosen());
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+end;
+
+procedure TMainWindowTests.TestSurroundWith;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  I: Int;
+begin
+  D := Driver();
+  E := OpenTemplateProgram(FFs, FWin, 4, 0);
+  E.SetSelection(CodePos(4, 0), CodePos(5, 21));
+  D.PressChar('t', [mdControl, mdAlt]);
+  AssertTrue('offered', TopChooser() <> nil);
+  for I := 0 to TopChooser().ItemCount() - 1 do
+    AssertTrue('only what surrounds', TopChooser().Item(I).Text <> 'case');
+  for I := 0 to TopChooser().ItemCount() - 1 do
+    if TopChooser().Item(I).Text = 'tryf' then
+    begin
+      TopChooser().Choose(I);
+      Break;
+    end;
+  AssertEquals('''
+    program main11;
+    var
+      Total: Int;
+    begin
+      try
+        Total := 0;
+        Total := Total + 1;
+      finally
+      end;
+    end.
+    ''', E.Text);
+  E.Undo();
+  AssertEquals('one undo step', TemplateProgram, E.Text);
+end;
+
+{ The completion list, Parameter Info and Quick Documentation as drawn. }
+procedure TMainWindowTests.TestGoldenCodeInsight;
+var
+  D: TTestDriver;
+  Msg: string;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  TypeEach(D, '  Box.');
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'completion', Msg));
+  TypeEach(D, 'Gr');
+  D.PressKey(kcEnter, []);
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'parameter-info', Msg));
+  D.PressKey(kcEscape, []);
+  FWin.Editors.Active().Editor.SetCaret(12, 11);
+  D.PressKey(kcF1, []);
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'quick-documentation', Msg));
+  D.PressKey(kcEscape, []);
+  D.PressChar('i', [mdControl, mdShift]);
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'quick-definition', Msg));
+end;
+
+const
+  HintsProgram = '''
+    program Hints;
+
+    procedure Paint(const ACaption: string; AX, AY: Int; AFilled: Boolean);
+    begin
+    end;
+
+    function Clamp(AValue, ALow, AHigh: Int): Int;
+    begin
+      Result := AValue;
+    end;
+
+    var
+      N: Int;
+    begin
+      Paint('Title', 10, -4, True);
+      N := Clamp(N, 0, 100);
+      Paint('Footer', N, 0, False);
+    end.
+    ''';
+
+procedure TMainWindowTests.TestGoldenParameterHints;
+var
+  D: TTestDriver;
+  Msg: string;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/hints.pas', HintsProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/hints.pas', 13, 0);
+  D.AdvanceTime(300);
+  D.RunFrames(2);
+  AssertEquals(9, FWin.Editors.Active().Editor.InlayCount());
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'parameter-hints', Msg));
+end;
+
+const
+  RenameUtil = '''
+    unit app.util;
+    interface
+    function Helper(): Int;
+    implementation
+    function Helper(): Int; begin Result := 1; end;
+    end.
+    ''';
+  RenameApp = '''
+    program App;
+    uses app.util;
+    begin
+      WriteLn(Helper());
+      WriteLn(Helper() + 1)
+    end.
+    ''';
+
+{ Shift+F6 on a name: the dialog, the new name, Refactor.  The open file
+  changes as one undo step; a file that is not open is written. }
+procedure TMainWindowTests.TestRename;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', RenameUtil);
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', RenameApp);
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 3, 12);
+  E := FWin.Editors.Active().Editor;
+  D.PressKey(kcF6, [mdShift]);
+  AssertTrue('the dialog', FWin.RenameDialog() <> nil);
+  AssertEquals('the old name, to type over', 'Helper', FWin.RenameDialog().Edit.Text);
+  FWin.RenameDialog().Edit.Text := 'Assist';
+  FWin.RenameDialog().Done(drOK);
+  AssertTrue('the open file', Pos('WriteLn(Assist());', E.Text) >= 0);
+  AssertTrue(Pos('WriteLn(Assist() + 1)', E.Text) >= 0);
+  AssertTrue('the file that is not open', Pos('function Assist(): Int;' + #10 + 'implementation',
+    FFs.ReadText('/w/app/src/main/pascal/app.util.pas')) >= 0);
+  AssertTrue(Pos('function Assist(): Int; begin', FFs.ReadText('/w/app/src/main/pascal/app.util.pas')) >= 0);
+  AssertEquals('Renamed Helper to Assist: 4 places in 2 files', FWin.StatusText(0));
+  E.Undo();
+  AssertEquals('one undo step', RenameApp, E.Text);
+end;
+
+{ Preview lists every place in the Find tool window; Do Refactor renames. }
+procedure TMainWindowTests.TestRenameWithPreview;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', RenameUtil);
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', RenameApp);
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 3, 12);
+  E := FWin.Editors.Active().Editor;
+  FWin.Actions.Execute('refactor.rename');
+  FWin.RenameDialog().Edit.Text := 'Assist';
+  FWin.RenameDialog().Done(drYes);
+  AssertEquals('nothing renamed yet', RenameApp, E.Text);
+  AssertTrue('the Find tool window', FWin.FindPanel.Visible and (FWin.FindPanel.Window() <> nil));
+  AssertEquals(4, FWin.FindPanel.HitCount());
+  AssertEquals('Rename Helper to Assist: 4 places in 2 files', FWin.FindPanel.Summary());
+  AssertTrue('Do Refactor', FWin.FindPanel.ActionButton().Visible);
+  AssertEquals('Do Refactor', FWin.FindPanel.ActionButton().Text);
+  FWin.FindPanel.ActionButton().Clicked.Emit();
+  AssertTrue(Pos('WriteLn(Assist());', E.Text) >= 0);
+  AssertFalse('done once', FWin.FindPanel.ActionButton().Visible);
+end;
+
+procedure TMainWindowTests.TestRenameRefusedOutsideTheProject;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/App.pas', RenameApp);
+  FWin.StartIndexing(False);
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 3, 4);
+  D.PressKey(kcF6, [mdShift]);
+  AssertTrue('no dialog', FWin.RenameDialog() = nil);
+  AssertEquals('Cannot find the declaration of WriteLn', FWin.StatusText(0));
 end;
 
 procedure TMainWindowTests.TestExtendAndShrinkSelection;
@@ -1053,6 +1976,100 @@ begin
   FWin.FindPanel.Results.Activated.Emit(0);
   AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
   AssertEquals(3, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+{ Inlay hints: a moment after a Pascal file is shown, each literal
+  argument has its parameter's name before it; for the lines in view (and
+  some either side), so scrolling far brings more.  Settings > Editor >
+  Inlay Hints turns them off. }
+procedure TMainWindowTests.TestParameterHints;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Src: string;
+  I: Int;
+  Dlg: TSettingsDialog;
+begin
+  D := Driver();
+  Src := 'unit app.util;' + #10 + 'interface' + #10 +
+    'procedure Show(const AText: string; ACount: Int);' + #10 + 'implementation' + #10 +
+    'procedure Show(const AText: string; ACount: Int); begin end;' + #10 +
+    'procedure Run(); begin Show(''hi'', 3); end;' + #10;
+  for I := 1 to 600 do
+    Src := Src + '{ filler }' + #10;
+  Src := Src + 'procedure Last(); begin Show(''end'', 9); end;' + #10 + 'end.';
+  FFs.AddFile('/w/app/src/main/pascal/app.util.pas', Src);
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas', 0, 0);
+  E := FWin.Editors.Active().Editor;
+  D.AdvanceTime(300);
+  D.RunFrames(1);
+  AssertEquals('the call in view; not the one far below', 2, E.InlayCount());
+  AssertEquals('AText:', E.Inlay(0).Text);
+  AssertEquals(5, E.Inlay(0).Line);
+  AssertEquals(28, E.Inlay(0).Col);
+  AssertEquals('ACount:', E.Inlay(1).Text);
+  AssertEquals(34, E.Inlay(1).Col);
+  D.Scroll(PointF(400, 300), 1.0e9);
+  D.AdvanceTime(300);
+  D.RunFrames(1);
+  AssertEquals('scrolled to the end', 2, E.InlayCount());
+  AssertEquals(606, E.Inlay(0).Line);
+  Dlg := FWin.ShowSettings();
+  Dlg.ParameterHints.Checked := False;
+  Dlg.Done(drOK);
+  AssertEquals('turned off', 0, E.InlayCount());
+  Dlg := FWin.ShowSettings();
+  Dlg.ParameterHints.Checked := True;
+  Dlg.Done(drOK);
+  AssertEquals('on again', 2, E.InlayCount());
+end;
+
+{ Multiple carets (Hexagram's keymap, IntelliJ IDEA's keys): Alt+J
+  selects the word at the caret, then each next occurrence; Alt+Shift+J
+  lets the last go; Ctrl+Alt+Shift+J selects them all; Alt+Shift+G puts
+  a caret at the end of each selected line; Clone Caret Below adds one on
+  the next line; Escape leaves one caret, before it would leave the
+  editor. }
+procedure TMainWindowTests.TestMultipleCarets;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/carets.pas', 'program Carets;' + #10 + 'var' + #10 + '  N, M: Int;' + #10 +
+    'begin' + #10 + '  N := N + 1;' + #10 + '  M := N;' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/main/pascal/carets.pas', 4, 3);
+  E := FWin.Editors.Active().Editor;
+  D.PressChar('j', [mdAlt]);
+  AssertEquals('the word', 1, E.CaretCount());
+  AssertEquals('N', E.SelectedText());
+  D.PressChar('j', [mdAlt]);
+  AssertEquals('the next N', 2, E.CaretCount());
+  D.PressChar('j', [mdAlt, mdShift]);
+  AssertEquals('let go', 1, E.CaretCount());
+  D.PressChar('j', [mdControl, mdAlt, mdShift]);
+  AssertEquals('every N', 4, E.CaretCount());
+  D.TypeText('Count');
+  AssertEquals('  Count, M: Int;', E.Line(2));
+  AssertEquals('  Count := Count + 1;', E.Line(4));
+  AssertEquals('  M := Count;', E.Line(5));
+  D.PressKey(kcEscape, []);
+  AssertEquals('one caret', 1, E.CaretCount());
+  AssertTrue('the editor keeps the focus', E.HasFocus());
+  E.SetSelection(CodePos(4, 0), CodePos(5, 2));
+  FWin.Actions.Execute('code.addCaretsToLineEnds');
+  AssertEquals(2, E.CaretCount());
+  AssertEquals(Length(E.Line(4)), E.CaretPos(0).Col);
+  AssertEquals(Length(E.Line(5)), E.CaretPos(1).Col);
+  E.SetCaret(4, 2);
+  FWin.Actions.Execute('editor.cloneCaretBelow');
+  FWin.Actions.Execute('editor.cloneCaretBelow');
+  AssertEquals(3, E.CaretCount());
+  AssertEquals(6, E.CaretPos(2).Line);
+  AssertEquals(2, E.CaretPos(2).Col);
+  FWin.Actions.Execute('editor.cloneCaretAbove');
+  AssertEquals(4, E.CaretCount());
+  AssertEquals(3, E.CaretPos(0).Line);
 end;
 
 { A moment after the caret rests on a name, its declaration's uses in the
@@ -1797,7 +2814,14 @@ begin
     S := FWin.DebugPanel.Session();
   until ((S <> nil) and (S.State = dbsPaused) and (S.Frames.Count > 0) and (S.Frames[0].Line = ALine)) or
     (Tries > 200000);
-  for Tries := 1 to 1000 do
+  { The variables and watches that follow the stop. }
+  Tries := 0;
+  while (S <> nil) and S.Waiting() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  for Tries := 1 to 100 do
     FPlatform.ProcessPending();
   AssertTrue('paused at line ' + IntToStr(ALine), (S <> nil) and (S.State = dbsPaused));
 end;
@@ -1826,6 +2850,110 @@ begin
   FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
   FWin.Editors.Active().Editor.GutterClicked.Emit(1);
   AssertTrue(FWin.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 1));
+end;
+
+procedure TMainWindowTests.TestRunGlyphOnTheProgram;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  E := FWin.Editors.Active().Editor;
+  AssertTrue('on the program line', HasGlyph(E, 0, ggRun));
+  AssertFalse(HasGlyph(E, 1, ggRun));
+  E.GutterClicked.Emit(0);
+  AssertFalse('no breakpoint on the header', FWin.Breakpoints.Has('/w/app/src/main/pascal/App.pas', 0));
+  AssertTrue('a choice', TopChooser() <> nil);
+  AssertEquals('Run ''app''', TopChooser().Item(0).Text);
+  AssertEquals('Debug ''app''', TopChooser().Item(1).Text);
+  D.PressKey(kcEnter, []);
+  WaitForRun();
+  AssertEquals('compile -m app;', FTool.Goals);
+  AssertEquals('/w/app/target/app', FLauncher.Launched[0].Executable);
+end;
+
+procedure TMainWindowTests.TestRunGlyphOnATest;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Tries: Int;
+  A: string;
+  I: Int;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  FFs.AddFile('/w/app/src/test/pascal/app.more.tests.pas', 'unit app.more.tests;' + #10 + 'interface' + #10 +
+    'type' + #10 + '  TMoreTests = class(TTestCase)' + #10 + '  published' + #10 + '    procedure TestOne;' + #10 +
+    '  end;' + #10 + 'implementation' + #10 + 'end.');
+  FWin.Editors.Open('/w/app/src/test/pascal/app.more.tests.pas');
+  E := FWin.Editors.Active().Editor;
+  AssertTrue('the class', HasGlyph(E, 3, ggRun));
+  AssertTrue('its test', HasGlyph(E, 5, ggRun));
+  E.GutterClicked.Emit(5);
+  AssertTrue('a choice', TopChooser() <> nil);
+  AssertEquals('Run ''TMoreTests.TestOne''', TopChooser().Item(0).Text);
+  FLauncher.Next := TFakeProcess.Create([
+    '{"suite":"TMoreTests","test":"TestOne","outcome":"pass"}' + #10], 0, False);
+  D.PressKey(kcEnter, []);
+  Tries := 0;
+  while FWin.TestPanel.Running() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertEquals('test-compile -m app;', FTool.Goals);
+  A := '';
+  for I := 0 to Length(FLauncher.Launched[0].Args) - 1 do
+    A := A + FLauncher.Launched[0].Args[I] + ' ';
+  AssertEquals('--format=json --suite TMoreTests.TestOne ', A);
+  AssertEquals(1, FWin.TestPanel.OutcomeCount());
+end;
+
+{ An exception stop shows the raise, not the runtime's hook: the arrow at
+  the raising line, in red, with the exception after it. }
+procedure TMainWindowTests.TestExceptionStopShowsTheRaise;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  A: TFakeAdapter;
+  Tries, I: Int;
+  S: TDebugSession;
+  Found: Boolean;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  A := TFakeAdapter.Create();
+  A.RaiseAt := 3;
+  FLauncher.NextAdapter := A;
+  D.PressKey(kcF9, [mdShift]);
+  Tries := 0;
+  repeat
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+    S := FWin.DebugPanel.Session();
+  until ((S <> nil) and (S.State = dbsPaused) and (S.Frames.Count > 0) and not S.Waiting()) or (Tries > 200000);
+  for I := 1 to 100 do
+    FPlatform.ProcessPending();
+  AssertTrue('paused', (S <> nil) and (S.State = dbsPaused));
+  AssertEquals('the raising frame', 1, S.SelectedFrame);
+  AssertTrue('its file is open', FWin.Editors.Active() <> nil);
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  E := FWin.Editors.Active().Editor;
+  AssertEquals('at the raise', 2, E.Caret.Line);
+  Found := False;
+  for I := 0 to E.DecorationCount() - 1 do
+    if (E.Decoration(I).Line = 2) and (E.Decoration(I).Glyph = ggArrow) then
+    begin
+      Found := True;
+      AssertEquals('red for an exception', '#db3b4bff', E.Decoration(I).Color.ToHex());
+    end;
+  AssertTrue('execution arrow', Found);
+  AssertTrue(E.LineNote(2), Pos('Exception: too big', E.LineNote(2)) = 0);
+  E.SetCaret(0, 0);
+  D.PressKey(kcF10, [mdAlt]);
+  AssertEquals('Show Execution Point', 2, E.Caret.Line);
 end;
 
 procedure TMainWindowTests.TestDebugShowsExecutionPoint;

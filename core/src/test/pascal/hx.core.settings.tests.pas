@@ -25,6 +25,7 @@ type
     procedure TestStartupProject;
     procedure TestAssignCopiesEverything;
     procedure TestAccentColour;
+    procedure TestParameterHints;
   end;
 
 implementation
@@ -194,6 +195,23 @@ begin
   C := TIdeSettings.Create();
   C.Assign(S);
   AssertEquals('copied', '#c75450', C.AccentColour);
+end;
+
+{ Parameter name hints in the editor: on by default. }
+procedure TSettingsTests.TestParameterHints;
+var
+  F: TMemoryFileSystem;
+  S, C: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  AssertTrue('on by default', S.ParameterHints);
+  S.ParameterHints := False;
+  SaveSettings(F, '/c/settings.json', S);
+  AssertFalse('saved', LoadSettings(F, '/c/settings.json').ParameterHints);
+  C := TIdeSettings.Create();
+  C.Assign(S);
+  AssertFalse('copied', C.ParameterHints);
 end;
 
 initialization

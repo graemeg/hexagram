@@ -10,7 +10,7 @@ unit hx.ui.editors.tests;
 interface
 
 uses
-  SysUtils, blaise.testing,
+  SysUtils, Generics.Collections, blaise.testing,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit,
@@ -48,6 +48,9 @@ type
     procedure TestWatchesOpenFiles;
     procedure TestWatchIsShared;
     procedure TestReloadsAnUneditedFile;
+    { Local History hears of an opened file, and of a reload before and
+      after the text is replaced. }
+    procedure TestOpenAndReloadAreSignalled;
     procedure TestOwnSaveIsQuiet;
     procedure TestAsksWhenEdited;
     procedure TestKeepMemoryChanges;
@@ -334,6 +337,37 @@ begin
   AssertEquals('changed elsewhere', FArea.DocOf('/p/b.txt').Editor.Text);
   AssertFalse('not modified', FArea.DocOf('/p/b.txt').Modified);
   AssertTrue('no question asked', FArea.DiskDialog() = nil);
+end;
+
+procedure TEditorAreaTests.TestOpenAndReloadAreSignalled;
+var
+  D: TTestDriver;
+  Heard: TList<string>;
+begin
+  D := Driver();
+  Watching();
+  Heard := TList<string>.Create();
+  FArea.Opened.Connect(procedure [Weak Self] (APath: string)
+    begin
+      Heard.Add('opened ' + APath);
+    end);
+  FArea.Reloading.Connect(procedure [Weak Self] (APath: string)
+    begin
+      Heard.Add('reloading ' + Self.FArea.DocOf(APath).Editor.Text);
+    end);
+  FArea.Reloaded.Connect(procedure [Weak Self] (APath: string)
+    begin
+      Heard.Add('reloaded ' + Self.FArea.DocOf(APath).Editor.Text);
+    end);
+  FArea.Open('/p/b.txt');
+  FArea.Open('/p/b.txt');
+  FFs.AddFile('/p/b.txt', 'changed elsewhere');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', 'changed elsewhere', 3000);
+  AssertEquals(3, Heard.Count);
+  AssertEquals('opened /p/b.txt', Heard[0]);
+  AssertEquals('reloading notes', Heard[1]);
+  AssertEquals('reloaded changed elsewhere', Heard[2]);
 end;
 
 procedure TEditorAreaTests.TestOwnSaveIsQuiet;

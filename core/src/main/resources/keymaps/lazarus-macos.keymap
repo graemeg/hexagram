@@ -1,0 +1,35 @@
+# Keymap: Lazarus (macOS).
+# The Lazarus IDE's bindings as on macOS (Cmd in place of Ctrl; Run is
+# Cmd+R and Build Cmd+B), over Hexagram's macOS keymap for the rest
+# (docs/plan.adoc, "Keymaps").  A key bound here hides the parent's
+# binding of it; an empty right-hand side unbinds.
+name: Lazarus (macOS)
+parent: hexagram-macos
+code.completion = Ctrl+Space
+code.parameterInfo = Meta+Shift+Space
+pascal.classCompletion = Meta+Shift+C
+pascal.declarationImplementation = Meta+Shift+Up | Meta+Shift+Down
+navigate.declaration = Alt+Up
+code.insertLiveTemplate = Meta+J
+refactor.rename = F2
+find.inFile = Meta+F
+find.replaceInFile = Meta+Alt+F
+find.next = Meta+G | F3
+find.previous = Meta+Shift+G | Shift+F3
+find.inPath = Meta+Shift+F
+code.commentLine = Meta+/
+navigate.gotoLine = Meta+L
+file.save = Meta+S
+editor.closeTab = Meta+W
+build.buildProject = Meta+B
+debug.resume = Meta+R
+run.debug = Meta+R
+run.run = Meta+Shift+R
+run.stop = Meta+F2
+debug.stepInto = F7
+debug.stepOver = F8
+debug.stepOut = Shift+F8
+debug.runToCursor = F4
+debug.toggleBreakpoint = F5
+debug.newWatch = Meta+F5
+debug.evaluate = Meta+F7

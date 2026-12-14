@@ -68,6 +68,7 @@ find.usages = Alt+F7
 find.showUsages = Ctrl+Alt+F7
 find.highlightUsages = Ctrl+Shift+F7
 code.completion = Ctrl+Space
+code.smartCompletion = Ctrl+Shift+Space
 code.parameterInfo = Ctrl+P
 code.quickDocumentation = Ctrl+Q
 code.quickDefinition = Ctrl+Shift+I

@@ -49,7 +49,8 @@ uses
   hx.project.pasbuild, hx.project.json, hx.project.files, hx.project.diagnostics, hx.project.runconfig,
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.queries, hx.index.code, hx.index.store, hx.core.text, hx.core.version;
+  IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.completion, hx.lang.queries, hx.lang.outline, hx.index.code, hx.index.store, hx.index.usages, hx.index.rename,
+  hx.core.search, hx.core.text, hx.core.version, hx.core.files;
 
 type
   TCliDebugView = class(IDebugView)
@@ -85,6 +86,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli token-check [--compiler <blaise>] [--show <n>] <file | directory>...');
   WriteLn(StdErr, '       hexagram-cli index [--find <pattern>] [--cache <dir>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli bench [--compiler <blaise>] [--copies <n>] <directory>...');
+  WriteLn(StdErr, '       hexagram-cli rename-check <project directory> [--count <n>] [--batch <n>] [--seed <n>] [--goal <goal>]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -249,11 +251,18 @@ var
   I: Int;
 begin
   WriteLn('stopped (', S.StopReason, ')', ' ', S.StopText);
+  { The selected frame (the one the variables are from) is marked. }
   for I := 0 to S.Frames.Count - 1 do
-    if S.Frames[I].Path <> '' then
-      WriteLn('  #', I, ' ', S.Frames[I].Name, ' at ', BaseName(S.Frames[I].Path), ':', S.Frames[I].Line + 1)
+  begin
+    if I = S.SelectedFrame then
+      Write('> #')
     else
-      WriteLn('  #', I, ' ', S.Frames[I].Name);
+      Write('  #');
+    if S.Frames[I].Path <> '' then
+      WriteLn(I, ' ', S.Frames[I].Name, ' at ', BaseName(S.Frames[I].Path), ':', S.Frames[I].Line + 1)
+    else
+      WriteLn(I, ' ', S.Frames[I].Name);
+  end;
   for I := 0 to S.Variables.Count - 1 do
     WriteLn('  ', S.Variables[I].Scope, ' ', S.Variables[I].Name, ' = ', S.Variables[I].Value);
   for I := 0 to S.WatchCount() - 1 do
@@ -1068,7 +1077,7 @@ begin
     if UnitDirs.IndexOf(Lines[J]) < 0 then
       UnitDirs.Add(Lines[J]);
   Finder := TDeclFinder.Create(
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     var
       D: string;
     begin
@@ -1261,6 +1270,217 @@ begin
     Format('%.2f', [ATimes[ATimes.Count - 1] / 1000000]) + ' ms (' + IntToStr(ATimes.Count) + ' samples)';
 end;
 
+{ rename-check: the Phase 5 exit check for Rename.  The project is copied
+  (without its build output) to a scratch directory; there, declarations
+  chosen at random from its sources are renamed one after another as the
+  IDE would (PlanRename, every file it touches written), and after each
+  batch the copy is built.  A failed build names the batch's renames and
+  stops; at the end the goal (test, by default) is run.  Exit 0 when every
+  build and the goal succeed. }
+function RunRenameCheck(): Int;
+var
+  I, Count, Batch, Done, Refused, Pick, Places, Dot: Int;
+  Src, Copy_, F, Goal, Text, NewName, Path, Line: string;
+  Seed: UInt32;
+  Runner: IProcessRunner;
+  Fs: TLocalFileSystem;
+  Tool: IBuildTool;
+  P: TProject;
+  R: TProcessResult;
+  Files: TList<TProjectFile>;
+  Own: TList<string>;
+  Texts: TDictionary<string, string>;
+  X: TCodeIndex;
+  Items: TList<TOutlineItem>;
+  It: TOutlineItem;
+  Plan: TRenamePlan;
+  BatchLog: TList<string>;
+  Entry: TDirEntry;
+
+  function NextRandom(): UInt32;
+  begin
+    Seed := Seed xor (Seed shl 13);
+    Seed := Seed xor (Seed shr 17);
+    Seed := Seed xor (Seed shl 5);
+    Result := Seed;
+  end;
+
+  function Build(const AGoal: string): Boolean;
+  var
+    D: TList<TDiagnostic>;
+    K, Shown: Int;
+  begin
+    R := Tool.RunGoal(F, AGoal, '', Args([]));
+    Result := R.ExitCode = 0;
+    if Result then
+      Exit;
+    WriteLn(AGoal, ' failed after:');
+    for Line in BatchLog do
+      WriteLn('  ', Line);
+    D := ParseDiagnostics(AllOutput(R), P, CollectProjectFiles(P, Fs));
+    Shown := 0;
+    for K := 0 to D.Count - 1 do
+      if (D[K].Severity = dsError) and (Shown < 10) then
+      begin
+        WriteLn('  error ', D[K].Path, ':', D[K].Line + 1, ':', D[K].Col + 1, ': ', D[K].Message);
+        Shown := Shown + 1;
+      end;
+    if Shown = 0 then
+      WriteLn(System.Copy(AllOutput(R), Length(AllOutput(R)) - 3000, 3000));
+  end;
+
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Src := ExcludeTrailingPathDelimiter(ExpandFileName(ParamStr(2)));
+  Count := 50;
+  Batch := 10;
+  Seed := 20261214;
+  Goal := 'test';
+  I := 3;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '--count') and (I < ParamCount()) then
+    begin
+      Count := StrToInt(ParamStr(I + 1));
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--batch') and (I < ParamCount()) then
+    begin
+      Batch := StrToInt(ParamStr(I + 1));
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--seed') and (I < ParamCount()) then
+    begin
+      Seed := UInt32(StrToInt(ParamStr(I + 1)));
+      I := I + 1;
+    end
+    else if (ParamStr(I) = '--goal') and (I < ParamCount()) then
+    begin
+      Goal := ParamStr(I + 1);
+      I := I + 1;
+    end;
+    I := I + 1;
+  end;
+  Runner := TLocalProcessRunner.Create();
+  Fs := TLocalFileSystem.Create();
+  Copy_ := JoinPath(GetTempDir(), 'hexagram-rename-check');
+  Runner.Run('rm', Args(['-rf', Copy_]));
+  R := Runner.Run('rsync', Args(['-a', '--no-specials', '--no-devices', '--exclude', 'target', '--exclude', '.git', '--exclude', '.codegraph', Src + '/', Copy_ + '/']));
+  if R.ExitCode <> 0 then
+  begin
+    WriteLn(StdErr, 'hexagram-cli: cannot copy ', Src, ': ', AllOutput(R));
+    Exit(1);
+  end;
+  WriteLn('copied ', Src, ' to ', Copy_);
+  F := JoinPath(Copy_, 'project.xml');
+  Tool := TPasBuildTool.Create(Runner, DefaultPasBuild(), DefaultBlaiseCompiler());
+  try
+    P := Tool.Resolve(F, Args([]));
+  except
+    on E: EBuildToolError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  { Indexed as the IDE indexes: the project's files, its libraries and the
+    toolchain's units (TList<T> and the like are needed to resolve the
+    project's own names).  Only the project's own sources are renamed. }
+  Files := CollectProjectFiles(P, Fs);
+  Own := TList<string>.Create();
+  Texts := TDictionary<string, string>.Create();
+  X := TCodeIndex.Create();
+  for I := 0 to Files.Count - 1 do
+    if LowerCase(ExtractFileExt(Files[I].Path)) = '.pas' then
+    begin
+      Text := Fs.ReadText(Files[I].Path);
+      Texts[Files[I].Path] := Text;
+      X.Update(Files[I].Path, Text);
+      if not Files[I].ReadOnly then
+        Own.Add(Files[I].Path);
+    end;
+  for Line in CompilerUnitPaths(Runner, DefaultBlaiseCompiler()) do
+    if Fs.IsDirectory(Line) then
+      for Entry in Fs.List(Line) do
+        if not Entry.IsDir and (LowerCase(ExtractFileExt(Entry.Name)) = '.pas') then
+        begin
+          Path := JoinPath(Line, Entry.Name);
+          if not Texts.ContainsKey(Path) then
+          begin
+            Text := Fs.ReadText(Path);
+            Texts[Path] := Text;
+            X.Update(Path, Text);
+          end;
+        end;
+  WriteLn(Own.Count, ' source files');
+  Done := 0;
+  Refused := 0;
+  BatchLog := TList<string>.Create();
+  for I := 1 to Count do
+  begin
+    Path := Own[Int(NextRandom() mod UInt32(Own.Count))];
+    Items := Outline(Parse(Texts[Path]));
+    if Items.Count = 0 then
+      Continue;
+    It := Items[Int(NextRandom() mod UInt32(Items.Count))];
+    { A method's implementation is listed as TFoo.Bar: the method's name. }
+    Pick := It.Offset;
+    Dot := -1;
+    for Places := 0 to Length(It.Name) - 1 do
+      if It.Name[Places] = Ord('.') then
+        Dot := Places;
+    if Dot >= 0 then
+    begin
+      Pick := Pick + Dot + 1;
+      It.Name := System.Copy(It.Name, Dot + 1, Length(It.Name) - Dot - 1);
+    end;
+    NewName := It.Name + 'Rn' + IntToStr(I);
+    Plan := PlanRename(X, Path, Texts[Path], Pick, NewName,
+      function (const APath: string; out AText: string): Boolean
+      begin
+        Result := Texts.TryGetValue(APath, AText);
+      end,
+      function (const APath: string): Boolean
+      begin
+        Result := Own.IndexOf(APath) < 0;
+      end);
+    if not Plan.Ok then
+    begin
+      Refused := Refused + 1;
+      WriteLn('refused ', It.Name, ' in ', ExtractFileName(Path), ': ', Plan.Problem);
+      Continue;
+    end;
+    Places := 0;
+    for Line in Plan.Offsets.Keys() do
+    begin
+      Text := RenamedText(Texts[Line], Plan, Line);
+      Texts[Line] := Text;
+      Fs.WriteText(Line, Text);
+      X.Update(Line, Text);
+      Places := Places + Plan.Offsets[Line].Count;
+    end;
+    Done := Done + 1;
+    BatchLog.Add(Plan.OldName + ' -> ' + NewName + ' (' + ExtractFileName(Path) + ', ' + IntToStr(Places) +
+      ' places in ' + IntToStr(Plan.Offsets.Count) + ' files)');
+    WriteLn('renamed ', BatchLog[BatchLog.Count - 1]);
+    if BatchLog.Count >= Batch then
+    begin
+      if not Build('compile') then
+        Exit(1);
+      WriteLn('compile succeeded');
+      BatchLog.Clear();
+    end;
+  end;
+  if not Build(Goal) then
+    Exit(1);
+  WriteLn(Done, ' renamed, ', Refused, ' refused; ', Goal, ' succeeded');
+  Result := 0;
+end;
+
 { The Phase 4 performance targets (docs/plan.adoc, "Code graph"), over the
   Pascal sources of the given directories: Search Everywhere's symbol
   query, Go to Declaration, and what follows a keystroke in the largest
@@ -1291,6 +1511,10 @@ var
   TParse, TErrors, TUpdate: TList<Int64>;
   Mid, NearLines: Int;
   Near, NearText: string;
+  Comp: TCompletion;
+  WorstPath: string;
+  WorstAt: Int;
+  UnitNs: Int64;
 
   function BenchRandom(): UInt32;
   begin
@@ -1444,7 +1668,7 @@ begin
 
   { Go to Declaration on names chosen at random in random files, each a
     fresh look-up as the IDE makes it (target 50 ms). }
-  Units := function (const AUnit: string; out APath, AText: string): Boolean
+  Units := function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     var
       D: string;
     begin
@@ -1496,6 +1720,65 @@ begin
   WriteLn('Go to Declaration: ', Spread(Times), ', ', Resolved, ' resolved (slowest: ', WorstPattern,
     '); target 50 ms');
 
+  { Completion as a name is typed: at identifiers chosen at random, after
+    their first letter (a member after a dot), each a fresh look-up as the
+    editor makes it (target 100 ms). }
+  Times := TList<Int64>.Create();
+  Worst := 0;
+  WorstPattern := '';
+  Resolved := 0;
+  while Times.Count < 300 do
+  begin
+    P := Files[Int(BenchRandom() mod UInt32(Files.Count))];
+    Text := Fs.ReadText(P);
+    Toks := Lex(Text);
+    Idents := TList<Int>.Create();
+    for J := 0 to Toks.Count - 1 do
+      if Toks[J].Kind = skIdent then
+        Idents.Add(Toks[J].Start);
+    if Idents.Count = 0 then
+      Continue;
+    At := Idents[Int(BenchRandom() mod UInt32(Idents.Count))];
+    { The editor has the file's tree already. }
+    G := Parse(Text);
+    T0 := MonotonicNowNs();
+    Comp := CompletionAt(P, Text, At + 1, Units, G);
+    Times.Add(MonotonicNowNs() - T0);
+    if Comp.Ok and (At > 0) and (Text[At - 1] = Ord('.')) and Comp.Members and (Comp.Items.Count > 0) then
+      Resolved := Resolved + 1;
+    if Times[Times.Count - 1] > Worst then
+    begin
+      Worst := Times[Times.Count - 1];
+      WorstPath := P;
+      WorstAt := At + 1;
+      J := At;
+      while (J < Length(Text)) and (((Text[J] >= 48) and (Text[J] <= 57)) or ((Text[J] >= 65) and (Text[J] <= 90)) or
+        ((Text[J] >= 97) and (Text[J] <= 122)) or (Text[J] = 95)) do
+        J := J + 1;
+      WorstPattern := Copy(Text, At, 1) + '| of ' + Copy(Text, At, J - At) + ' in ' + ExtractFileName(P) + ', ' +
+        IntToStr(Comp.Items.Count) + ' names';
+    end;
+  end;
+  WriteLn('Completion: ', Spread(Times), ', ', Resolved, ' member lists (slowest: ', WorstPattern,
+    '); target 100 ms');
+  { The slowest was a first look-up, parsing the units its file uses;
+    they are kept, as in the IDE. }
+  Text := Fs.ReadText(WorstPath);
+  G := Parse(Text);
+  UnitNs := 0;
+  T0 := MonotonicNowNs();
+  CompletionAt(WorstPath, Text, WorstAt,
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
+    var
+      U0: Int64;
+    begin
+      U0 := MonotonicNowNs();
+      Result := Units(AFrom, AUnit, APath, AText);
+      UnitNs := UnitNs + MonotonicNowNs() - U0;
+    end, G);
+  WriteLn('  the slowest again, its units parsed: ', Format('%.2f', [(MonotonicNowNs() - T0) / 1000000.0]), ' ms',
+    ' (finding and reading units ', Format('%.2f', [UnitNs / 1000000.0]), ' ms)');
+
   { A keystroke: in the unit nearest the target's 5,000 lines, and in the
     largest (as an editor runs them: incremental re-parse, syntax errors,
     the index update). }
@@ -1525,6 +1808,8 @@ begin
     Halt(RunCheck());
   if ParamStr(1) = 'parse-check' then
     Halt(RunParseCheck());
+  if ParamStr(1) = 'rename-check' then
+    Halt(RunRenameCheck());
   if ParamStr(1) = 'bench' then
     Halt(RunBench());
   if ParamStr(1) = 'parse-bench' then

@@ -72,3 +72,6 @@ docs/opdf-emission-design.adoc
 # Generated documentation (EPUB builds of the guides)
 *.epub
 
+
+# CI toolchain (scripts/ci/fetch-toolchain.sh)
+.ci-tools/

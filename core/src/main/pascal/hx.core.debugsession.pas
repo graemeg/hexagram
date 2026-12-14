@@ -456,6 +456,12 @@ begin
       Fr.Line := Num(F, 'line', 0) - 1;
       FFrames.Add(Fr);
     end;
+  { A stop in a routine with no source (the runtime's raise hook) shows
+    the first frame that has some: where the program raised. }
+  FSelected := 0;
+  for I := FFrames.Count - 1 downto 0 do
+    if FFrames[I].Path <> '' then
+      FSelected := I;
   FVariables.Clear();
   if FFrames.Count > 0 then
   begin

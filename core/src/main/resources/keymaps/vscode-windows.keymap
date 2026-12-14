@@ -1,0 +1,65 @@
+# Keymap: VS Code (Windows/Linux).
+# Visual Studio Code's default bindings for the actions Hexagram has, over
+# Hexagram's own keymap for the rest (docs/plan.adoc, "Keymaps").  A key
+# bound here hides the parent's binding of it; an empty right-hand side
+# unbinds.
+name: VS Code (Windows/Linux)
+parent: hexagram-windows
+navigate.gotoFile = Ctrl+P | Ctrl+E
+navigate.findAction = Ctrl+Shift+P | F1
+navigate.fileStructure = Ctrl+Shift+O
+navigate.gotoSymbol = Ctrl+T
+navigate.gotoLine = Ctrl+G
+navigate.declaration = F12
+code.quickDefinition = Alt+F12
+navigate.implementation = Ctrl+F12
+find.showUsages = Shift+F12
+find.usages = Shift+Alt+F12
+refactor.rename = F2
+code.showIntentions = Ctrl+.
+code.quickDocumentation = Ctrl+K Ctrl+I
+code.parameterInfo = Ctrl+Shift+Space
+code.completion = Ctrl+Space | Ctrl+I
+code.commentLine = Ctrl+/
+code.commentBlock = Shift+Alt+A
+code.moveLineUp = Alt+Up
+code.moveLineDown = Alt+Down
+code.duplicateLine = Shift+Alt+Down
+code.deleteLine = Ctrl+Shift+K
+code.fold = Ctrl+Shift+[
+code.unfold = Ctrl+Shift+]
+code.foldAll = Ctrl+K Ctrl+0
+code.unfoldAll = Ctrl+K Ctrl+J
+code.extendSelection = Shift+Alt+Right
+code.shrinkSelection = Shift+Alt+Left
+navigate.back = Alt+Left
+navigate.forward = Alt+Right
+navigate.nextError = F8
+navigate.prevError = Shift+F8
+find.inFile = Ctrl+F
+find.replaceInFile = Ctrl+H
+find.next = F3
+find.previous = Shift+F3
+find.inPath = Ctrl+Shift+F
+file.save = Ctrl+S
+file.openFile = Ctrl+O
+file.settings = Ctrl+,
+editor.closeTab = Ctrl+W | Ctrl+F4
+editor.nextTab = Ctrl+PageDown
+editor.prevTab = Ctrl+PageUp
+toolwindow.project = Ctrl+Shift+E
+toolwindow.problems = Ctrl+Shift+M
+toolwindow.debug = Ctrl+Shift+D
+toolwindow.hideAll = Ctrl+B
+build.buildProject = Ctrl+Shift+B
+# F5 starts debugging, and continues a paused program.
+debug.resume = F5
+run.debug = F5
+run.run = Ctrl+F5
+run.stop = Shift+F5
+run.rerun = Ctrl+Shift+F5
+debug.toggleBreakpoint = F9
+debug.stepOver = F10
+debug.stepInto = F11
+debug.stepOut = Shift+F11
+debug.pause = F6

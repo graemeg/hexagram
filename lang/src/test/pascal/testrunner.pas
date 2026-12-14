@@ -18,7 +18,12 @@ uses
   hx.lang.queries.tests,
   hx.lang.resolve.tests,
   hx.lang.fuzz.tests,
-  hx.lang.incremental.tests;
+  hx.lang.incremental.tests,
+  hx.lang.runmarkers.tests,
+  hx.lang.edits.tests,
+  hx.lang.completion.tests,
+  hx.lang.insight.tests,
+  hx.lang.generate.tests;
 
 begin
   Halt(RunAll());

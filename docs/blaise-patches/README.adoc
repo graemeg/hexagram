@@ -30,6 +30,25 @@ those routines in order, so it needs no newer compiler.
   `BUG-20261028-money-mismatch-raise-leaks`.
 | Open (no known case)
 | None known in Hexagram; no workaround is needed.
+
+| 20
+| arm64: a local string passed by value or `const` was not pinned when a
+  later argument of the same call rewrites it through a `var` or `out`
+  parameter, as in `AssertTrue(Msg, D.MatchesGolden(..., Msg))`.  The
+  caller passed the string borrowed, the later argument released it, and
+  the callee's entry retain then touched a freed block: a double free
+  (`_StringRelease corrupted header`, or a crash in `SmallGetMem` at a
+  later allocation).  x86-64 pinned it already.  The arm64 backend now
+  pins every local whose address escapes, as x86-64 does.
+  `BUG-20261214-arm64-value-arg-later-out-rewrite`; tests
+  `TConstArgTests.TestValueArg_LocalOutInLaterArg_Pins` and
+  `TE2EConstArgTests.TestRun_{Value,Const}Str_LaterOutArgReassigns`.
+| Fixed in the Blaise worktree `.claude/worktrees/value-arg-out` (branch
+  `fix/value-arg-then-out`, commit fe176efa, not yet merged); fixpoint and 6290 tests
+  pass
+| `TMainWindowTests.TestGoldenCodeInsight` crashed on macOS: its second
+  golden capture reuses `Msg`, which then holds a heap string.  Passes
+  with the fixed compiler; no workaround in Hexagram.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the

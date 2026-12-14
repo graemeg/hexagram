@@ -22,6 +22,7 @@ type
     procedure TestFoldRanges;
     procedure TestExpressionAt;
     procedure TestInlineNames;
+    procedure TestStatementSwap;
   end;
 
 implementation
@@ -225,6 +226,54 @@ begin
   AssertEquals('the routine''s names up to the stop line, not past it; parameters too; no calls',
     '2:N 2:P 6:Total 6:N 6:P 7:I 7:N 8:Total 8:Total 8:I 8:Items 8:I ', S);
   AssertEquals('outside a routine: none', 0, InlineNames(Parse(Dbg), Dbg, Pos('unit', Dbg)).Count);
+end;
+
+{ The statement or declaration at a line and the one above or below it in
+  the same list, as line ranges. }
+function Swap(const AText: string; ALine: Int; AUp: Boolean): string;
+var
+  A1, L1, A2, L2, I, Off: Int;
+begin
+  Off := 0;
+  I := 0;
+  while I < ALine do
+  begin
+    if AText[Off] = 10 then
+      I := I + 1;
+    Off := Off + 1;
+  end;
+  while (AText[Off] = 32) do
+    Off := Off + 1;
+  if StatementSwap(Parse(AText), AText, Off, AUp, A1, L1, A2, L2) then
+    Result := IntToStr(A1) + '-' + IntToStr(L1) + ' ' + IntToStr(A2) + '-' + IntToStr(L2)
+  else
+    Result := 'none';
+end;
+
+procedure TQueryTests.TestStatementSwap;
+const
+  Code =
+    'procedure P;' + #10 +           { 0 }
+    'begin' + #10 +
+    '  A := 1;' + #10 +              { 2 }
+    '  if A > 0 then' + #10 +        { 3 }
+    '  begin' + #10 +
+    '    B();' + #10 +               { 5 }
+    '    C()' + #10 +                { 6 }
+    '  end;' + #10 +
+    '  D()' + #10 +                  { 8 }
+    'end;' + #10 +
+    'procedure Q;' + #10 +           { 10 }
+    'begin' + #10 +
+    'end;';
+begin
+  AssertEquals('down past the if', '2-2 3-7', Swap(Code, 2, False));
+  AssertEquals('the if up', '2-2 3-7', Swap(Code, 3, True));
+  AssertEquals('the if down', '3-7 8-8', Swap(Code, 3, False));
+  AssertEquals('within the inner block', '5-5 6-6', Swap(Code, 6, True));
+  AssertEquals('the first of its list', 'none', Swap(Code, 2, True));
+  AssertEquals('the last of its list', 'none', Swap(Code, 8, False));
+  AssertEquals('a routine past the next', '0-9 10-12', Swap(Code, 0, False));
 end;
 
 initialization

@@ -19,6 +19,7 @@ type
   published
     procedure TestWriteReadAndList;
     procedure TestMissingFile;
+    procedure TestRemoveFile;
   end;
 
 implementation
@@ -71,6 +72,21 @@ begin
       Raised := True;
   end;
   AssertTrue(Raised);
+end;
+
+procedure TLocalFileSystemTests.TestRemoveFile;
+var
+  F: IFileSystem;
+  R: string;
+begin
+  F := TLocalFileSystem.Create();
+  R := Root() + '-rm';
+  F.WriteText(R + '/a.txt', 'ay');
+  F.RemoveFile(R + '/a.txt');
+  AssertFalse(F.Exists(R + '/a.txt'));
+  { A missing file is no error. }
+  F.RemoveFile(R + '/a.txt');
+  RemoveDir(R);
 end;
 
 initialization

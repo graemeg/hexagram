@@ -20,12 +20,16 @@ uses
 
 type
   TActionProc = reference to procedure();
+  TAppliesFunc = reference to function(): Boolean;
 
   TUiAction = class
   public
     Id: string;
     Text: string;
     Run: TActionProc;
+    { Whether the action applies where the focus is (nil: everywhere): a
+      key bound to several actions runs the first that applies. }
+    Applies: TAppliesFunc;
     constructor Create(const AId, AText: string; ARun: TActionProc);
   end;
 
@@ -41,6 +45,8 @@ type
     function Execute(const AId: string): Boolean;
     function Count(): Int;
     function Item(AIndex: Int): TUiAction;
+    { Of AIds, the first registered action that applies; nil for none. }
+    function FirstApplying(AIds: TList<string>): TUiAction;
   end;
 
 implementation
@@ -82,6 +88,20 @@ begin
   Result := (A <> nil) and (A.Run <> nil);
   if Result then
     A.Run();
+end;
+
+function TActionRegistry.FirstApplying(AIds: TList<string>): TUiAction;
+var
+  Id: string;
+  A: TUiAction;
+begin
+  for Id in AIds do
+  begin
+    A := Find(Id);
+    if (A <> nil) and ((A.Applies = nil) or A.Applies()) then
+      Exit(A);
+  end;
+  Result := nil;
 end;
 
 function TActionRegistry.Count(): Int;

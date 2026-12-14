@@ -1,0 +1,38 @@
+# Keymap: Lazarus (Windows/Linux).
+# The Lazarus IDE's default bindings for the actions Hexagram has, over
+# Hexagram's own keymap for the rest (docs/plan.adoc, "Keymaps").  A key
+# bound here hides the parent's binding of it; an empty right-hand side
+# unbinds.
+name: Lazarus (Windows/Linux)
+parent: hexagram-windows
+code.completion = Ctrl+Space
+code.parameterInfo = Ctrl+Shift+Space
+pascal.classCompletion = Ctrl+Shift+C
+pascal.declarationImplementation = Ctrl+Shift+Up | Ctrl+Shift+Down
+navigate.declaration = Alt+Up
+code.insertLiveTemplate = Ctrl+J
+refactor.rename = F2
+find.inFile = Ctrl+F
+find.replaceInFile = Ctrl+R
+find.next = F3
+find.previous = Shift+F3
+find.inPath = Ctrl+Shift+F
+code.commentLine = Ctrl+/
+navigate.gotoLine = Ctrl+G
+file.save = Ctrl+S
+editor.closeTab = Ctrl+F4
+editor.nextTab = Ctrl+Tab
+editor.prevTab = Ctrl+Shift+Tab
+build.buildProject = Ctrl+F9 | Shift+F9
+# F9 runs under the debugger, and continues a paused program.
+debug.resume = F9
+run.debug = F9
+run.run = Ctrl+Shift+F9
+run.stop = Ctrl+F2
+debug.stepInto = F7
+debug.stepOver = F8
+debug.stepOut = Shift+F8
+debug.runToCursor = F4
+debug.toggleBreakpoint = F5
+debug.newWatch = Ctrl+F5
+debug.evaluate = Ctrl+F7

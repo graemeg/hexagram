@@ -28,6 +28,9 @@ function IsAbsolutePath(const APath: string): Boolean;
 function NormalisePath(const APath: string): string;
 { The non-empty segments of APath. }
 function PathSegments(const APath: string): TPathSegments;
+{ How many leading directories the directories of APath and AOther share
+  (the root counts as one): nearness, for a unit several modules declare. }
+function SharedDirs(const APath, AOther: string): Int;
 
 implementation
 
@@ -110,6 +113,23 @@ begin
       end;
       Start := I + 1;
     end;
+end;
+
+function SharedDirs(const APath, AOther: string): Int;
+var
+  I, N: Int;
+begin
+  Result := 0;
+  N := Length(APath);
+  if Length(AOther) < N then
+    N := Length(AOther);
+  for I := 0 to N - 1 do
+  begin
+    if APath[I] <> AOther[I] then
+      Exit;
+    if APath[I] = Sep then
+      Result := Result + 1;
+  end;
 end;
 
 function NormalisePath(const APath: string): string;

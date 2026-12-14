@@ -36,6 +36,8 @@ type
     Startup: TStartupMode;
     { The accent colour, '#rrggbb'; '' for the theme's own. }
     AccentColour: string;
+    { The editor shows a parameter's name before a literal argument. }
+    ParameterHints: Boolean;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
@@ -74,6 +76,7 @@ constructor TIdeSettings.Create();
 begin
   OpenProject := opSameWindow;
   Appearance := apSystem;
+  ParameterHints := True;
   RecentProjects := TList<string>.Create();
 end;
 
@@ -83,6 +86,7 @@ begin
   Appearance := ASource.Appearance;
   Startup := ASource.Startup;
   AccentColour := ASource.AccentColour;
+  ParameterHints := ASource.ParameterHints;
   RecentProjects.Clear();
   RecentProjects.AddRange(ASource.RecentProjects);
 end;
@@ -149,6 +153,9 @@ begin
   V := Root.Find('accentColour');
   if (V <> nil) and (V.JSONType = jtString) then
     Result.AccentColour := V.AsString;
+  V := Root.Find('parameterHints');
+  if (V <> nil) and (V.JSONType = jtBoolean) then
+    Result.ParameterHints := V.AsBoolean;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -171,6 +178,7 @@ begin
   Root.Add('startup', StartupNames[ASettings.Startup]);
   if ASettings.AccentColour <> '' then
     Root.Add('accentColour', ASettings.AccentColour);
+  Root.Add('parameterHints', ASettings.ParameterHints);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);

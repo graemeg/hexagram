@@ -60,8 +60,10 @@ procedure on `ProcessPending`.  The Blaise runtime uses atomic
 instructions for reference counts on arm64 (`ldaddal`) and x86_64
 (`lock xadd`).
 
-Follows:: The worker-pool design in the plan ("Threading") stands.  Repeat
-on Linux x86_64 and FreeBSD x86_64 when CI exists.
+Follows:: The worker-pool design in the plan ("Threading") stands.  The
+check is a test in `hexagram-spikes`, so CI repeats it on each host
+(`scripts/ci/build-and-test.sh`).  Linux x86_64 (2026-12-14, OrbStack
+under Rosetta): passes.  FreeBSD x86_64: in CI.
 
 == File watching
 

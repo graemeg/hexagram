@@ -22,6 +22,7 @@ type
     procedure TestJoinEmptyParts;
     procedure TestParentDir;
     procedure TestBaseName;
+    procedure TestSharedDirs;
     procedure TestIsAbsolute;
     procedure TestNormaliseDotSegments;
     procedure TestNormaliseKeepsLeadingDotDot;
@@ -65,6 +66,15 @@ begin
   AssertEquals('c.pas', BaseName('/a/b/c.pas'));
   AssertEquals('b', BaseName('/a/b/'));
   AssertEquals('x', BaseName('x'));
+end;
+
+procedure TPathTests.TestSharedDirs;
+begin
+  AssertEquals('the same directory: /, p, s2, src', 4, SharedDirs('/p/s2/src/a.pas', '/p/s2/src/b.pas'));
+  AssertEquals('a sibling', 3, SharedDirs('/p/s2/src/a.pas', '/p/s2/test/b.pas'));
+  AssertEquals('whole names only', 2, SharedDirs('/p/step1/a.pas', '/p/step10/a.pas'));
+  AssertEquals('nothing', 0, SharedDirs('/p/a.pas', ''));
+  AssertEquals('relative', 0, SharedDirs('a.pas', 'b.pas'));
 end;
 
 procedure TPathTests.TestIsAbsolute;

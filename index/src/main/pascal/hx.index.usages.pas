@@ -98,9 +98,9 @@ var
 begin
   Result := TList<TSearchHit>.Create();
   Finder := TDeclFinder.Create(
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      APath := AIndex.UnitFile(AUnit);
+      APath := AIndex.UnitFile(AFrom, AUnit);
       Result := (APath <> '') and ATextOf(APath, AText);
     end);
   Files := AIndex.FilesMentioning(AName);

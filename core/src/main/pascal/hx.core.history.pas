@@ -44,6 +44,8 @@ type
     Line, Col: Int;
     { Edited there, not only visited. }
     Changed: Boolean;
+    { When it was last edited (a count, larger later); 0 when never. }
+    EditStamp: Int;
   end;
 
   { Recent Locations (Ctrl+Shift+E): the places visited and edited, the
@@ -54,6 +56,7 @@ type
   private
     FItems: TList<TRecentLocation>;
     FCapacity: Int;
+    FStamp: Int;
     procedure Add(const ALocation: TLocation; AChanged: Boolean);
   public
     constructor Create(ACapacity: Int = 50);
@@ -64,6 +67,9 @@ type
     procedure Edited(const APath: string; AStartLine, AOldEndLine, ANewEndLine: Int);
     function Count(): Int;
     function Item(AIndex: Int): TRecentLocation;
+    { Last Edit Location: the place edited before the one at ACurrent (the
+      latest when ACurrent is not an edited place); False when none. }
+    function EditBefore(const ACurrent: TLocation; out ATarget: TRecentLocation): Boolean;
   end;
 
 function Location(const APath: string; ALine, ACol: Int): TLocation;
@@ -158,10 +164,18 @@ begin
   R.Line := ALocation.Line;
   R.Col := ALocation.Col;
   R.Changed := AChanged;
+  R.EditStamp := 0;
+  if AChanged then
+  begin
+    FStamp := FStamp + 1;
+    R.EditStamp := FStamp;
+  end;
   for I := FItems.Count - 1 downto 0 do
     if (FItems[I].Path = ALocation.Path) and (Abs(FItems[I].Line - ALocation.Line) < NearLines) then
     begin
       R.Changed := R.Changed or FItems[I].Changed;
+      if FItems[I].EditStamp > R.EditStamp then
+        R.EditStamp := FItems[I].EditStamp;
       FItems.Delete(I);
     end;
   FItems.Insert(0, R);
@@ -200,6 +214,25 @@ end;
 function TRecentLocations.Count(): Int;
 begin
   Result := FItems.Count;
+end;
+
+function TRecentLocations.EditBefore(const ACurrent: TLocation; out ATarget: TRecentLocation): Boolean;
+var
+  I, Limit, Best: Int;
+begin
+  Limit := High(Int);
+  for I := 0 to FItems.Count - 1 do
+    if (FItems[I].EditStamp > 0) and (FItems[I].Path = ACurrent.Path) and
+      (Abs(FItems[I].Line - ACurrent.Line) < NearLines) then
+      Limit := FItems[I].EditStamp;
+  Best := -1;
+  for I := 0 to FItems.Count - 1 do
+    if (FItems[I].EditStamp > 0) and (FItems[I].EditStamp < Limit) and
+      ((Best < 0) or (FItems[I].EditStamp > FItems[Best].EditStamp)) then
+      Best := I;
+  Result := Best >= 0;
+  if Result then
+    ATarget := FItems[Best];
 end;
 
 function TRecentLocations.Item(AIndex: Int): TRecentLocation;

@@ -78,17 +78,24 @@ begin
   AWindow.KeyPreview := function (const E: TKeyEvent): Boolean
     var
       R: TKeyResult;
+      A: TUiAction;
     begin
       Result := False;
-      if (W = nil) or (W.TopPopup() <> nil) then
+      { A popup with the focus (a chooser, a dialog) takes the keys; one
+        that leaves it in the editor (completion, Parameter Info) does not. }
+      if (W = nil) or ((W.TopPopup() <> nil) and W.TopPopup().TakesFocus) then
         Exit;
       R := ADispatcher.Feed(KeyInputOf(E, W.Backend().NowNs() div 1000000));
       case R.Kind of
         krAction:
-          if AActions.Find(R.Action) <> nil then
           begin
-            AActions.Execute(R.Action);
-            Result := True;
+            { Alt+Insert: Generate in the editor, New elsewhere. }
+            A := AActions.FirstApplying(R.Actions);
+            if A <> nil then
+            begin
+              AActions.Execute(A.Id);
+              Result := True;
+            end;
           end;
         krPending, krConsumed:
           Result := True;
@@ -100,7 +107,7 @@ function BindingText(AKeymap: TKeymap; const AAction: string; AMac: Boolean): st
 var
   B: TList<TKeyBinding>;
 begin
-  B := AKeymap.BindingsOf(AAction);
+  B := AKeymap.ActiveBindingsOf(AAction);
   if B.Count = 0 then
     Exit('');
   Result := B[0].ToText();

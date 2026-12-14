@@ -78,6 +78,10 @@ type
     ExceptionFilters: string;
     { The last setBreakpoints' lines (1-based), each followed by ';'. }
     LastBreakpoints: string;
+    { Above 0: the program raises at this line (1-based) once it starts,
+      and stops there as pdr-dap does: in the runtime's raise hook, a frame
+      with no source, above the routine that raised. }
+    RaiseAt: Int;
     constructor Create();
     function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
     function Write(const AData: string): Boolean;
@@ -418,8 +422,19 @@ begin
     if BreakLine = 0 then
       BreakLine := 1;
     FLine := BreakLine;
-    Emit('stopped', '{"reason": "breakpoint", "threadId": 1}');
+    if RaiseAt > 0 then
+    begin
+      FLine := RaiseAt;
+      Emit('stopped', '{"reason": "exception", "text": "Exception: too big", "threadId": 1}');
+    end
+    else
+      Emit('stopped', '{"reason": "breakpoint", "threadId": 1}');
   end
+  else if (Cmd = 'stackTrace') and (RaiseAt > 0) then
+    Reply(R, '{"stackFrames": [{"id": 0, "name": "<unknown>", "line": 0}, ' +
+      '{"id": 1, "name": "Work", "line": ' + IntToStr(FLine) +
+      ', "source": {"name": "App.pas", "path": "App.pas"}}, ' +
+      '{"id": 2, "name": "main", "line": 4, "source": {"name": "App.pas", "path": "App.pas"}}]}')
   else if Cmd = 'stackTrace' then
     Reply(R, '{"stackFrames": [{"id": 0, "name": "Work", "line": ' + IntToStr(FLine) +
       ', "source": {"name": "App.pas", "path": "App.pas"}}, ' +

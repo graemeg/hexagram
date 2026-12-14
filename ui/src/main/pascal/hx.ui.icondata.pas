@@ -99,6 +99,8 @@ const
   I_html: array of Byte = {$EMBED '../resources/icons/html.hvif'};
   I_image_dark: array of Byte = {$EMBED '../resources/icons/image_dark.hvif'};
   I_image: array of Byte = {$EMBED '../resources/icons/image.hvif'};
+  I_intentionBulb_dark: array of Byte = {$EMBED '../resources/icons/intentionBulb_dark.hvif'};
+  I_intentionBulb: array of Byte = {$EMBED '../resources/icons/intentionBulb.hvif'};
   I_interface_dark: array of Byte = {$EMBED '../resources/icons/interface_dark.hvif'};
   I_interface: array of Byte = {$EMBED '../resources/icons/interface.hvif'};
   I_json_dark: array of Byte = {$EMBED '../resources/icons/json_dark.hvif'};
@@ -228,6 +230,7 @@ begin
   if AName = 'history' then begin if ADark then Exit(Bytes(I_history_dark)) else Exit(Bytes(I_history)); end;
   if AName = 'html' then begin if ADark then Exit(Bytes(I_html_dark)) else Exit(Bytes(I_html)); end;
   if AName = 'image' then begin if ADark then Exit(Bytes(I_image_dark)) else Exit(Bytes(I_image)); end;
+  if AName = 'intentionBulb' then begin if ADark then Exit(Bytes(I_intentionBulb_dark)) else Exit(Bytes(I_intentionBulb)); end;
   if AName = 'interface' then begin if ADark then Exit(Bytes(I_interface_dark)) else Exit(Bytes(I_interface)); end;
   if AName = 'json' then begin if ADark then Exit(Bytes(I_json_dark)) else Exit(Bytes(I_json)); end;
   if AName = 'library' then begin if ADark then Exit(Bytes(I_library_dark)) else Exit(Bytes(I_library)); end;
@@ -279,7 +282,7 @@ end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable watch xml xsd ';
+  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable watch xml xsd ';
 end;
 
 end.

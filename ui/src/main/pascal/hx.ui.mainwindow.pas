@@ -22,10 +22,11 @@ uses
   hx.project.model, hx.project.files, hx.project.session, hx.project.buildtool, hx.project.diagnostics,
   hx.project.runconfig, hx.project.checker, hx.core.breakpoints, hx.core.debugsession,
   hx.ui.actions, hx.ui.chooser, hx.ui.projecttree, hx.ui.editors, hx.ui.findpanel, hx.ui.buildpanel,
-  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.project.testrun, hx.ui.diskwatch, hx.ui.hierarchypanel,
-  hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.ui.runconfigdialog,
+  hx.ui.runpanel, hx.ui.debugpanel, hx.ui.testpanel, hx.ui.problemspanel, hx.core.lineops, hx.lang.edits, hx.lang.completion, hx.ui.completion, hx.ui.insight, bui.platform.events, hx.project.testrun, hx.ui.diskwatch, hx.ui.hierarchypanel,
+  hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.lang.runmarkers, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
-  hx.project.newfile, hx.ui.newelement;
+  hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
+  hx.core.localhistory, hx.ui.historydialog;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -104,7 +105,7 @@ type
     FEditors: TEditorArea;
     FFind: TFindPanel;
     FStatus: TStatusBar;
-    FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton, FTestsButton: TToolButton;
+    FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton, FTestsButton, FProblemsButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
@@ -114,6 +115,7 @@ type
     FDebug: TDebugPanel;
     FTests: TTestPanel;
     FHierarchy: THierarchyPanel;
+    FProblemsPanel: TProblemsPanel;
     procedure ShowCallHierarchy();
     function CallersAt(const APath: string; AOffset: Int): TList<TCaller>;
     FBreakpoints: TBreakpoints;
@@ -171,6 +173,21 @@ type
     procedure IndexReady(AIndex: TCodeIndex);
     function SymbolItems(const APattern: string; ATypesOnly: Boolean): TChooserItems;
     procedure FindUsagesAtCaret();
+    { Refactor > Rename. }
+    FRenameDialog: TRenameDialog;
+    { File > Local History. }
+    FLocalHistory: TLocalHistory;
+    FHistoryDialog: TLocalHistoryDialog;
+    FClock: TClockFunc;
+    procedure RecordRevision(const APath, ACaption: string);
+    procedure ShowLocalHistory(const APath: string; ARevisionId: Int = -1);
+    procedure ShowRecentChanges();
+    procedure RevertTo(const APath, AText: string);
+    function FileTextOf(const APath: string; out AText: string): Boolean;
+    function OutsideProject(const APath: string): Boolean;
+    procedure RenameAtCaret();
+    procedure DoRename(const APath: string; AOffset: Int; const ANewName: string; APreview: Boolean);
+    procedure ApplyRename(const APlan: TRenamePlan);
     procedure GoToSuperMethod();
     procedure ShowTypeHierarchy();
     procedure ShowUsagesAtCaret();
@@ -191,6 +208,13 @@ type
     procedure CaretMoved();
     procedure ScheduleUsageMarks();
     procedure UpdateUsageMarks();
+    { Inlay hints: the parameter names before the literal arguments of the
+      active editor's lines in view, and some either side, a moment after
+      it is shown, scrolled or edited. }
+    FHintsTimer: TTimerId;
+    FHintsPending: Boolean;
+    procedure ScheduleParameterHints();
+    procedure UpdateParameterHints();
     FSyntaxPath: string;
     { Extend Selection's steps, to shrink back along: start/end pairs, and
       the selection the last step made. }
@@ -220,21 +244,97 @@ type
     procedure ScheduleSyntaxCheck(const APath: string);
     procedure CheckSyntax(const APath: string);
     procedure GrowSelection();
+    { Multiple carets: a caret at the end of each line of the selection;
+      one more on the line above the top caret, or below the bottom one. }
+    procedure AddCaretsToLineEnds();
+    procedure CloneCaret(ADelta: Int);
     procedure NarrowSelection();
     procedure CommentLines();
     procedure CommentBlock();
+    { Duplicate, Delete and Move Line, Move Statement: the edit applied
+      as one undo step, the selection as it says. }
+    procedure ApplyLineEdit(ADoc: TEditorDoc; const AEdit: TLineEdit);
+    procedure EditLines(AKind: Int);
+    procedure MoveStatement(AUp: Boolean);
+    procedure GoToProblem(ANext: Boolean);
+    procedure GoToLastEdit();
+    procedure ShowExecutionPoint();
+    { Alt+Enter: what can be done at the caret (hx.lang.edits). }
+    procedure ShowIntentions();
+    procedure AddUnitToUsesAtCaret(const AUnit: string);
+    { Generate (Alt+Insert), Override Methods (Ctrl+O), Implement Methods
+      (Ctrl+I) and Class Completion (Ctrl+Shift+C), hx.lang.generate. }
+    FOverrides: TList<TMethodSig>;
+    function PascalEditorFocused(): Boolean;
+    procedure ApplySourceEdits(ADoc: TEditorDoc; AEdits: TList<TSourceEdit>);
+    procedure ShowGenerateMenu();
+    procedure GenerateMember(ADestructor: Boolean);
+    procedure ShowOverrideMethods();
+    procedure OverrideChosen(AIndex: Int);
+    procedure ImplementMethodsAtCaret();
+    procedure ClassCompletionAtCaret();
+    { Live templates (hx.core.templates): the stops of the one inserted
+      last, in FTplPath, while Tab moves through them. }
+    FTplPath: string;
+    FTplStops: TList<TTemplateStop>;
+    FTplIndex: Int;
+    FTplLength: Int;
+    function TemplateKey(const E: TKeyEvent): Boolean;
+    function ExpandAbbreviationAtCaret(): Boolean;
+    procedure ApplyExpansion(ADoc: TEditorDoc; AStart, AEnd: Int; const AExpansion: TExpansion);
+    procedure NextTemplateStop();
+    procedure ShowLiveTemplates(ASurround: Boolean);
+    procedure InsertLiveTemplate(const AAbbreviation: string);
+    procedure SurroundWith(const AAbbreviation: string);
+    { Completion: the popup while open, what it completes, and the text
+      the last edit inserted when it was one character. }
+    FCompletion: TCompletionPopup;
+    FComp: TCompletion;
+    FCompPath: string;
+    FCompInserting: Boolean;
+    FLastInsert: string;
+    { ASmart: Smart completion (Ctrl+Shift+Space), only what fits the type
+      expected at the caret. }
+    procedure StartCompletion(AExplicit: Boolean; ASmart: Boolean = False);
+    procedure UpdateCompletion();
+    procedure CloseCompletion();
+    procedure InsertCompletion(AIndex: Int; AReplace: Boolean);
+    function CompletionKey(const E: TKeyEvent): Boolean;
+    procedure CompletionTyped(ADoc: TEditorDoc);
+    { Parameter Info (Ctrl+P, and as a call's parentheses open) and Quick
+      Documentation (F1, Ctrl+Q in IntelliJ IDEA's keymap). }
+    FParamInfo: TParameterInfoPopup;
+    FQuickDoc: TQuickDocPopup;
+    FQuickDef: TQuickDefinitionPopup;
+    procedure ShowParameterInfo(AExplicit: Boolean);
+    procedure UpdateParameterInfo();
+    procedure CloseParameterInfo();
+    procedure ShowQuickDocumentation();
+    procedure CloseQuickDocumentation();
+    { Quick Definition (Ctrl+Shift+I): the definition's source in a popup. }
+    procedure ShowQuickDefinition();
+    procedure CloseQuickDefinition();
+    function UnitFinder(): TUnitSourceFunc;
+    function AnchorAt(ADoc: TEditorDoc; AOffset: Int): TRectF;
+    { ADoc's problems, the compiler's and the parser's, in text order. }
+    function FileProblems(ADoc: TEditorDoc): TList<TDiagnostic>;
+    procedure RefreshProblemsPanel();
     procedure UpdateFolds(ADoc: TEditorDoc);
     procedure FoldAtCaret(AFold: Boolean);
     procedure FoldEverything(AFold: Boolean);
     procedure GoToCounterpart();
     procedure GoToDeclaration();
     { A used unit's source, by unit name: an open editor's text, else the file. }
-    function UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
+    function UnitSource(const AFromPath, AUnitName: string; out APath, AText: string): Boolean;
     procedure CheckFile(const APath: string);
     procedure ShowProblems(const APath: string; AProblems: TList<TDiagnostic>);
     procedure ApplyProblems(ADoc: TEditorDoc);
     procedure ToggleBreakpoint(const APath: string; ALine: Int);
     procedure RefreshDecorations(const APath: string);
+    function RunMarkersOf(ADoc: TEditorDoc; ALines: TList<Int>): TList<TRunMarker>;
+    function HasRunGlyph(const APath: string; ALine: Int): Boolean;
+    procedure OfferRun(const APath: string; ALine: Int);
+    procedure RunTestsMatching(const AModule, AFilter: string);
     function ResolveSource(const APath: string): string;
     procedure DebugConfig(AConfig: TRunConfig);
     procedure DebugLast();
@@ -258,6 +358,11 @@ type
     function MenuAction(AMenu: TMenu; const AId: string): TMenuItem;
     procedure RefreshShortcuts();
     procedure UseKeymap(const AId: string);
+    { Settings > Keymap: the user's changes to each keymap, by id. }
+    FKeymapChanges: TDictionary<string, string>;
+    function KeymapOverrides(const AId: string): string;
+    function KeymapOverridesPath(const AId: string): string;
+    procedure SaveKeymapOverrides(const AId, AText: string);
     procedure UpdateStatus();
     procedure UpdateToolButtons();
     function CurrentLocation(out ALocation: TLocation): Boolean;
@@ -266,7 +371,10 @@ type
     function StructureItems(const APattern: string): TChooserItems;
     procedure JumpToOffset(AOffset: Int);
     function ActionItems(const APattern: string): TChooserItems;
-    procedure ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider);
+    { The chooser; its filter starts as the selection (one line) unless
+      not AFromSelection. }
+    procedure ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider;
+      AFromSelection: Boolean = True);
     procedure ToggleProject();
     procedure ToggleFind();
     procedure GoToLine();
@@ -373,8 +481,23 @@ type
     property Tree: TProjectTree read FTree;
     property FindPanel: TFindPanel read FFind;
     property Hierarchy: THierarchyPanel read FHierarchy;
+    property ProblemsPanel: TProblemsPanel read FProblemsPanel;
+    { The popups at the caret while they are open, else nil. }
+    function ParameterInfo(): TParameterInfoPopup;
+    function QuickDocumentation(): TQuickDocPopup;
+    { The Quick Definition popup while it is open, else nil. }
+    function QuickDefinition(): TQuickDefinitionPopup;
+    { The Rename dialog while it is open, else nil. }
+    function RenameDialog(): TRenameDialog;
+    { The Local History dialog while it is open, else nil. }
+    function HistoryDialog(): TLocalHistoryDialog;
+    property LocalHistory: TLocalHistory read FLocalHistory;
+    { Now, in milliseconds since the Unix epoch (for Local History). }
+    property Clock: TClockFunc read FClock write FClock;
     property History: TNavigationHistory read FHistory;
     property KeymapId: string read FKeymapId;
+    { The keymap in use, with the user's changes. }
+    property Keymap: TKeymap read FKeymap;
   end;
 
 implementation
@@ -473,6 +596,7 @@ var
   Root, Left: TVBox;
   Body: THBox;
   Stripe: TVBox;
+  Preview: TKeyPreview;
   Bar: TMenuBar;
   Head: TLabel;
   Spacer: TWidget;
@@ -500,6 +624,12 @@ begin
   FHoverValues := TDictionary<string, string>.Create();
   FHoverAsked := TList<string>.Create();
   FProblems := TList<TDiagnostic>.Create();
+  FLocalHistory := TLocalHistory.Create(AFs, JoinPath(AProject.ProjectDir, '.ide/history'));
+  FKeymapChanges := TDictionary<string, string>.Create();
+  FClock := function [Weak Self] (): Int64
+    begin
+      Result := NowMs();
+    end;
 
   FSettings := TIdeSettings.Create();
   Root := TVBox.Create(nil);
@@ -541,6 +671,10 @@ begin
   FTestsButton.Icon := Icon('testRoot');
   FTestsButton.IconOnly := True;
   FTestsButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(4); end);
+  FProblemsButton := TToolButton.Create(Stripe, 'Problems');
+  FProblemsButton.Icon := Icon('problems');
+  FProblemsButton.IconOnly := True;
+  FProblemsButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(6); end);
 
   FSide := TSplitter.Create(Body, orHorizontal);
   FSide.AccessibleName := 'Project divider';
@@ -656,6 +790,13 @@ begin
       if Self <> nil then
         Self.Jump(AHit.Path, AHit.Line, AHit.Col);
     end);
+  FProblemsPanel := TProblemsPanel.Create(nil);
+  FBottom.AddTab('Problems', FProblemsPanel);
+  FProblemsPanel.ProblemActivated.Connect(procedure [Weak Self] (AProblem: TDiagnostic)
+    begin
+      if Self <> nil then
+        Self.Jump(AProblem.Path, AProblem.Line, AProblem.Col);
+    end);
   FTests.BuildFailed.Connect(procedure [Weak Self] (AResult: TProcessResult)
     begin
       if Self <> nil then Self.ShowBuildFailure(AResult);
@@ -701,6 +842,11 @@ begin
       if Self <> nil then
         Self.CaretMoved();
     end);
+  FEditors.Scrolled.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) and (Self.FEditors.Active().Path = APath) then
+        Self.ScheduleParameterHints();
+    end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
       if Self = nil then
@@ -712,8 +858,12 @@ begin
     end);
   FEditors.ActiveChanged.Connect(procedure [Weak Self] ()
     begin
-      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+      if Self = nil then
+        Exit;
+      if Self.FEditors.Active() <> nil then
         Self.RefreshDecorations(Self.FEditors.Active().Path);
+      Self.RefreshProblemsPanel();
+      Self.ScheduleParameterHints();
     end);
   FSyntaxErrors := TDictionary<string, TList<TSyntaxError>>.Create();
   FTrees := TDictionary<string, TGreen>.Create();
@@ -730,11 +880,41 @@ begin
     end);
   FEditors.Saved.Connect(procedure [Weak Self] (APath: string)
     begin
-      if Self <> nil then Self.CheckFile(APath);
+      if Self = nil then
+        Exit;
+      Self.RecordRevision(APath, 'Saved');
+      Self.CheckFile(APath);
+    end);
+  { Local History: the text as opened, saved and changed outside the IDE,
+    and unsaved changes a reload is about to replace. }
+  FEditors.Opened.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if Self <> nil then
+        Self.RecordRevision(APath, 'Opened');
+    end);
+  FEditors.Reloading.Connect(procedure [Weak Self] (APath: string)
+    var
+      D: TEditorDoc;
+    begin
+      if Self = nil then
+        Exit;
+      D := Self.FEditors.DocOf(APath);
+      if (D <> nil) and D.Modified then
+        Self.RecordRevision(APath, 'Unsaved changes, before reload');
+    end);
+  FEditors.Reloaded.Connect(procedure [Weak Self] (APath: string)
+    begin
+      if Self <> nil then
+        Self.RecordRevision(APath, 'External change');
     end);
   FEditors.OnGutter := procedure [Weak Self] (const APath: string; ALine: Int)
     begin
-      if Self <> nil then Self.ToggleBreakpoint(APath, ALine);
+      if Self = nil then
+        Exit;
+      if Self.HasRunGlyph(APath, ALine) then
+        Self.OfferRun(APath, ALine)
+      else
+        Self.ToggleBreakpoint(APath, ALine);
     end;
 
   RegisterActions();
@@ -743,6 +923,35 @@ begin
   BuildMenus(Bar);
   RefreshShortcuts();
   InstallKeymap(Self, FDispatcher, FActions);
+  { The completion list takes its keys before the keymap. }
+  Preview := KeyPreview;
+  KeyPreview := function [Weak Self] (const E: TKeyEvent): Boolean
+    begin
+      { Tab after a template's abbreviation, and through its stops. }
+      if (Self <> nil) and (E.Phase = kpDown) and Self.TemplateKey(E) then
+        Exit(True);
+      if (Self <> nil) and (E.Phase = kpDown) and Self.CompletionKey(E) then
+        Exit(True);
+      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and
+        ((Self.ParameterInfo() <> nil) or (Self.QuickDocumentation() <> nil) or
+        (Self.QuickDefinition() <> nil)) then
+      begin
+        Self.CloseQuickDocumentation();
+        Self.CloseQuickDefinition();
+        Self.CloseParameterInfo();
+        Exit(True);
+      end;
+      { Escape in an editor with several carets leaves one, before it
+        would leave the editor. }
+      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (E.Modifiers = []) and
+        (Self.FEditors.Active() <> nil) and Self.FEditors.Active().Editor.HasFocus() and
+        (Self.FEditors.Active().Editor.CaretCount() > 1) then
+      begin
+        Self.FEditors.Active().Editor.KeepOneCaret();
+        Exit(True);
+      end;
+      Result := Preview(E);
+    end;
   SetRoot(Root);
   Closed.Connect(procedure [Weak Self] ()
     begin
@@ -1044,6 +1253,11 @@ var
   T: TGreen;
   Start, NewEnd, Len, Before: Int;
 begin
+  FLastInsert := '';
+  D := FEditors.DocOf(APath);
+  if not AChange.Reset and (D <> nil) and (AChange.Start = AChange.OldEnd) and
+    (AChange.NewEnd.Line = AChange.Start.Line) and (AChange.NewEnd.Col = AChange.Start.Col + 1) then
+    FLastInsert := Copy(D.Editor.Line(AChange.Start.Line), AChange.Start.Col, 1);
   if not AChange.Reset then
   begin
     FRecent.Edited(APath, AChange.Start.Line, AChange.OldEnd.Line, AChange.NewEnd.Line);
@@ -1120,9 +1334,23 @@ begin
     FTreeDeferred := True;
     FStatus.SetField(1, IntToStr(D.Editor.Caret.Line + 1) + ':' + IntToStr(D.Editor.Caret.Col + 1));
     D.Editor.SetPairMarks(nil);
+    CompletionTyped(D);
+    CloseQuickDocumentation();
+    CloseQuickDefinition();
+    if FLastInsert = '(' then
+      ShowParameterInfo(False)
+    else
+      UpdateParameterInfo();
   end
   else
   begin
+    if not FCompInserting then
+    begin
+      CloseCompletion();
+      CloseQuickDocumentation();
+      CloseQuickDefinition();
+      UpdateParameterInfo();
+    end;
     FTreeDeferred := False;
     UpdateStatus();
     UpdatePairMarks();
@@ -1167,8 +1395,95 @@ begin
           Self.UpdatePairMarks();
         end;
         Self.UpdateUsageMarks();
+        Self.UpdateParameterHints();
       end;
     end);
+end;
+
+procedure THexagramWindow.ScheduleParameterHints();
+begin
+  if FHintsPending then
+    Backend().StopTimer(FHintsTimer);
+  FHintsPending := True;
+  FHintsTimer := Backend().StartTimer(150, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.FHintsPending := False;
+        Self.UpdateParameterHints();
+      end;
+    end);
+end;
+
+procedure THexagramWindow.UpdateParameterHints();
+const
+  { Lines either side of the view, so a short scroll finds them there. }
+  Margin = 100;
+var
+  D: TEditorDoc;
+  Text: string;
+  First, Last, From, To_, I, J, At, Line, Col: Int;
+  Hints: TList<TParameterHint>;
+  H: TParameterHint;
+  Inlays: TCodeInlays;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  if not FSettings.ParameterHints or not IsPascalPath(D.Path) then
+  begin
+    if D.Editor.InlayCount() > 0 then
+      D.Editor.ClearInlays();
+    Exit;
+  end;
+  Text := D.Editor.Text;
+  First := D.Editor.LineOfRow(Trunc(D.Editor.ScrollOffset.Y / D.Editor.LineHeight())) - Margin;
+  if First < 0 then
+    First := 0;
+  Last := D.Editor.LineOfRow(Trunc((D.Editor.ScrollOffset.Y + D.Editor.Bounds.Height) / D.Editor.LineHeight())) +
+    Margin;
+  From := OffsetOfPos(D.Editor, CodePos(First, 0));
+  if Last + 1 < D.Editor.LineCount() then
+    To_ := OffsetOfPos(D.Editor, CodePos(Last + 1, 0))
+  else
+    To_ := Length(Text);
+  Hints := ParameterHintsIn(D.Path, Text, TreeOf(D), From, To_, UnitFinder());
+  { In order of offset (an inner call's come before the rest of its outer
+    call's), then each line and column in one pass from First. }
+  for I := 1 to Hints.Count - 1 do
+  begin
+    H := Hints[I];
+    J := I - 1;
+    while (J >= 0) and (Hints[J].Offset > H.Offset) do
+    begin
+      Hints[J + 1] := Hints[J];
+      J := J - 1;
+    end;
+    Hints[J + 1] := H;
+  end;
+  SetLength(Inlays, 0);
+  At := From;
+  Line := First;
+  Col := 0;
+  for H in Hints do
+  begin
+    if (H.Offset < From) or (H.Offset >= To_) then
+      Continue;
+    while At < H.Offset do
+    begin
+      if Text[At] = 10 then
+      begin
+        Line := Line + 1;
+        Col := 0;
+      end
+      else
+        Col := Col + 1;
+      At := At + 1;
+    end;
+    SetLength(Inlays, Length(Inlays) + 1);
+    Inlays[Length(Inlays) - 1] := CodeInlay(Line, Col, H.Name + ':');
+  end;
+  D.Editor.SetInlays(Inlays);
 end;
 
 { Highlight Usages in File: every name in the active file that resolves to
@@ -1199,9 +1514,9 @@ begin
     Exit;
   end;
   Finder := TDeclFinder.Create(
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   T := Finder.Find(D.Path, Text, At);
   SetLength(M, 0);
@@ -1267,6 +1582,7 @@ begin
     FIndex.Update(APath, D.Editor.Text, TreeOf(D));
   UpdateFolds(D);
   ApplyProblems(D);
+  RefreshDecorations(APath);
   UpdateStatus();
   if FEditors.Active() = D then
     RefreshStructure();
@@ -1424,6 +1740,1114 @@ begin
     E.SetCaret(Last, Length(E.Line(Last)));
 end;
 
+procedure THexagramWindow.ApplyLineEdit(ADoc: TEditorDoc; const AEdit: TLineEdit);
+var
+  E: TCodeEditor;
+  Text: string;
+  I: Int;
+begin
+  if not AEdit.Changed then
+    Exit;
+  E := ADoc.Editor;
+  Text := '';
+  for I := 0 to AEdit.Lines.Count - 1 do
+  begin
+    if I > 0 then
+      Text := Text + #10;
+    Text := Text + AEdit.Lines[I];
+  end;
+  E.SetSelection(CodePos(AEdit.First, 0), CodePos(AEdit.Last, Length(E.Line(AEdit.Last))));
+  E.ReplaceSelection(Text);
+  E.SetSelection(CodePos(AEdit.Anchor.Line, AEdit.Anchor.Col), CodePos(AEdit.Caret.Line, AEdit.Caret.Col));
+end;
+
+{ AKind: 0 duplicate, 1 delete, 2 move up, 3 move down. }
+procedure THexagramWindow.EditLines(AKind: Int);
+var
+  D: TEditorDoc;
+  A, C: TLinePos;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly then
+    Exit;
+  A.Line := D.Editor.Anchor.Line;
+  A.Col := D.Editor.Anchor.Col;
+  C.Line := D.Editor.Caret.Line;
+  C.Col := D.Editor.Caret.Col;
+  case AKind of
+    0: ApplyLineEdit(D, DuplicateLines(D.Editor.Text, A, C));
+    1: ApplyLineEdit(D, DeleteLines(D.Editor.Text, A, C));
+    2: ApplyLineEdit(D, MoveLines(D.Editor.Text, A, C, True));
+    3: ApplyLineEdit(D, MoveLines(D.Editor.Text, A, C, False));
+  end;
+end;
+
+{ Code > Move Statement: the caret's statement or declaration past its
+  neighbour in the same list (hx.lang.queries StatementSwap). }
+procedure THexagramWindow.MoveStatement(AUp: Boolean);
+var
+  D: TEditorDoc;
+  A, C: TLinePos;
+  F1, L1, F2, L2: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  if not StatementSwap(TreeOf(D), D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), AUp, F1, L1, F2, L2) then
+    Exit;
+  A.Line := D.Editor.Anchor.Line;
+  A.Col := D.Editor.Anchor.Col;
+  C.Line := D.Editor.Caret.Line;
+  C.Col := D.Editor.Caret.Col;
+  ApplyLineEdit(D, SwapBlocks(D.Editor.Text, F1, L1, F2, L2, A, C));
+end;
+
+{ F2 / Shift+F2: the next (previous) problem in the file, round to the
+  first (last); the status bar shows its message. }
+procedure THexagramWindow.GoToProblem(ANext: Boolean);
+var
+  D: TEditorDoc;
+  E: TCodeEditor;
+  I, Best: Int;
+  P, B: TCodeProblem;
+  Found: Boolean;
+
+  function After(const X, Y: TCodeProblem): Boolean;
+  begin
+    Result := (X.Line > Y.Line) or ((X.Line = Y.Line) and (X.Col > Y.Col));
+  end;
+
+  function AfterCaret(const X: TCodeProblem): Boolean;
+  begin
+    Result := (X.Line > E.Caret.Line) or ((X.Line = E.Caret.Line) and (X.Col > E.Caret.Col));
+  end;
+
+  function BeforeCaret(const X: TCodeProblem): Boolean;
+  begin
+    Result := (X.Line < E.Caret.Line) or ((X.Line = E.Caret.Line) and (X.Col < E.Caret.Col));
+  end;
+
+begin
+  D := FEditors.Active();
+  if (D = nil) or (D.Editor.ProblemCount() = 0) then
+    Exit;
+  E := D.Editor;
+  Best := -1;
+  for I := 0 to E.ProblemCount() - 1 do
+  begin
+    P := E.Problem(I);
+    if ANext then
+      Found := AfterCaret(P) and ((Best < 0) or After(B, P))
+    else
+      Found := BeforeCaret(P) and ((Best < 0) or After(P, B));
+    if Found then
+    begin
+      Best := I;
+      B := P;
+    end;
+  end;
+  if Best < 0 then
+    { Round to the first (last) in the file. }
+    for I := 0 to E.ProblemCount() - 1 do
+    begin
+      P := E.Problem(I);
+      if (Best < 0) or (ANext and After(B, P)) or (not ANext and After(P, B)) then
+      begin
+        Best := I;
+        B := P;
+      end;
+    end;
+  Jump(D.Path, B.Line, B.Col);
+  UpdateStatus();
+end;
+
+{ Navigate > Last Edit Location: back to the place edited before the one
+  at the caret (hx.core.history EditBefore). }
+procedure THexagramWindow.GoToLastEdit();
+var
+  L: TLocation;
+  T: TRecentLocation;
+begin
+  if not CurrentLocation(L) then
+    L := Location('', -1, 0);
+  if FRecent.EditBefore(L, T) then
+    Jump(T.Path, T.Line, T.Col);
+end;
+
+{ Run > Show Execution Point (Alt+F10): back to where the program is
+  paused. }
+procedure THexagramWindow.ShowExecutionPoint();
+begin
+  if (FExecPath <> '') and (FExecLine >= 0) then
+    Jump(FExecPath, FExecLine, 0);
+end;
+
+{ Alt+Enter: for a name the file cannot see, declared at the top level of
+  a unit the index knows, Add the unit to the uses clause (one item for
+  each such unit). }
+procedure THexagramWindow.ShowIntentions();
+var
+  D: TEditorDoc;
+  Text, Name, U: string;
+  At, S, E: Int;
+  Sym: TCodeSymbol;
+  Units, Used: TList<string>;
+  Items: TChooserItems;
+  It: TChooserItem;
+  T: TDeclTarget;
+  Visible: Boolean;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Items := TChooserItems.Create();
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  S := At;
+  while (S > 0) and IsWordByte(Text[S - 1]) do
+    S := S - 1;
+  E := At;
+  while (E < Length(Text)) and IsWordByte(Text[E]) do
+    E := E + 1;
+  if not D.ReadOnly and (FIndex <> nil) and (E > S) and not ((S > 0) and (Text[S - 1] = Ord('.'))) and
+    not ((Text[S] >= Ord('0')) and (Text[S] <= Ord('9'))) then
+  begin
+    Name := Copy(Text, S, E - S);
+    T := FindDeclaration(D.Path, Text, At,
+      function (const AFrom, AUnit: string; out APath, AText: string): Boolean
+      begin
+        Result := Self.UnitSource(AFrom, AUnit, APath, AText);
+      end);
+    if not T.Found then
+    begin
+      Used := UsedUnitNames(TreeOf(D), At);
+      Units := TList<string>.Create();
+      Visible := False;
+      for Sym in FIndex.TopLevelNamed(Name) do
+      begin
+        if Sym.Path = D.Path then
+          Visible := True;
+        for U in Used do
+          if SameText(U, Sym.UnitName) then
+            Visible := True;
+        if (Sym.UnitName <> '') and (Units.IndexOf(Sym.UnitName) < 0) then
+          Units.Add(Sym.UnitName);
+      end;
+      if not Visible then
+        for U in Units do
+        begin
+          It.Text := 'Add ''' + U + ''' to uses clause';
+          It.Detail := Name;
+          It.Key := 'uses:' + U;
+          It.Icon := Icon('intentionBulb');
+          SetLength(It.Positions, 0);
+          Items.Add(It);
+        end;
+    end;
+  end;
+  if Items.Count = 0 then
+  begin
+    FStatus.SetField(0, 'No intentions here');
+    Exit;
+  end;
+  ShowChooser('Context Actions', '',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Text)) >= 0) then
+          Result.Add(C);
+    end);
+end;
+
+{ AUnit added to the uses clause the caret's code sees, as one undo step;
+  the caret stays on its text. }
+procedure THexagramWindow.AddUnitToUsesAtCaret(const AUnit: string);
+var
+  D: TEditorDoc;
+  Ed: TSourceEdit;
+  At: Int;
+  Caret, P, Q: TCodePos;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly then
+    Exit;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  if not AddUnitToUses(TreeOf(D), D.Editor.Text, AUnit, At, Ed) then
+    Exit;
+  P := PosOfOffset(D.Editor.Text, Ed.Offset);
+  Q := PosOfOffset(D.Editor.Text, Ed.Offset + Ed.Length);
+  if At >= Ed.Offset + Ed.Length then
+    At := At + Length(Ed.Text) - Ed.Length;
+  D.Editor.SetSelection(P, Q);
+  D.Editor.ReplaceSelection(Ed.Text);
+  Caret := PosOfOffset(D.Editor.Text, At);
+  D.Editor.SetCaret(Caret.Line, Caret.Col);
+  FStatus.SetField(0, 'Added ' + AUnit + ' to the uses clause');
+end;
+
+function IsIdentStart(const S: string): Boolean;
+begin
+  Result := (Length(S) = 1) and ((S[0] = 95) or ((S[0] >= 65) and (S[0] <= 90)) or ((S[0] >= 97) and (S[0] <= 122)));
+end;
+
+{ Code > Basic Completion (Ctrl+Space), and as a name or a member is
+  typed: the names that fit at the caret (hx.lang.completion) in a list
+  under it.  Asked for, with one name that fits, the name is written at
+  once. }
+procedure THexagramWindow.StartCompletion(AExplicit: Boolean; ASmart: Boolean);
+var
+  D: TEditorDoc;
+  Items: TChooserItems;
+  WB: TRectF;
+  P: TPointF;
+  Units: TUnitSourceFunc;
+begin
+  CloseCompletion();
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  Units := function [Weak Self] (const AFrom, AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := (Self <> nil) and Self.UnitSource(AFrom, AUnit, APath, AText);
+    end;
+  if ASmart then
+    FComp := SmartCompletionAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), Units, TreeOf(D))
+  else
+    FComp := CompletionAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), Units, TreeOf(D));
+  FCompPath := D.Path;
+  Items := RankCompletions(FComp.Prefix, FComp.Items);
+  if not FComp.Ok or (Items.Count = 0) then
+  begin
+    if ASmart and not FComp.Ok then
+      FStatus.SetField(0, 'No type is expected here')
+    else if ASmart then
+      FStatus.SetField(0, 'No suggestions of type ' + FComp.Expected)
+    else if AExplicit then
+      FStatus.SetField(0, 'No suggestions');
+    Exit;
+  end;
+  if AExplicit and (Items.Count = 1) and (FComp.Prefix <> '') then
+  begin
+    InsertCompletion(StrToInt(Items[0].Key), False);
+    Exit;
+  end;
+  FCompletion := TCompletionPopup.Create(
+    procedure [Weak Self] (const AItem: TChooserItem; AReplace: Boolean)
+    begin
+      if Self <> nil then
+        Self.InsertCompletion(StrToInt(AItem.Key), AReplace);
+    end);
+  FCompletion.SetItems(Items);
+  WB := D.Editor.WindowBounds();
+  P := D.Editor.PointOf(PosOfOffset(D.Editor.Text, FComp.Start));
+  ShowPopup(FCompletion, RectF(WB.Left + P.X, WB.Top + P.Y, 1, D.Editor.LineHeight()), plBelow);
+end;
+
+{ After typing in the list's editor: the list narrowed to the name as
+  written now, or closed when the caret has left it. }
+procedure THexagramWindow.UpdateCompletion();
+var
+  D: TEditorDoc;
+  At, I: Int;
+  Prefix: string;
+  Items: TChooserItems;
+begin
+  D := FEditors.Active();
+  if (D = nil) or (D.Path <> FCompPath) then
+  begin
+    CloseCompletion();
+    Exit;
+  end;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  if At < FComp.Start then
+  begin
+    CloseCompletion();
+    Exit;
+  end;
+  Prefix := Copy(D.Editor.Text, FComp.Start, At - FComp.Start);
+  for I := 0 to Length(Prefix) - 1 do
+    if not IsWordByte(Prefix[I]) then
+    begin
+      CloseCompletion();
+      Exit;
+    end;
+  Items := RankCompletions(Prefix, FComp.Items);
+  if Items.Count = 0 then
+    CloseCompletion()
+  else
+    FCompletion.SetItems(Items);
+end;
+
+procedure THexagramWindow.CloseCompletion();
+begin
+  if (FCompletion <> nil) and FCompletion.IsOpen() then
+    FCompletion.Close();
+  FCompletion := nil;
+end;
+
+function THexagramWindow.CompletionKey(const E: TKeyEvent): Boolean;
+begin
+  Result := (FCompletion <> nil) and FCompletion.IsOpen() and FCompletion.HandleKey(E);
+  if (FCompletion <> nil) and not FCompletion.IsOpen() then
+    FCompletion := nil;
+end;
+
+{ A character typed: the open list follows it; a dot, or the first letter
+  of a name, opens one. }
+procedure THexagramWindow.CompletionTyped(ADoc: TEditorDoc);
+var
+  At: Int;
+begin
+  if FCompInserting then
+    Exit;
+  if (FCompletion <> nil) and FCompletion.IsOpen() then
+  begin
+    UpdateCompletion();
+    { A dot ends the name: its members follow. }
+    if (FCompletion <> nil) or (FLastInsert <> '.') then
+      Exit;
+  end;
+  FCompletion := nil;
+  if ADoc.ReadOnly or (FLastInsert = '') then
+    Exit;
+  At := OffsetOfPos(ADoc.Editor, ADoc.Editor.Caret);
+  if (FLastInsert = '.') or (IsIdentStart(FLastInsert) and
+    ((At < 2) or not IsWordByte(ADoc.Editor.Text[At - 2]))) then
+    StartCompletion(False);
+end;
+
+{ The chosen name written over what was typed of it (Tab: over the rest
+  of the name after the caret too); a routine's call gets its
+  parentheses, the caret between them when it takes arguments (Blaise
+  writes () on every call). }
+procedure THexagramWindow.InsertCompletion(AIndex: Int; AReplace: Boolean);
+var
+  D: TEditorDoc;
+  It: TNameItem;
+  Text, Ins, Before: string;
+  At, EndAt, CaretAt, I: Int;
+  Call: Boolean;
+  Caret: TCodePos;
+begin
+  CloseCompletion();
+  D := FEditors.Active();
+  if (D = nil) or (D.Path <> FCompPath) or (AIndex < 0) or (AIndex >= FComp.Items.Count) then
+    Exit;
+  It := FComp.Items[AIndex];
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  EndAt := At;
+  if AReplace then
+    while (EndAt < Length(Text)) and IsWordByte(Text[EndAt]) do
+      EndAt := EndAt + 1;
+  Ins := It.Name;
+  CaretAt := FComp.Start + Length(Ins);
+  Call := (It.Kind in [nkRoutine, nkMethod]) and not ((EndAt < Length(Text)) and (Text[EndAt] = Ord('(')));
+  if Call then
+  begin
+    { Not where a routine is declared: procedure TFoo.| }
+    I := FComp.Start - 1;
+    while (I >= 0) and (IsWordByte(Text[I]) or (Text[I] = Ord('.')) or (Text[I] = 32)) do
+      I := I - 1;
+    Before := LowerCase(Trim(Copy(Text, I + 1, FComp.Start - I - 1)));
+    if (Pos('procedure', Before) = 0) or (Pos('function', Before) = 0) or (Pos('constructor', Before) = 0) or
+      (Pos('destructor', Before) = 0) then
+      Call := False;
+  end;
+  if Call then
+  begin
+    Ins := Ins + '()';
+    if It.Params then
+      CaretAt := CaretAt + 1
+    else
+      CaretAt := CaretAt + 2;
+  end;
+  FCompInserting := True;
+  try
+    D.Editor.SetSelection(PosOfOffset(Text, FComp.Start), PosOfOffset(Text, EndAt));
+    D.Editor.ReplaceSelection(Ins);
+    Caret := PosOfOffset(D.Editor.Text, CaretAt);
+    D.Editor.SetCaret(Caret.Line, Caret.Col);
+  finally
+    FCompInserting := False;
+  end;
+  if Call and It.Params then
+    ShowParameterInfo(False);
+end;
+
+function THexagramWindow.UnitFinder(): TUnitSourceFunc;
+begin
+  Result := function [Weak Self] (const AFrom, AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := (Self <> nil) and Self.UnitSource(AFrom, AUnit, APath, AText);
+    end;
+end;
+
+{ The window rectangle of the text at AOffset: its line's height. }
+function THexagramWindow.AnchorAt(ADoc: TEditorDoc; AOffset: Int): TRectF;
+var
+  WB: TRectF;
+  P: TPointF;
+begin
+  WB := ADoc.Editor.WindowBounds();
+  P := ADoc.Editor.PointOf(PosOfOffset(ADoc.Editor.Text, AOffset));
+  Result := RectF(WB.Left + P.X, WB.Top + P.Y, 1, ADoc.Editor.LineHeight());
+end;
+
+function THexagramWindow.ParameterInfo(): TParameterInfoPopup;
+begin
+  Result := nil;
+  if (FParamInfo <> nil) and FParamInfo.IsOpen() then
+    Result := FParamInfo;
+end;
+
+function THexagramWindow.QuickDocumentation(): TQuickDocPopup;
+begin
+  Result := nil;
+  if (FQuickDoc <> nil) and FQuickDoc.IsOpen() then
+    Result := FQuickDoc;
+end;
+
+{ Code > Parameter Info (Ctrl+P), and when a call's parentheses open: the
+  signatures of the routine called, above the call, the argument the caret
+  is in marked; it follows the caret until it leaves the parentheses. }
+procedure THexagramWindow.ShowParameterInfo(AExplicit: Boolean);
+var
+  D: TEditorDoc;
+  I: TParameterInfo;
+begin
+  CloseParameterInfo();
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  I := ParameterInfoAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), UnitFinder());
+  if not I.Ok then
+  begin
+    if AExplicit then
+      FStatus.SetField(0, 'No parameters to show here');
+    Exit;
+  end;
+  FParamInfo := TParameterInfoPopup.Create(I);
+  ShowPopup(FParamInfo, AnchorAt(D, I.Open), plAbove);
+end;
+
+procedure THexagramWindow.UpdateParameterInfo();
+var
+  D: TEditorDoc;
+  I: TParameterInfo;
+begin
+  if ParameterInfo() = nil then
+  begin
+    FParamInfo := nil;
+    Exit;
+  end;
+  D := FEditors.Active();
+  if D = nil then
+  begin
+    CloseParameterInfo();
+    Exit;
+  end;
+  I := ParameterInfoAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), UnitFinder());
+  if not I.Ok or (I.Open <> FParamInfo.Info.Open) then
+    CloseParameterInfo()
+  else
+    FParamInfo.SetInfo(I);
+end;
+
+procedure THexagramWindow.CloseParameterInfo();
+begin
+  if ParameterInfo() <> nil then
+    FParamInfo.Close();
+  FParamInfo := nil;
+end;
+
+{ ------------------------------------------------------------------------
+  Generate, Override and Implement Methods, Class Completion. }
+
+function THexagramWindow.PascalEditorFocused(): Boolean;
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  Result := (D <> nil) and IsPascalPath(D.Path) and D.Editor.HasFocus();
+end;
+
+{ AEdits (offsets in ADoc's text, not overlapping) as one undo step; the
+  caret stays on its text. }
+procedure THexagramWindow.ApplySourceEdits(ADoc: TEditorDoc; AEdits: TList<TSourceEdit>);
+var
+  E: TCodeEditor;
+  Order: TList<Int>;
+  I, J, Caret: Int;
+  Ed: TSourceEdit;
+  Text: string;
+  P: TCodePos;
+begin
+  E := ADoc.Editor;
+  Caret := OffsetOfPos(E, E.Caret);
+  { The last first, so the offsets before it still hold. }
+  Order := TList<Int>.Create();
+  for I := 0 to AEdits.Count - 1 do
+  begin
+    J := 0;
+    while (J < Order.Count) and (AEdits[Order[J]].Offset > AEdits[I].Offset) do
+      J := J + 1;
+    Order.Insert(J, I);
+  end;
+  E.Document.BeginGroup();
+  try
+    for I := 0 to Order.Count - 1 do
+    begin
+      Ed := AEdits[Order[I]];
+      Text := E.Text;
+      E.SetSelection(PosOfOffset(Text, Ed.Offset), PosOfOffset(Text, Ed.Offset + Ed.Length));
+      E.ReplaceSelection(Ed.Text);
+      if Ed.Offset < Caret then
+        Caret := Caret + Length(Ed.Text) - Ed.Length;
+    end;
+  finally
+    E.Document.EndGroup();
+  end;
+  P := PosOfOffset(E.Text, Caret);
+  E.SetSelection(P, P);
+end;
+
+procedure THexagramWindow.ShowGenerateMenu();
+var
+  D: TEditorDoc;
+  M: TMenu;
+  P: TPointF;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  if ClassNameAt(TreeOf(D), OffsetOfPos(D.Editor, D.Editor.Caret)) = '' then
+  begin
+    FStatus.SetField(0, 'Nothing to generate here: not in a class');
+    Exit;
+  end;
+  M := TMenu.Create('Generate');
+  M.Add('Constructor', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GenerateMember(False);
+    end);
+  M.Add('Destructor', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GenerateMember(True);
+    end);
+  M.Add('Override Methods…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowOverrideMethods();
+    end);
+  M.Add('Implement Methods…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ImplementMethodsAtCaret();
+    end);
+  P := D.Editor.PointOf(D.Editor.Caret);
+  ShowContextMenu(D.Editor, M, PointF(P.X, P.Y + D.Editor.LineHeight()));
+end;
+
+procedure THexagramWindow.GenerateMember(ADestructor: Boolean);
+var
+  D: TEditorDoc;
+  Edits: TList<TSourceEdit>;
+  At: Int;
+  Cls: string;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly then
+    Exit;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  Cls := ClassNameAt(TreeOf(D), At);
+  if ADestructor then
+    Edits := GenerateDestructor(TreeOf(D), D.Editor.Text, At)
+  else
+    Edits := GenerateConstructor(TreeOf(D), D.Editor.Text, At);
+  if Edits.Count = 0 then
+  begin
+    if ADestructor then
+      FStatus.SetField(0, Cls + ' has a Destroy already')
+    else
+      FStatus.SetField(0, Cls + ' has a Create already');
+    Exit;
+  end;
+  ApplySourceEdits(D, Edits);
+end;
+
+function SigText(const ASig: TMethodSig): string;
+var
+  I: Int;
+begin
+  Result := ASig.Name + '(';
+  for I := 0 to ASig.Params.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + '; ';
+    Result := Result + ASig.Params[I];
+  end;
+  Result := Result + ')';
+  if ASig.ResultType <> '' then
+    Result := Result + ': ' + ASig.ResultType;
+end;
+
+procedure THexagramWindow.ShowOverrideMethods();
+var
+  D: TEditorDoc;
+  Items: TChooserItems;
+  It: TChooserItem;
+  I: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  FOverrides := OverridableMethods(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), UnitFinder());
+  if FOverrides.Count = 0 then
+  begin
+    FStatus.SetField(0, 'No methods to override');
+    Exit;
+  end;
+  Items := TChooserItems.Create();
+  SetLength(It.Positions, 0);
+  It.Icon := Icon('method');
+  if FOverrides.Count > 1 then
+  begin
+    It.Text := 'All methods';
+    It.Detail := IntToStr(FOverrides.Count) + ' methods';
+    It.Key := 'override:-1';
+    Items.Add(It);
+  end;
+  for I := 0 to FOverrides.Count - 1 do
+  begin
+    It.Text := SigText(FOverrides[I]);
+    It.Detail := FOverrides[I].Owner;
+    It.Key := 'override:' + IntToStr(I);
+    Items.Add(It);
+  end;
+  ShowChooser('Override Methods', '',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Text)) >= 0) then
+          Result.Add(C);
+    end);
+end;
+
+{ The chosen override (AIndex in FOverrides; -1 for all). }
+procedure THexagramWindow.OverrideChosen(AIndex: Int);
+var
+  D: TEditorDoc;
+  Chosen: TList<TMethodSig>;
+  I: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or (FOverrides = nil) or (AIndex >= FOverrides.Count) then
+    Exit;
+  Chosen := TList<TMethodSig>.Create();
+  if AIndex < 0 then
+    for I := 0 to FOverrides.Count - 1 do
+      Chosen.Add(FOverrides[I])
+  else
+    Chosen.Add(FOverrides[AIndex]);
+  ApplySourceEdits(D, OverrideMethods(TreeOf(D), D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), Chosen));
+  if Chosen.Count = 1 then
+    FStatus.SetField(0, 'Overrode ' + Chosen[0].Name)
+  else
+    FStatus.SetField(0, 'Overrode ' + IntToStr(Chosen.Count) + ' methods');
+end;
+
+procedure THexagramWindow.ImplementMethodsAtCaret();
+var
+  D: TEditorDoc;
+  Sigs: TList<TMethodSig>;
+  At: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  Sigs := UnimplementedMethods(D.Path, D.Editor.Text, At, UnitFinder());
+  if Sigs.Count = 0 then
+  begin
+    FStatus.SetField(0, 'No methods to implement');
+    Exit;
+  end;
+  ApplySourceEdits(D, ImplementMethods(TreeOf(D), D.Editor.Text, At, Sigs));
+  if Sigs.Count = 1 then
+    FStatus.SetField(0, 'Implemented 1 method')
+  else
+    FStatus.SetField(0, 'Implemented ' + IntToStr(Sigs.Count) + ' methods');
+end;
+
+procedure THexagramWindow.ClassCompletionAtCaret();
+var
+  D: TEditorDoc;
+  Edits: TList<TSourceEdit>;
+  At: Int;
+  Cls: string;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  Cls := ClassNameAt(TreeOf(D), At);
+  if Cls = '' then
+  begin
+    FStatus.SetField(0, 'Class Completion: not in a class');
+    Exit;
+  end;
+  Edits := ClassCompletion(TreeOf(D), D.Editor.Text, At);
+  if Edits.Count = 0 then
+  begin
+    FStatus.SetField(0, 'Nothing to complete in ' + Cls);
+    Exit;
+  end;
+  ApplySourceEdits(D, Edits);
+  FStatus.SetField(0, 'Completed ' + Cls);
+end;
+
+{ ------------------------------------------------------------------------
+  Live templates. }
+
+function THexagramWindow.TemplateKey(const E: TKeyEvent): Boolean;
+begin
+  Result := False;
+  if (E.Key = kcEscape) and (FTplStops <> nil) then
+  begin
+    { Ends the template; the key goes on (closing a popup). }
+    FTplStops := nil;
+    Exit(False);
+  end;
+  if (E.Key <> kcTab) or (E.Modifiers <> []) then
+    Exit;
+  if (FTplStops <> nil) and (FEditors.Active() <> nil) and (FEditors.Active().Path = FTplPath) then
+  begin
+    CloseCompletion();
+    NextTemplateStop();
+    Exit(True);
+  end;
+  FTplStops := nil;
+  if ExpandAbbreviationAtCaret() then
+  begin
+    CloseCompletion();
+    Result := True;
+  end;
+end;
+
+{ The indentation of the line holding AOffset. }
+function LineIndent(const AText: string; AOffset: Int): string;
+var
+  S, E: Int;
+begin
+  S := AOffset;
+  while (S > 0) and (AText[S - 1] <> 10) do
+    S := S - 1;
+  E := S;
+  while (E < Length(AText)) and ((AText[E] = 32) or (AText[E] = 9)) do
+    E := E + 1;
+  Result := Copy(AText, S, E - S);
+end;
+
+function THexagramWindow.ExpandAbbreviationAtCaret(): Boolean;
+var
+  D: TEditorDoc;
+  Text, Word: string;
+  At, S: Int;
+  T: TLiveTemplate;
+begin
+  Result := False;
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) or (D.Editor.SelectedText() <> '') then
+    Exit;
+  Text := D.Editor.Text;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  S := At;
+  while (S > 0) and IsWordByte(Text[S - 1]) do
+    S := S - 1;
+  if (S = At) or ((S > 0) and (Text[S - 1] = Ord('.'))) then
+    Exit;
+  Word := Copy(Text, S, At - S);
+  if not FindTemplate(PascalTemplates(), Word, T) then
+    Exit;
+  ApplyExpansion(D, S, At, ExpandTemplate(T, LineIndent(Text, S), ''));
+  Result := True;
+end;
+
+{ AExpansion in place of AStart..AEnd as one undo step; the first stop
+  selected. }
+procedure THexagramWindow.ApplyExpansion(ADoc: TEditorDoc; AStart, AEnd: Int; const AExpansion: TExpansion);
+var
+  E: TCodeEditor;
+  Text: string;
+  St: TTemplateStop;
+  I: Int;
+begin
+  E := ADoc.Editor;
+  Text := E.Text;
+  E.Document.BeginGroup();
+  try
+    E.SetSelection(PosOfOffset(Text, AStart), PosOfOffset(Text, AEnd));
+    E.ReplaceSelection(AExpansion.Text);
+  finally
+    E.Document.EndGroup();
+  end;
+  FTplStops := TList<TTemplateStop>.Create();
+  for St in AExpansion.Stops do
+    FTplStops.Add(St);
+  for I := 0 to FTplStops.Count - 1 do
+  begin
+    St := FTplStops[I];
+    St.Offset := St.Offset + AStart;
+    FTplStops[I] := St;
+  end;
+  FTplPath := ADoc.Path;
+  FTplIndex := -1;
+  NextTemplateStop();
+end;
+
+{ The next stop selected; what was typed at the stop before moves the
+  ones after it.  The last (the template's end) ends it. }
+procedure THexagramWindow.NextTemplateStop();
+var
+  D: TEditorDoc;
+  Text: string;
+  Delta, J: Int;
+  St: TTemplateStop;
+begin
+  D := FEditors.Active();
+  if (D = nil) or (FTplStops = nil) or (D.Path <> FTplPath) then
+  begin
+    FTplStops := nil;
+    Exit;
+  end;
+  Text := D.Editor.Text;
+  if FTplIndex >= 0 then
+  begin
+    Delta := Length(Text) - FTplLength;
+    for J := FTplIndex + 1 to FTplStops.Count - 1 do
+    begin
+      St := FTplStops[J];
+      St.Offset := St.Offset + Delta;
+      FTplStops[J] := St;
+    end;
+  end;
+  FTplIndex := FTplIndex + 1;
+  St := FTplStops[FTplIndex];
+  D.Editor.SetSelection(PosOfOffset(Text, St.Offset), PosOfOffset(Text, St.Offset + St.Length));
+  FTplLength := Length(Text);
+  if FTplIndex >= FTplStops.Count - 1 then
+    FTplStops := nil;
+end;
+
+procedure THexagramWindow.ShowLiveTemplates(ASurround: Boolean);
+var
+  D: TEditorDoc;
+  Items: TChooserItems;
+  It: TChooserItem;
+  T: TLiveTemplate;
+  Title: string;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not IsPascalPath(D.Path) then
+    Exit;
+  Items := TChooserItems.Create();
+  SetLength(It.Positions, 0);
+  It.Icon := Icon('intentionBulb');
+  for T in PascalTemplates() do
+    if not ASurround or T.Surrounds then
+    begin
+      It.Text := T.Abbreviation;
+      It.Detail := T.Description;
+      if ASurround then
+        It.Key := 'surround:' + T.Abbreviation
+      else
+        It.Key := 'template:' + T.Abbreviation;
+      Items.Add(It);
+    end;
+  Title := 'Insert Live Template';
+  if ASurround then
+    Title := 'Surround With';
+  ShowChooser(Title, '',
+    function (const APattern: string): TChooserItems
+    var
+      C: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for C in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(C.Text + ' ' + C.Detail)) >= 0) then
+          Result.Add(C);
+    end, False);
+end;
+
+procedure THexagramWindow.InsertLiveTemplate(const AAbbreviation: string);
+var
+  D: TEditorDoc;
+  T: TLiveTemplate;
+  S, E: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not FindTemplate(PascalTemplates(), AAbbreviation, T) then
+    Exit;
+  S := OffsetOfPos(D.Editor, D.Editor.Anchor);
+  E := OffsetOfPos(D.Editor, D.Editor.Caret);
+  if S > E then
+  begin
+    S := S + E;
+    E := S - E;
+    S := S - E;
+  end;
+  ApplyExpansion(D, S, E, ExpandTemplate(T, LineIndent(D.Editor.Text, S), ''));
+end;
+
+{ The selection's lines (the caret's line without one) in the template. }
+procedure THexagramWindow.SurroundWith(const AAbbreviation: string);
+var
+  D: TEditorDoc;
+  T: TLiveTemplate;
+  First, Last: TCodePos;
+  S, E: Int;
+  Text: string;
+begin
+  D := FEditors.Active();
+  if (D = nil) or D.ReadOnly or not FindTemplate(PascalTemplates(), AAbbreviation, T) then
+    Exit;
+  First := D.Editor.Anchor;
+  Last := D.Editor.Caret;
+  if (Last.Line < First.Line) or ((Last.Line = First.Line) and (Last.Col < First.Col)) then
+  begin
+    First := D.Editor.Caret;
+    Last := D.Editor.Anchor;
+  end;
+  { A selection ending at a line's start leaves that line out. }
+  if (Last.Col = 0) and (Last.Line > First.Line) then
+    Last := CodePos(Last.Line - 1, 0);
+  Text := D.Editor.Text;
+  S := OffsetOfPos(D.Editor, CodePos(First.Line, 0));
+  E := OffsetOfPos(D.Editor, CodePos(Last.Line, 0));
+  while (E < Length(Text)) and (Text[E] <> 10) do
+    E := E + 1;
+  ApplyExpansion(D, S, E, SurroundLines(T, Copy(Text, S, E - S)));
+end;
+
+{ Quick Documentation: the declaration of the name at the caret as
+  written, where it is declared, and the comment before it, under the
+  caret until it moves. }
+procedure THexagramWindow.ShowQuickDocumentation();
+var
+  D: TEditorDoc;
+  Doc: TDocumentation;
+begin
+  CloseQuickDocumentation();
+  CloseQuickDefinition();
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Doc := DocumentationAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), UnitFinder());
+  if not Doc.Ok then
+  begin
+    FStatus.SetField(0, 'No documentation found');
+    Exit;
+  end;
+  FQuickDoc := TQuickDocPopup.Create(Doc);
+  ShowPopup(FQuickDoc, AnchorAt(D, OffsetOfPos(D.Editor, D.Editor.Caret)), plBelow);
+end;
+
+procedure THexagramWindow.CloseQuickDocumentation();
+begin
+  if QuickDocumentation() <> nil then
+    FQuickDoc.Close();
+  FQuickDoc := nil;
+end;
+
+function THexagramWindow.QuickDefinition(): TQuickDefinitionPopup;
+begin
+  Result := nil;
+  if (FQuickDef <> nil) and FQuickDef.IsOpen() then
+    Result := FQuickDef;
+end;
+
+procedure THexagramWindow.ShowQuickDefinition();
+var
+  D: TEditorDoc;
+  Def: TDefinition;
+begin
+  CloseQuickDefinition();
+  CloseQuickDocumentation();
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  Def := DefinitionAt(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret), UnitFinder());
+  if not Def.Ok then
+  begin
+    FStatus.SetField(0, 'No definition found');
+    Exit;
+  end;
+  FQuickDef := TQuickDefinitionPopup.Create(Def);
+  ShowPopup(FQuickDef, AnchorAt(D, OffsetOfPos(D.Editor, D.Editor.Caret)), plBelow);
+end;
+
+procedure THexagramWindow.CloseQuickDefinition();
+begin
+  if QuickDefinition() <> nil then
+    FQuickDef.Close();
+  FQuickDef := nil;
+end;
+
+function THexagramWindow.FileProblems(ADoc: TEditorDoc): TList<TDiagnostic>;
+var
+  I, J: Int;
+  Errs: TList<TSyntaxError>;
+  At: TCodePos;
+  Dg, T: TDiagnostic;
+begin
+  Result := TList<TDiagnostic>.Create();
+  for I := 0 to FProblems.Count - 1 do
+    if FProblems[I].Path = ADoc.Path then
+      Result.Add(FProblems[I]);
+  if FSyntaxErrors.TryGetValue(ADoc.Path, Errs) then
+    for I := 0 to Errs.Count - 1 do
+    begin
+      At := PosOfOffset(ADoc.Editor.Text, Errs[I].Offset);
+      Dg.Severity := dsError;
+      Dg.Message := Errs[I].Message;
+      Dg.Path := ADoc.Path;
+      Dg.Unit_ := '';
+      Dg.Line := At.Line;
+      Dg.Col := At.Col;
+      Result.Add(Dg);
+    end;
+  { In text order (an insertion sort: a file has few). }
+  for I := 1 to Result.Count - 1 do
+  begin
+    T := Result[I];
+    J := I - 1;
+    while (J >= 0) and ((Result[J].Line > T.Line) or ((Result[J].Line = T.Line) and (Result[J].Col > T.Col))) do
+    begin
+      Result[J + 1] := Result[J];
+      J := J - 1;
+    end;
+    Result[J + 1] := T;
+  end;
+end;
+
+procedure THexagramWindow.RefreshProblemsPanel();
+var
+  D: TEditorDoc;
+begin
+  if FProblemsPanel = nil then
+    Exit;
+  D := FEditors.Active();
+  if D = nil then
+    FProblemsPanel.ShowFile('', TList<TDiagnostic>.Create())
+  else
+    FProblemsPanel.ShowFile(D.Path, FileProblems(D));
+end;
+
 { Code > Comment with Block Comment: the selection wrapped in a comment
   or unwrapped, still selected; with none, an empty comment at the
   caret. }
@@ -1483,6 +2907,51 @@ begin
   FSelLastStart := NS;
   FSelLastEnd := NE;
   D.Editor.SetSelection(PosOfOffset(D.Editor.Text, NS), PosOfOffset(D.Editor.Text, NE));
+end;
+
+procedure THexagramWindow.AddCaretsToLineEnds();
+var
+  D: TEditorDoc;
+  A, B: TCodePos;
+  I, Last: Int;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  A := D.Editor.Anchor;
+  B := D.Editor.Caret;
+  if B < A then
+  begin
+    A := D.Editor.Caret;
+    B := D.Editor.Anchor;
+  end;
+  Last := B.Line;
+  { A selection ending at a line's start does not take that line. }
+  if (B.Col = 0) and (B.Line > A.Line) then
+    Last := Last - 1;
+  D.Editor.SetCaret(A.Line, Length(D.Editor.Line(A.Line)));
+  for I := A.Line + 1 to Last do
+    D.Editor.AddCaret(CodePos(I, Length(D.Editor.Line(I))), CodePos(I, Length(D.Editor.Line(I))));
+end;
+
+procedure THexagramWindow.CloneCaret(ADelta: Int);
+var
+  D: TEditorDoc;
+  P: TCodePos;
+  Line: Int;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  if ADelta < 0 then
+    P := D.Editor.CaretPos(0)
+  else
+    P := D.Editor.CaretPos(D.Editor.CaretCount() - 1);
+  Line := P.Line + ADelta;
+  if (Line < 0) or (Line >= D.Editor.LineCount()) then
+    Exit;
+  P := CodePos(Line, MinI(Int32(P.Col), Int32(Length(D.Editor.Line(Line)))));
+  D.Editor.AddCaret(P, P);
 end;
 
 procedure THexagramWindow.NarrowSelection();
@@ -1723,9 +3192,9 @@ begin
   if (FIndex = nil) or not SourceText(APath, Text) then
     Exit;
   T := FindDeclaration(APath, Text, AOffset,
-    function (const AUnit: string; out P, AT: string): Boolean
+    function (const AFrom, AUnit: string; out P, AT: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, P, AT);
+      Result := Self.UnitSource(AFrom, AUnit, P, AT);
     end);
   if not T.Found then
   begin
@@ -1772,9 +3241,9 @@ begin
   Text := D.Editor.Text;
   At := OffsetOfPos(D.Editor, D.Editor.Caret);
   T := FindDeclaration(D.Path, Text, At,
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   if not T.Found then
   begin
@@ -1822,9 +3291,9 @@ begin
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
   T := SuperMethod(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   if not T.Found then
   begin
@@ -1867,9 +3336,9 @@ begin
     E := E + 1;
   AName := Copy(Text, S, E - S);
   T := FindDeclaration(D.Path, Text, At,
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   if (AName = '') or not T.Found then
   begin
@@ -1878,7 +3347,7 @@ begin
   end;
   { The declaration's own spelling. }
   DeclText := Text;
-  if (T.Path = D.Path) or UnitSource(ChangeFileExt(BaseName(T.Path), ''), T.Path, DeclText) then
+  if (T.Path = D.Path) or SourceText(T.Path, DeclText) then
   begin
     E := T.Offset;
     while (E < Length(DeclText)) and IsWordByte(DeclText[E]) do
@@ -1905,6 +3374,291 @@ begin
             Result := False;
         end;
     end);
+end;
+
+{ --- File > Local History ------------------------------------------------- }
+
+function THexagramWindow.HistoryDialog(): TLocalHistoryDialog;
+begin
+  Result := FHistoryDialog;
+end;
+
+{ Keep APath's editor text as a revision (not a library's). }
+procedure THexagramWindow.RecordRevision(const APath, ACaption: string);
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.DocOf(APath);
+  if (D = nil) or D.ReadOnly then
+    Exit;
+  try
+    FLocalHistory.Add(APath, D.Editor.Text, ACaption, FClock());
+  except
+    on E: EFileError do
+      ;
+  end;
+end;
+
+procedure THexagramWindow.ShowLocalHistory(const APath: string; ARevisionId: Int);
+var
+  D: TEditorDoc;
+  Revs: TList<TRevision>;
+  I: Int;
+begin
+  D := FEditors.DocOf(APath);
+  if (D = nil) or D.ReadOnly or (FHistoryDialog <> nil) then
+    Exit;
+  FHistoryDialog := TLocalHistoryDialog.Create(APath, D.Editor.Text, FLocalHistory);
+  if ARevisionId >= 0 then
+  begin
+    Revs := FLocalHistory.Revisions(APath);
+    for I := 0 to Revs.Count - 1 do
+      if Revs[I].Id = ARevisionId then
+        FHistoryDialog.Choose(I);
+  end;
+  FHistoryDialog.OnRevert := procedure [Weak Self] (const AText: string)
+    begin
+      if Self <> nil then
+        Self.RevertTo(APath, AText);
+    end;
+  FHistoryDialog.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if Self <> nil then
+        Self.FHistoryDialog := nil;
+    end;
+  FHistoryDialog.ShowIn(Self);
+end;
+
+{ Put AText in APath's editor as one undo step, keeping the text it had
+  as a revision first. }
+procedure THexagramWindow.RevertTo(const APath, AText: string);
+var
+  D: TEditorDoc;
+  Old: string;
+  Head, Tail: Int;
+  Edits: TList<TSourceEdit>;
+begin
+  D := FEditors.DocOf(APath);
+  if (D = nil) or D.ReadOnly then
+    Exit;
+  Old := D.Editor.Text;
+  if Old = AText then
+    Exit;
+  RecordRevision(APath, 'Before revert');
+  { Only the part that differs is replaced, so the caret stays put. }
+  Head := 0;
+  while (Head < Length(Old)) and (Head < Length(AText)) and (Old[Head] = AText[Head]) do
+    Head := Head + 1;
+  Tail := 0;
+  while (Tail < Length(Old) - Head) and (Tail < Length(AText) - Head) and
+    (Old[Length(Old) - 1 - Tail] = AText[Length(AText) - 1 - Tail]) do
+    Tail := Tail + 1;
+  Edits := TList<TSourceEdit>.Create();
+  Edits.Add(SourceEdit(Head, Length(Old) - Head - Tail, Copy(AText, Head, Length(AText) - Head - Tail)));
+  ApplySourceEdits(D, Edits);
+end;
+
+procedure THexagramWindow.ShowRecentChanges();
+var
+  Items: TChooserItems;
+  It: TChooserItem;
+  C: TRecentChange;
+begin
+  Items := TChooserItems.Create();
+  SetLength(It.Positions, 0);
+  It.Icon := Icon('history');
+  for C in FLocalHistory.RecentChanges(100) do
+  begin
+    It.Text := BaseName(C.Path);
+    It.Detail := RevisionTime(C.Revision.Time) + '  ' + C.Revision.Caption;
+    It.Key := 'history:' + IntToStr(C.Revision.Id) + ':' + C.Path;
+    Items.Add(It);
+  end;
+  ShowChooser('Recent Changes', '',
+    function (const APattern: string): TChooserItems
+    var
+      X: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for X in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(X.Text + ' ' + X.Detail)) >= 0) then
+          Result.Add(X);
+    end, False);
+end;
+
+{ --- Refactor > Rename ---------------------------------------------------- }
+
+function THexagramWindow.RenameDialog(): TRenameDialog;
+begin
+  Result := FRenameDialog;
+end;
+
+{ APath's text: its editor's when it is open, else the file's. }
+function THexagramWindow.FileTextOf(const APath: string; out AText: string): Boolean;
+begin
+  Result := True;
+  if FEditors.DocOf(APath) <> nil then
+    AText := FEditors.DocOf(APath).Editor.Text
+  else
+    try
+      AText := FFs.ReadText(APath);
+    except
+      on E: EFileError do
+        Result := False;
+    end;
+end;
+
+{ A library's or the toolchain's source: never renamed in. }
+function THexagramWindow.OutsideProject(const APath: string): Boolean;
+begin
+  Result := IsLibraryPath(FProject, APath) or InToolchain(APath);
+end;
+
+{ Shift+F6: the dialog for the name at the caret, or why it cannot be
+  renamed in the status bar. }
+procedure THexagramWindow.RenameAtCaret();
+var
+  D: TEditorDoc;
+  Name, Kind, Why, What, Path: string;
+  At: Int;
+begin
+  D := FEditors.Active();
+  if (D = nil) or not IsPascalPath(D.Path) then
+    Exit;
+  if FIndex = nil then
+  begin
+    FStatus.SetField(0, 'Indexing: rename is available when it is done');
+    Exit;
+  end;
+  At := OffsetOfPos(D.Editor, D.Editor.Caret);
+  Path := D.Path;
+  Why := RenameSubject(FIndex, Path, D.Editor.Text, At,
+    function [Weak Self] (const APath: string; out AText: string): Boolean
+    begin
+      Result := (Self <> nil) and Self.FileTextOf(APath, AText);
+    end,
+    function [Weak Self] (const APath: string): Boolean
+    begin
+      Result := (Self = nil) or Self.OutsideProject(APath);
+    end, Name, Kind);
+  if Why <> '' then
+  begin
+    FStatus.SetField(0, Why);
+    Exit;
+  end;
+  What := Name;
+  if Kind <> '' then
+    What := Kind + ' ' + Name;
+  FRenameDialog := TRenameDialog.Create(What, Name);
+  FRenameDialog.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    var
+      NewName: string;
+    begin
+      if (Self = nil) or (Self.FRenameDialog = nil) then
+        Exit;
+      NewName := Self.FRenameDialog.NewName();
+      Self.FRenameDialog := nil;
+      if AResult = drOK then
+        Self.DoRename(Path, At, NewName, False)
+      else if AResult = drYes then
+        Self.DoRename(Path, At, NewName, True);
+    end;
+  FRenameDialog.ShowIn(Self);
+end;
+
+procedure THexagramWindow.DoRename(const APath: string; AOffset: Int; const ANewName: string; APreview: Boolean);
+var
+  Text, Summary: string;
+  Plan: TRenamePlan;
+begin
+  if not FileTextOf(APath, Text) then
+    Exit;
+  Plan := PlanRename(FIndex, APath, Text, AOffset, ANewName,
+    function [Weak Self] (const P: string; out AText: string): Boolean
+    begin
+      Result := (Self <> nil) and Self.FileTextOf(P, AText);
+    end,
+    function [Weak Self] (const P: string): Boolean
+    begin
+      Result := (Self = nil) or Self.OutsideProject(P);
+    end);
+  if not Plan.Ok then
+  begin
+    FStatus.SetField(0, Plan.Problem);
+    Exit;
+  end;
+  if not APreview then
+  begin
+    ApplyRename(Plan);
+    Exit;
+  end;
+  Summary := 'Rename ' + Plan.OldName + ' to ' + Plan.NewName + ': ' + IntToStr(Plan.Hits.Count) + ' places in ' +
+    IntToStr(Plan.Offsets.Count) + ' files';
+  if Plan.Offsets.Count = 1 then
+    Summary := 'Rename ' + Plan.OldName + ' to ' + Plan.NewName + ': ' + IntToStr(Plan.Hits.Count) +
+      ' places in 1 file';
+  ShowBottom(0);
+  FFind.ShowHits(Plan.Hits, Summary);
+  FFind.OfferAction('Do Refactor', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ApplyRename(Plan);
+    end);
+end;
+
+{ Every file the plan names: an open one in its editor (one undo step),
+  any other written; the index follows. }
+procedure THexagramWindow.ApplyRename(const APlan: TRenamePlan);
+var
+  Path, Text: string;
+  Doc: TEditorDoc;
+  E: TCodeEditor;
+  Offs: TList<Int>;
+  I, Caret, Shift, Places: Int;
+begin
+  Places := 0;
+  for Path in APlan.Offsets.Keys() do
+  begin
+    Offs := APlan.Offsets[Path];
+    Places := Places + Offs.Count;
+    Doc := FEditors.DocOf(Path);
+    if Doc <> nil then
+    begin
+      E := Doc.Editor;
+      Caret := OffsetOfPos(E, E.Caret);
+      Shift := 0;
+      E.Document.BeginGroup();
+      try
+        for I := Offs.Count - 1 downto 0 do
+        begin
+          Text := E.Text;
+          E.SetSelection(PosOfOffset(Text, Offs[I]), PosOfOffset(Text, Offs[I] + Length(APlan.OldName)));
+          E.ReplaceSelection(APlan.NewName);
+          if Offs[I] < Caret then
+            Shift := Shift + Length(APlan.NewName) - Length(APlan.OldName);
+        end;
+      finally
+        E.Document.EndGroup();
+      end;
+      Text := E.Text;
+      E.SetSelection(PosOfOffset(Text, Caret + Shift), PosOfOffset(Text, Caret + Shift));
+      if FIndex <> nil then
+        FIndex.Update(Path, Text);
+    end
+    else if FileTextOf(Path, Text) then
+    begin
+      Text := RenamedText(Text, APlan, Path);
+      FFs.WriteText(Path, Text);
+      if FIndex <> nil then
+        FIndex.Update(Path, Text);
+    end;
+  end;
+  if APlan.Offsets.Count = 1 then
+    FStatus.SetField(0, 'Renamed ' + APlan.OldName + ' to ' + APlan.NewName + ': ' + IntToStr(Places) +
+      ' places in 1 file')
+  else
+    FStatus.SetField(0, 'Renamed ' + APlan.OldName + ' to ' + APlan.NewName + ': ' + IntToStr(Places) +
+      ' places in ' + IntToStr(APlan.Offsets.Count) + ' files');
 end;
 
 { Alt+F7: the usages in the Find tool window. }
@@ -1969,30 +3723,45 @@ begin
   Result := False;
 end;
 
-function THexagramWindow.UnitSource(const AUnitName: string; out APath, AText: string): Boolean;
+function THexagramWindow.UnitSource(const AFromPath, AUnitName: string; out APath, AText: string): Boolean;
 var
-  I, J: Int;
-  B, N: string;
+  I, J, Best, Shared: Int;
+  B, N, Found: string;
   Names: array of string;
 begin
   Result := False;
   N := LowerCase(AUnitName);
+  { The project's file of that name nearest AFromPath: its own module's
+    when several modules have one (hx.core.paths SharedDirs). }
+  Found := '';
+  Best := -1;
   for I := 0 to FFiles.Count - 1 do
   begin
     B := LowerCase(BaseName(FFiles[I].Path));
     if (B = N + '.pas') or (B = N + '.pp') then
     begin
-      APath := FFiles[I].Path;
-      if FEditors.DocOf(APath) <> nil then
-        AText := FEditors.DocOf(APath).Editor.Text
-      else
-        try
-          AText := FFs.ReadText(APath);
-        except
-          on E: EFileError do
-            Continue;
-        end;
+      Shared := SharedDirs(FFiles[I].Path, AFromPath);
+      if Shared > Best then
+      begin
+        Best := Shared;
+        Found := FFiles[I].Path;
+      end;
+    end;
+  end;
+  if Found <> '' then
+  begin
+    APath := Found;
+    if FEditors.DocOf(APath) <> nil then
+    begin
+      AText := FEditors.DocOf(APath).Editor.Text;
       Exit(True);
+    end;
+    try
+      AText := FFs.ReadText(APath);
+      Exit(True);
+    except
+      on E: EFileError do
+        Result := False;
     end;
   end;
   { Then the compiler's own units, as its loader looks for them. }
@@ -2106,9 +3875,9 @@ begin
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
   T := FindDeclaration(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   if not T.Found then
   begin
@@ -2118,7 +3887,7 @@ begin
   end;
   if T.Path = D.Path then
     Text := D.Editor.Text
-  else if not UnitSource(ChangeFileExt(BaseName(T.Path), ''), T.Path, Text) then
+  else if not SourceText(T.Path, Text) then
     Exit;
   P := PosOfOffset(Text, T.Offset);
   Jump(T.Path, P.Line, P.Col);
@@ -2240,9 +4009,9 @@ begin
   if (D = nil) or not IsPascalPath(D.Path) then
     Exit;
   T := FindDeclaration(D.Path, D.Editor.Text, OffsetOfPos(D.Editor, D.Editor.Caret),
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
-      Result := Self.UnitSource(AUnit, APath, AText);
+      Result := Self.UnitSource(AFrom, AUnit, APath, AText);
     end);
   if not T.Found then
   begin
@@ -2356,6 +4125,8 @@ begin
       N := N + 1;
     end;
   ADoc.Editor.SetProblems(P);
+  if FEditors.Active() = ADoc then
+    RefreshProblemsPanel();
 end;
 
 procedure THexagramWindow.UpdateToolButtons();
@@ -2367,6 +4138,7 @@ begin
   FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
   FDebugButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 3);
   FTestsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 4);
+  FProblemsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 6);
 end;
 
 procedure THexagramWindow.ShowSidePage(APage: Int);
@@ -2641,14 +4413,120 @@ begin
   StoreSession();
 end;
 
-{ Breakpoint dots, and the execution point's arrow and line. }
+{ The run markers that apply where ADoc is (hx.lang.runmarkers): a
+  program's in its application module's main source, the tests' under a
+  module's test root; their lines in ALines. }
+function THexagramWindow.RunMarkersOf(ADoc: TEditorDoc; ALines: TList<Int>): TList<TRunMarker>;
+var
+  M: TModule;
+  R: TRunMarker;
+  Text: string;
+begin
+  Result := TList<TRunMarker>.Create();
+  if (ADoc = nil) or not IsPascalPath(ADoc.Path) then
+    Exit;
+  M := FProject.FindModule(OwnerOf(FProject, ADoc.Path));
+  if M = nil then
+    Exit;
+  Text := ADoc.Editor.Text;
+  for R in RunMarkers(TreeOf(ADoc)) do
+    if ((R.Kind = rmProgram) and (M.Kind = mkApplication) and (M.MainSource <> '') and
+      (ADoc.Path = JoinPath(M.SourceRoot, M.MainSource))) or
+      ((R.Kind <> rmProgram) and (M.TestRoot <> '') and StartsStr(M.TestRoot + '/', ADoc.Path)) then
+    begin
+      Result.Add(R);
+      ALines.Add(PosOfOffset(Text, R.Offset).Line);
+    end;
+end;
+
+function THexagramWindow.HasRunGlyph(const APath: string; ALine: Int): Boolean;
+var
+  Lines: TList<Int>;
+begin
+  Lines := TList<Int>.Create();
+  RunMarkersOf(FEditors.DocOf(APath), Lines);
+  Result := Lines.IndexOf(ALine) >= 0;
+end;
+
+{ A click on a run glyph: Run and Debug for a program (each of its
+  module's configurations), Run for a test class or a test. }
+procedure THexagramWindow.OfferRun(const APath: string; ALine: Int);
+var
+  Lines: TList<Int>;
+  Markers: TList<TRunMarker>;
+  R: TRunMarker;
+  M: TModule;
+  I: Int;
+  Items: TChooserItems;
+  It: TChooserItem;
+  C: TRunConfig;
+begin
+  Lines := TList<Int>.Create();
+  Markers := RunMarkersOf(FEditors.DocOf(APath), Lines);
+  I := Lines.IndexOf(ALine);
+  if I < 0 then
+    Exit;
+  R := Markers[I];
+  M := FProject.FindModule(OwnerOf(FProject, APath));
+  Items := TChooserItems.Create();
+  SetLength(It.Positions, 0);
+  It.Detail := '';
+  if R.Kind = rmProgram then
+  begin
+    for C in RunConfigs() do
+      if C.Module = M.Name then
+      begin
+        It.Text := 'Run ''' + C.Name + '''';
+        It.Key := 'run:' + C.Name;
+        It.Icon := Icon('run');
+        Items.Add(It);
+        It.Text := 'Debug ''' + C.Name + '''';
+        It.Key := 'debug:' + C.Name;
+        It.Icon := Icon('debug');
+        Items.Add(It);
+      end;
+  end
+  else
+  begin
+    It.Text := 'Run ''' + R.Name + '''';
+    It.Key := 'test:' + M.Name + ':' + R.Name;
+    It.Icon := Icon('run');
+    Items.Add(It);
+  end;
+  ShowChooser('Run', '',
+    function (const APattern: string): TChooserItems
+    var
+      X: TChooserItem;
+    begin
+      Result := TChooserItems.Create();
+      for X in Items do
+        if (APattern = '') or (Pos(LowerCase(APattern), LowerCase(X.Text)) >= 0) then
+          Result.Add(X);
+    end);
+end;
+
+{ The tests of AModule that AFilter names (a class, or Class.Test). }
+procedure THexagramWindow.RunTestsMatching(const AModule, AFilter: string);
+var
+  M: TModule;
+begin
+  M := FProject.FindModule(AModule);
+  if M = nil then
+    Exit;
+  FEditors.SaveAll();
+  ShowBottom(4);
+  FTests.RunMatching(M, AFilter);
+end;
+
+{ Breakpoint dots, run glyphs, and the execution point's arrow and line. }
 procedure THexagramWindow.RefreshDecorations(const APath: string);
 var
   Doc: TEditorDoc;
   Lines: TList<Int>;
   A: TLineDecorations;
   I, N: Int;
-  Red, Blue: TColor;
+  Red, Blue, Green: TColor;
+  RunLines: TList<Int>;
 begin
   Doc := FEditors.DocOf(APath);
   if Doc = nil then
@@ -2656,17 +4534,29 @@ begin
   Red := TColor.FromHex('#db3b4b');
   Blue := TColor.FromHex('#3574f0');
   Lines := FBreakpoints.Lines(APath);
-  N := Lines.Count;
+  RunLines := TList<Int>.Create();
+  RunMarkersOf(Doc, RunLines);
+  N := Lines.Count + RunLines.Count;
   if (FExecPath = APath) and (FExecLine >= 0) then
     N := N + 1;
   SetLength(A, N);
+  if CurrentTheme().Dark then
+    Green := TColor.FromHex('#5fb865')
+  else
+    Green := TColor.FromHex('#208a3c');
+  for I := 0 to RunLines.Count - 1 do
+    A[Lines.Count + I] := LineDecoration(RunLines[I], ggRun, Green, TColor.FromHex('#00000000'));
   { A conditional breakpoint is amber. }
   for I := 0 to Lines.Count - 1 do
     if FBreakpoints.Condition(APath, Lines[I]) <> '' then
       A[I] := LineDecoration(Lines[I], ggDot, TColor.FromHex('#e5a50a'), TColor.FromHex('#00000000'))
     else
       A[I] := LineDecoration(Lines[I], ggDot, Red, TColor.FromHex('#00000000'));
-  if N > Lines.Count then
+  { Stopped where the program raised: the line in red. }
+  if (FDebug.Session() <> nil) and (FDebug.Session().State = dbsPaused) and
+    (FDebug.Session().StopReason = 'exception') then
+    Blue := Red;
+  if (FExecPath = APath) and (FExecLine >= 0) then
     A[N - 1] := LineDecoration(FExecLine, ggArrow, Blue, Blue.WithAlpha(48));
   Doc.Editor.SetDecorations(A);
 end;
@@ -2770,6 +4660,10 @@ begin
       if Self <> nil then
         Result := Self.HoverValue(Path, APos, AFrom, ATo);
     end;
+  FNotesPath := D.Path;
+  { Stopped where the program raised: the exception after the line. }
+  if (S.StopReason = 'exception') and (S.StopText <> '') then
+    D.Editor.SetLineNote(FExecLine, Shortened(S.StopText));
   Vars := LocalValues(S);
   if Vars.Count = 0 then
     Exit;
@@ -2809,8 +4703,10 @@ begin
       Notes[Line] := Names[I].Name + ' = ' + Shortened(V);
   end;
   for Line in Notes.Keys() do
-    D.Editor.SetLineNote(Line, Notes[Line]);
-  FNotesPath := D.Path;
+    if (Line = FExecLine) and (S.StopReason = 'exception') and (S.StopText <> '') then
+      D.Editor.SetLineNote(Line, Shortened(S.StopText) + '; ' + Notes[Line])
+    else
+      D.Editor.SetLineNote(Line, Notes[Line]);
 end;
 
 { Paused, the value of the expression under the pointer in the stopped
@@ -3063,7 +4959,8 @@ begin
   SortByScore(Result, Scores);
 end;
 
-procedure THexagramWindow.ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider);
+procedure THexagramWindow.ShowChooser(const ATitle, APlaceholder: string; AProvider: TChooserProvider;
+  AFromSelection: Boolean);
 var
   C: TChooserPopup;
   Initial: string;
@@ -3071,7 +4968,7 @@ var
 begin
   Initial := '';
   D := FEditors.Active();
-  if (D <> nil) and (Pos(#10, D.Editor.SelectedText()) < 0) then
+  if AFromSelection and (D <> nil) and (Pos(#10, D.Editor.SelectedText()) < 0) then
     Initial := D.Editor.SelectedText();
   C := TChooserPopup.Create(ATitle, APlaceholder, AProvider,
     procedure [Weak Self] (const AItem: TChooserItem)
@@ -3105,6 +5002,28 @@ begin
       end
       else if Pos('run:', AItem.Key) = 0 then
         Self.RunConfig(FindRunConfig(Self.RunConfigs(), Copy(AItem.Key, 4, Length(AItem.Key) - 4)))
+      else if Pos('uses:', AItem.Key) = 0 then
+        Self.AddUnitToUsesAtCaret(Copy(AItem.Key, 5, Length(AItem.Key) - 5))
+      else if Pos('template:', AItem.Key) = 0 then
+        Self.InsertLiveTemplate(Copy(AItem.Key, 9, Length(AItem.Key) - 9))
+      else if Pos('surround:', AItem.Key) = 0 then
+        Self.SurroundWith(Copy(AItem.Key, 9, Length(AItem.Key) - 9))
+      else if Pos('history:', AItem.Key) = 0 then
+      begin
+        Rest := Copy(AItem.Key, 8, Length(AItem.Key) - 8);
+        Colon := Pos(':', Rest);
+        Rest := Copy(Rest, Colon + 1, Length(Rest) - Colon - 1);
+        if Self.FEditors.Open(Rest) then
+          Self.ShowLocalHistory(Rest, StrToIntDef(Copy(AItem.Key, 8, Colon), -1));
+      end
+      else if Pos('override:', AItem.Key) = 0 then
+        Self.OverrideChosen(StrToIntDef(Copy(AItem.Key, 9, Length(AItem.Key) - 9), -1))
+      else if Pos('test:', AItem.Key) = 0 then
+      begin
+        Rest := Copy(AItem.Key, 5, Length(AItem.Key) - 5);
+        Colon := Pos(':', Rest);
+        Self.RunTestsMatching(Copy(Rest, 0, Colon), Copy(Rest, Colon + 1, Length(Rest) - Colon - 1));
+      end
       else if AItem.Key <> '' then
         Self.Jump(AItem.Key, -1, 0);
     end);
@@ -3346,9 +5265,66 @@ begin
       Self.FSettings.Assign(ASettings);
       Self.SaveIdeSettings();
       Self.ApplyAppearance();
-      if (AKeymapId <> '') and (AKeymapId <> Self.FKeymapId) then
+      Self.UpdateParameterHints();
+      { Always: its changes may have been edited. }
+      if AKeymapId <> '' then
         Self.UseKeymap(AKeymapId);
-    end);
+    end, FActions,
+    function [Weak Self] (const AId: string): string
+    begin
+      Result := '';
+      if Self <> nil then
+        Result := Self.KeymapOverrides(AId);
+    end, IsMacStyle());
+  Result.OnKeymapChanges := procedure [Weak Self] (AChanges: TDictionary<string, string>)
+    var
+      Id: string;
+    begin
+      if Self <> nil then
+        for Id in AChanges.Keys() do
+          Self.SaveKeymapOverrides(Id, AChanges[Id]);
+    end;
+end;
+
+{ The user's changes to keymap AId, as keymap text: in
+  <config>/keymaps/<id>.keymap beside settings.json. }
+function THexagramWindow.KeymapOverrides(const AId: string): string;
+begin
+  if FKeymapChanges.TryGetValue(AId, Result) then
+    Exit;
+  Result := '';
+  if FSettingsPath = '' then
+    Exit;
+  try
+    if FFs.Exists(KeymapOverridesPath(AId)) then
+      Result := FFs.ReadText(KeymapOverridesPath(AId));
+  except
+    on E: EFileError do
+      Result := '';
+  end;
+  FKeymapChanges[AId] := Result;
+end;
+
+function THexagramWindow.KeymapOverridesPath(const AId: string): string;
+begin
+  Result := JoinPath(JoinPath(ParentDir(FSettingsPath), 'keymaps'), AId + '.keymap');
+end;
+
+procedure THexagramWindow.SaveKeymapOverrides(const AId, AText: string);
+begin
+  FKeymapChanges[AId] := AText;
+  if FSettingsPath = '' then
+    Exit;
+  try
+    if Trim(AText) = '' then
+      FFs.RemoveFile(KeymapOverridesPath(AId))
+    else
+      FFs.WriteText(KeymapOverridesPath(AId), '# Changes to the keymap ' + AId + ' (Settings > Keymap).' + #10 +
+        AText);
+  except
+    on E: EFileError do
+      FStatus.SetField(0, 'Keymap not saved: ' + E.Message);
+  end;
 end;
 
 { ------------------------------------------------------------------------
@@ -3359,7 +5335,11 @@ procedure THexagramWindow.UseSettings(ASettings: TIdeSettings; const APath: stri
 begin
   FSettings := ASettings;
   FSettingsPath := APath;
+  { The keymap again, with the changes kept beside the settings. }
+  FKeymapChanges.Clear();
+  UseKeymap(FKeymapId);
   ApplyAppearance();
+  UpdateParameterHints();
   FSettings.AddRecentProject(ProjectFileName());
   SaveIdeSettings();
 end;
@@ -3843,6 +5823,118 @@ begin
     begin
       if Self <> nil then Self.CommentBlock();
     end);
+  FActions.Add('code.duplicateLine', 'Duplicate Line or Selection', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditLines(0);
+    end);
+  FActions.Add('code.deleteLine', 'Delete Line', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditLines(1);
+    end);
+  FActions.Add('code.moveLineUp', 'Move Line Up', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditLines(2);
+    end);
+  FActions.Add('code.moveLineDown', 'Move Line Down', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.EditLines(3);
+    end);
+  FActions.Add('code.moveStatementUp', 'Move Statement Up', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.MoveStatement(True);
+    end);
+  FActions.Add('code.moveStatementDown', 'Move Statement Down', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.MoveStatement(False);
+    end);
+  FActions.Add('navigate.nextError', 'Next Highlighted Error', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToProblem(True);
+    end);
+  FActions.Add('navigate.prevError', 'Previous Highlighted Error', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToProblem(False);
+    end);
+  FActions.Add('navigate.lastEditLocation', 'Last Edit Location', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.GoToLastEdit();
+    end);
+  FActions.Add('code.completion', 'Basic Completion', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.StartCompletion(True);
+    end);
+  FActions.Add('code.smartCompletion', 'Type-Matching Completion', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.StartCompletion(True, True);
+    end);
+  FActions.Add('code.parameterInfo', 'Parameter Info', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowParameterInfo(True);
+    end);
+  FActions.Add('code.quickDocumentation', 'Quick Documentation', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowQuickDocumentation();
+    end);
+  FActions.Add('code.quickDefinition', 'Quick Definition', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowQuickDefinition();
+    end);
+  FActions.Add('code.generate', 'Generate…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowGenerateMenu();
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and Self.PascalEditorFocused();
+    end;
+  FActions.Add('code.overrideMethods', 'Override Methods…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowOverrideMethods();
+    end);
+  FActions.Add('code.implementMethods', 'Implement Methods…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ImplementMethodsAtCaret();
+    end);
+  FActions.Add('pascal.classCompletion', 'Class Completion', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ClassCompletionAtCaret();
+    end);
+  FActions.Add('localHistory.showHistory', 'Show History', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+        Self.ShowLocalHistory(Self.FEditors.Active().Path);
+    end);
+  FActions.Add('localHistory.recentChanges', 'Recent Changes', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowRecentChanges();
+    end);
+  FActions.Add('code.insertLiveTemplate', 'Insert Live Template…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowLiveTemplates(False);
+    end);
+  FActions.Add('code.surroundWith', 'Surround With…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowLiveTemplates(True);
+    end);
+  FActions.Add('code.surroundWithLiveTemplate', 'Surround with Live Template…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowLiveTemplates(True);
+    end);
+  FActions.Add('code.showIntentions', 'Show Context Actions', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowIntentions();
+    end);
+  FActions.Add('refactor.rename', 'Rename…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RenameAtCaret();
+    end);
+  FActions.Add('toolwindow.problems', 'Problems Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleBottom(6);
+    end);
+  FActions.Add('debug.showExecutionPoint', 'Show Execution Point', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowExecutionPoint();
+    end);
   FActions.Add('code.fold', 'Collapse', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FoldAtCaret(True);
@@ -3866,6 +5958,34 @@ begin
   FActions.Add('code.shrinkSelection', 'Shrink Selection', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.NarrowSelection();
+    end);
+  FActions.Add('code.addCaretNextOccurrence', 'Add Selection for Next Occurrence', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) and
+        not Self.FEditors.Active().Editor.SelectNextOccurrence() then
+        Self.FStatus.SetField(0, 'No more occurrences');
+    end);
+  FActions.Add('code.unselectOccurrence', 'Unselect Occurrence', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+        Self.FEditors.Active().Editor.UnselectOccurrence();
+    end);
+  FActions.Add('code.selectAllOccurrences', 'Select All Occurrences', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FEditors.Active() <> nil) then
+        Self.FEditors.Active().Editor.SelectAllOccurrences();
+    end);
+  FActions.Add('code.addCaretsToLineEnds', 'Add Carets to Ends of Selected Lines', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.AddCaretsToLineEnds();
+    end);
+  FActions.Add('editor.cloneCaretAbove', 'Clone Caret Above', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.CloneCaret(-1);
+    end);
+  FActions.Add('editor.cloneCaretBelow', 'Clone Caret Below', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.CloneCaret(1);
     end);
   FActions.Add('pascal.declarationImplementation', 'Jump between Declaration and Implementation', procedure [Weak Self] ()
     begin
@@ -4095,10 +6215,15 @@ begin
       if D <> nil then
         Self.ToggleBreakpoint(D.Path, D.Editor.Caret.Line);
     end);
+  { Applies only to a paused program: F9 (Lazarus, Delphi) and F5 (VS Code)
+    resume one, else start debugging. }
   FActions.Add('debug.resume', 'Resume Program', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FDebug.Resume();
-    end);
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and (Self.FDebug.Session() <> nil) and (Self.FDebug.Session().State = dbsPaused);
+    end;
   FActions.Add('debug.stepOver', 'Step Over', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FDebug.StepOver();
@@ -4149,11 +6274,15 @@ begin
         Self.FTree.Reveal(Self.FEditors.Active().Path);
       end;
     end);
+  { Alt+Insert: New, but Generate in a Pascal editor. }
   FActions.Add('project.newFile', 'New…', procedure [Weak Self] ()
     begin
       if Self <> nil then
         Self.ShowNewMenu(Self.NewTargetDir(True));
-    end);
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and not Self.PascalEditorFocused();
+    end;
   FActions.Add('project.newInThisDirectory', 'New in This Directory…', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -4220,6 +6349,10 @@ begin
   MenuAction(M, 'file.save');
   MenuAction(M, 'editor.closeTab');
   M.AddSeparator();
+  Sub := M.AddSubMenu('Local History');
+  MenuAction(Sub, 'localHistory.showHistory');
+  MenuAction(Sub, 'localHistory.recentChanges');
+  M.AddSeparator();
   MenuAction(M, 'file.exit');
   M := ABar.AddMenu('&Edit');
   MenuAction(M, 'find.inFile');
@@ -4229,6 +6362,14 @@ begin
   M.AddSeparator();
   MenuAction(M, 'code.extendSelection');
   MenuAction(M, 'code.shrinkSelection');
+  Sub := M.AddSubMenu('Multiple Carets');
+  MenuAction(Sub, 'code.addCaretNextOccurrence');
+  MenuAction(Sub, 'code.unselectOccurrence');
+  MenuAction(Sub, 'code.selectAllOccurrences');
+  Sub.AddSeparator();
+  MenuAction(Sub, 'code.addCaretsToLineEnds');
+  MenuAction(Sub, 'editor.cloneCaretAbove');
+  MenuAction(Sub, 'editor.cloneCaretBelow');
   M.AddSeparator();
   MenuAction(M, 'find.inPath');
   MenuAction(M, 'find.usages');
@@ -4242,6 +6383,7 @@ begin
   MenuAction(Sub, 'toolwindow.run');
   MenuAction(Sub, 'toolwindow.debug');
   MenuAction(Sub, 'toolwindow.tests');
+  MenuAction(Sub, 'toolwindow.problems');
   MenuAction(Sub, 'toolwindow.hideAll');
   Sub := M.AddSubMenu('Keymap');
   Ids := BundledKeymapIds();
@@ -4274,16 +6416,42 @@ begin
   MenuAction(M, 'navigate.back');
   MenuAction(M, 'navigate.forward');
   MenuAction(M, 'navigate.gotoLine');
+  MenuAction(M, 'navigate.lastEditLocation');
+  MenuAction(M, 'navigate.nextError');
+  MenuAction(M, 'navigate.prevError');
   MenuAction(M, 'navigate.selectIn');
   M := ABar.AddMenu('&Code');
+  MenuAction(M, 'code.completion');
+  MenuAction(M, 'code.smartCompletion');
+  MenuAction(M, 'code.parameterInfo');
+  MenuAction(M, 'code.quickDocumentation');
+  MenuAction(M, 'code.quickDefinition');
+  M.AddSeparator();
+  MenuAction(M, 'code.generate');
+  MenuAction(M, 'code.overrideMethods');
+  MenuAction(M, 'code.implementMethods');
+  MenuAction(M, 'pascal.classCompletion');
+  MenuAction(M, 'code.insertLiveTemplate');
+  MenuAction(M, 'code.surroundWith');
+  MenuAction(M, 'code.showIntentions');
+  M.AddSeparator();
   MenuAction(M, 'code.commentLine');
   MenuAction(M, 'code.commentBlock');
+  M.AddSeparator();
+  MenuAction(M, 'code.duplicateLine');
+  MenuAction(M, 'code.deleteLine');
+  MenuAction(M, 'code.moveLineUp');
+  MenuAction(M, 'code.moveLineDown');
+  MenuAction(M, 'code.moveStatementUp');
+  MenuAction(M, 'code.moveStatementDown');
   M.AddSeparator();
   Sub := M.AddSubMenu('Folding');
   MenuAction(Sub, 'code.fold');
   MenuAction(Sub, 'code.unfold');
   MenuAction(Sub, 'code.foldAll');
   MenuAction(Sub, 'code.unfoldAll');
+  M := ABar.AddMenu('&Refactor');
+  MenuAction(M, 'refactor.rename');
   M := ABar.AddMenu('&Build');
   MenuAction(M, 'build.buildProject');
   MenuAction(M, 'hexagram.runTests');
@@ -4305,6 +6473,7 @@ begin
   MenuAction(M, 'debug.stepOut');
   MenuAction(M, 'debug.runToCursor');
   MenuAction(M, 'debug.pause');
+  MenuAction(M, 'debug.showExecutionPoint');
   M.AddSeparator();
   MenuAction(M, 'debug.editBreakpoint');
   MenuAction(M, 'debug.newWatch');
@@ -4332,11 +6501,11 @@ procedure THexagramWindow.UseKeymap(const AId: string);
 var
   K: TKeymap;
 begin
-  K := BundledKeymap(AId);
+  K := UserKeymap(AId, KeymapOverrides(AId));
   if K = nil then
   begin
-    K := BundledKeymap(BundledKeymapNameFor(IsMacStyle()));
     FKeymapId := BundledKeymapNameFor(IsMacStyle());
+    K := UserKeymap(FKeymapId, KeymapOverrides(FKeymapId));
   end
   else
     FKeymapId := AId;

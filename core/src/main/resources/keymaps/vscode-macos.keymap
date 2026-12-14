@@ -1,0 +1,65 @@
+# Keymap: VS Code (macOS).
+# Visual Studio Code's default macOS bindings for the actions Hexagram
+# has, over Hexagram's macOS keymap for the rest (docs/plan.adoc,
+# "Keymaps").  A key bound here hides the parent's binding of it; an empty
+# right-hand side unbinds.
+name: VS Code (macOS)
+parent: hexagram-macos
+navigate.gotoFile = Meta+P | Meta+E
+navigate.findAction = Meta+Shift+P | F1
+navigate.fileStructure = Meta+Shift+O
+navigate.gotoSymbol = Meta+T
+navigate.gotoLine = Ctrl+G
+navigate.declaration = F12
+code.quickDefinition = Alt+F12
+navigate.implementation = Meta+F12
+find.showUsages = Shift+F12
+find.usages = Shift+Alt+F12
+refactor.rename = F2
+code.showIntentions = Meta+.
+code.quickDocumentation = Meta+K Meta+I
+code.parameterInfo = Meta+Shift+Space
+code.completion = Ctrl+Space | Meta+I
+code.commentLine = Meta+/
+code.commentBlock = Shift+Alt+A
+code.moveLineUp = Alt+Up
+code.moveLineDown = Alt+Down
+code.duplicateLine = Shift+Alt+Down
+code.deleteLine = Meta+Shift+K
+code.fold = Meta+Alt+[
+code.unfold = Meta+Alt+]
+code.foldAll = Meta+K Meta+0
+code.unfoldAll = Meta+K Meta+J
+code.extendSelection = Ctrl+Shift+Meta+Right
+code.shrinkSelection = Ctrl+Shift+Meta+Left
+navigate.back = Ctrl+-
+navigate.forward = Ctrl+Shift+-
+navigate.nextError = F8
+navigate.prevError = Shift+F8
+find.inFile = Meta+F
+find.replaceInFile = Meta+Alt+F
+find.next = Meta+G | F3
+find.previous = Meta+Shift+G | Shift+F3
+find.inPath = Meta+Shift+F
+file.save = Meta+S
+file.openFile = Meta+O
+file.settings = Meta+,
+editor.closeTab = Meta+W
+editor.nextTab = Meta+Alt+Right
+editor.prevTab = Meta+Alt+Left
+toolwindow.project = Meta+Shift+E
+toolwindow.problems = Meta+Shift+M
+toolwindow.debug = Meta+Shift+D
+toolwindow.hideAll = Meta+B
+build.buildProject = Meta+Shift+B
+# F5 starts debugging, and continues a paused program.
+debug.resume = F5
+run.debug = F5
+run.run = Ctrl+F5
+run.stop = Shift+F5
+run.rerun = Meta+Shift+F5
+debug.toggleBreakpoint = F9
+debug.stepOver = F10
+debug.stepInto = F11
+debug.stepOut = Shift+F11
+debug.pause = F6

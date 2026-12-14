@@ -101,6 +101,8 @@ type
     constructor Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
       const AProjectFile: string);
     procedure RunTests(AModules: TList<TModule>);
+    { AModule's tests that AFilter names (a class, or Class.Test). }
+    procedure RunMatching(AModule: TModule; const AFilter: string);
     procedure RerunFailed();
     procedure Stop();
     function Running(): Boolean;
@@ -405,6 +407,21 @@ begin
     T.Spec := TestRunnerSpec(FModules[I], nil);
     Targets.Add(T);
   end;
+  Start(Targets);
+end;
+
+procedure TTestPanel.RunMatching(AModule: TModule; const AFilter: string);
+var
+  Targets: TList<TTestTarget>;
+  T: TTestTarget;
+  F: TList<string>;
+begin
+  F := TList<string>.Create();
+  F.Add(AFilter);
+  T.Module := AModule.Name;
+  T.Spec := TestRunnerSpec(AModule, F);
+  Targets := TList<TTestTarget>.Create();
+  Targets.Add(T);
   Start(Targets);
 end;
 

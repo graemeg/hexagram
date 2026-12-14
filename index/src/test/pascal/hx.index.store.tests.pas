@@ -262,7 +262,7 @@ begin
   AssertEquals(1, Stats.Reused);
   AssertEquals(2, X.FileCount());
   AssertEquals('the reused file answers queries', 'demo.shapes', X.FindSymbols('TShape', True, 5)[0].UnitName);
-  AssertEquals('/w/src/demo.shapes.pas', X.UnitFile('demo.shapes'));
+  AssertEquals('/w/src/demo.shapes.pas', X.UnitFile('', 'demo.shapes'));
   AssertEquals(1, X.FilesMentioning('MaxShapes').Count);
   AssertTrue('the edit is kept', Stores.Changed());
 end;

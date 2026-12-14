@@ -797,9 +797,10 @@ var
 begin
   ShowState();
   Paused := (FSession <> nil) and (FSession.State = dbsPaused) and (FSession.Frames.Count > 0);
-  { The stack has just arrived for a new stop: show the top frame. }
+  { The stack has just arrived for a new stop: show the session's frame
+    (the top one, or at an exception the one that raised). }
   if Paused and not FWasPaused then
-    FrameSelected.Emit(0)
+    FrameSelected.Emit(FSession.SelectedFrame)
   else if not Paused and FWasPaused then
     Resumed.Emit();
   FWasPaused := Paused;

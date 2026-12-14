@@ -1,0 +1,41 @@
+# Keymap: Delphi.
+# RAD Studio's default bindings for the actions Hexagram has, over
+# Hexagram's own keymap for the rest (docs/plan.adoc, "Keymaps").  A key
+# bound here hides the parent's binding of it; an empty right-hand side
+# unbinds.
+name: Delphi
+parent: hexagram-windows
+code.completion = Ctrl+Space
+code.parameterInfo = Ctrl+Shift+Space
+pascal.classCompletion = Ctrl+Shift+C
+pascal.declarationImplementation = Ctrl+Shift+Up | Ctrl+Shift+Down
+navigate.declaration = Alt+Up
+navigate.findAction = Ctrl+.
+code.insertLiveTemplate = Ctrl+J
+refactor.rename = Ctrl+Shift+E
+find.usages = Ctrl+Shift+Enter
+navigate.gotoLine = Alt+G
+find.inFile = Ctrl+F
+find.replaceInFile = Ctrl+R
+find.next = F3
+find.previous = Shift+F3
+find.inPath = Ctrl+Shift+F
+code.commentLine = Ctrl+/
+file.save = Ctrl+S
+editor.closeTab = Ctrl+F4
+editor.nextTab = Ctrl+Tab
+editor.prevTab = Ctrl+Shift+Tab
+toolwindow.project = Ctrl+Alt+F11
+build.buildProject = Shift+F9 | Ctrl+F9
+# F9 runs under the debugger, and continues a paused program.
+debug.resume = F9
+run.debug = F9
+run.run = Ctrl+Shift+F9
+run.stop = Ctrl+F2
+debug.stepInto = F7
+debug.stepOver = F8
+debug.stepOut = Shift+F8
+debug.runToCursor = F4
+debug.toggleBreakpoint = F5
+debug.newWatch = Ctrl+F5
+debug.evaluate = Ctrl+F7

@@ -1,0 +1,87 @@
+# Hexagram's live templates for Pascal: Insert Live Template (Ctrl+J), or
+# the abbreviation then Tab; Surround With (Ctrl+Alt+T) offers those that
+# hold $SELECTION$.
+#
+# A template is a line "template <abbreviation> <description>" and its
+# body, the lines after it up to the next template (blank lines at its end
+# left out).  In a body, $NAME=default$ is a variable: a stop Tab moves
+# to, its default text selected; $END$ is where the caret ends;
+# $SELECTION$ is the text it surrounds.  Bodies are indented with two
+# spaces; each line takes the indentation of the line it is inserted on.
+
+template b begin ... end
+begin
+  $SELECTION$$END$
+end;
+
+template if if ... then
+if $CONDITION=True$ then
+begin
+  $SELECTION$$END$
+end;
+
+template ife if ... then ... else
+if $CONDITION=True$ then
+begin
+  $SELECTION$$END$
+end
+else
+begin
+end;
+
+template fori for over an index
+for $I=I$ := 0 to $LAST=Count - 1$ do
+begin
+  $SELECTION$$END$
+end;
+
+template forin for ... in
+for $ITEM=Item$ in $LIST=List$ do
+begin
+  $SELECTION$$END$
+end;
+
+template while while ... do
+while $CONDITION=True$ do
+begin
+  $SELECTION$$END$
+end;
+
+template repeat repeat ... until
+repeat
+  $SELECTION$$END$
+until $CONDITION=True$;
+
+template case case ... of
+case $EXPRESSION=Value$ of
+  $END$
+end;
+
+template tryf try ... finally
+try
+  $SELECTION$$END$
+finally
+end;
+
+template trye try ... except
+try
+  $SELECTION$$END$
+except
+  on E: $EXCEPTION=Exception$ do
+    raise;
+end;
+
+template proc procedure
+procedure $NAME=Name$();
+begin
+  $END$
+end;
+
+template func function
+function $NAME=Name$(): $TYPE=Int$;
+begin
+  $END$
+end;
+
+template wl WriteLn
+WriteLn($END$);

@@ -55,6 +55,7 @@ type
     procedure TestStop;
     procedure TestConditionsGoOnTheWire;
     procedure TestExceptionFilters;
+    procedure TestExceptionStopSelectsTheRaisingFrame;
     procedure TestWatches;
     procedure TestRunToCursor;
     procedure TestRunToCursorOnABreakpoint;
@@ -423,6 +424,28 @@ begin
   AssertEquals('setExceptionBreakpoints', LastSent().Find('command').AsString);
   F := TJSONArray(TJSONObject(LastSent().Find('arguments')).Find('filters'));
   AssertEquals('a live session hears of the change', 0, F.Count);
+end;
+
+{ A stop in the runtime's raise hook (Blaise's _Raise, which has no
+  source) selects the first frame with source: the raise statement. }
+procedure TDebugSessionTests.TestExceptionStopSelectsTheRaisingFrame;
+var
+  A: TJSONObject;
+begin
+  NewSession(False);
+  FSession.Start();
+  Reply('initialize', '{}');
+  Reply('launch', '{}');
+  Event('initialized', '{}');
+  Reply('setBreakpoints', '{"breakpoints": []}');
+  Event('stopped', '{"reason": "exception", "text": "Exception: too big", "threadId": 1}');
+  Reply('stackTrace', '{"stackFrames": [{"id": 0, "name": "<unknown>", "line": 0},' +
+    '{"id": 1, "name": "Check", "line": 9, "source": {"path": "/w/R.pas"}},' +
+    '{"id": 2, "name": "main", "line": 19, "source": {"path": "/w/R.pas"}}]}');
+  AssertEquals('the raising routine', 1, FSession.SelectedFrame);
+  A := TJSONObject(LastSent().Find('arguments'));
+  AssertEquals('scopes', LastSent().Find('command').AsString);
+  AssertEquals('its variables', 1, Int(A.Find('frameId').AsInt64));
 end;
 
 procedure TDebugSessionTests.TestWatches;

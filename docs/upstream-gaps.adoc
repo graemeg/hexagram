@@ -153,6 +153,10 @@ All on the BlaiseUI `hexagram` branch.
 | C11 | `IPlatformWindow.Position` and `State`, one coordinate system for `SetPosition` on every platform (Cocoa converted from AppKit's bottom-up screen; a frame on no screen centres), and X11's `SetState` (EWMH). Verified on macOS, in the Windows 11 guest and on Linux (Xvfb, xfwm4); FreeBSD shares the X11 code, not run. | Done, `012295e`
 | C12 | `TSplitter.SecondPaneSize`: the second pane's size, read back or set; set before the first layout it applies then (a bottom tool window restored with its window). | Done, `7a3dfb0`
 | C13 | A closed `IPlatformWindow` answers `Position` and `State` as the window was when it closed.  `TWindow.Close` emits `Closed` after the platform window is gone, and Hexagram's `Closed` handler saves the frame: X11 asked the server about the destroyed window and the BadWindow reply ended the program (`EX11Error: x11: request failed with error 3`, issue #2, on quitting and on opening a project in the same window); Win32 answered (0, 0) and not maximised.  A closed window also leaves its platform's window list, so events sent before it closed find no window: on X11 a late key for a closed text field, with IBus running, asked the server for its caret (the same BadWindow); on Wayland a late configure was acknowledged on the destroyed `xdg_surface` and a closed window's setters sent requests on destroyed objects, protocol errors that cost the connection.  X11 and Wayland verified on Linux (Xvfb, xfwm4, headless and nested weston; tests and Hexagram itself); Win32 cross-compiled, not run.  On BlaiseUI `master`. | Done, `c341d58`
+| C14 | `TGutterGlyph.ggRun`: an outlined triangle in the gutter's glyph margin, apart from the filled execution arrow, for IntelliJ IDEA's run icons; golden `code-editor-run-glyph`. | Done, BlaiseUI a2848cf
+| C15 | `TCodeEditor.FirstLineNumber`: the gutter numbers lines from it, for an excerpt of a file (Quick Definition). | Done, BlaiseUI a2848cf
+| C16 | Inlays in `TCodeEditor` (`SetInlays`, `ClearInlays`, `CodeInlay`): a short text in a grey box between two characters, on a gap in the line's layout (`TTextLine.InsertGap`, `GapAt`), which the caret, the mouse and the selection pass over and which follows edits; a `Scrolled` signal.  A line's glyph run came from the shaper's shared cache, so a gap widened every later line of the same text: a line with a gap now has its own copy.  Golden `code-editor-inlays`. | Done, BlaiseUI a2848cf
+| C17 | Multiple carets in `TCodeEditor`: `AddCaret`, `KeepOneCaret`, `CaretCount`, `CaretPos`, `CaretAnchor`, `SelectNextOccurrence`, `UnselectOccurrence`, `SelectAllOccurrences`; Alt+Shift+click; editing, the clipboard and movement at every caret, an edit as one undo step (`TTextDocument.BeginGroup(AMerge)`, so typing at several carets undoes as typing at one does).  Golden `code-editor-multiple-carets`. | Done, BlaiseUI a2848cf
 |===
 
 == PDR (opdebugger)
@@ -191,4 +195,24 @@ All on the BlaiseUI `hexagram` branch.
   `scopes` with an Arguments scope (presentation hint `arguments`) before
   Locals and Globals.
 | Fixed, opdebugger `7d6b7de`; test `dap-integration/dap_scopes_test.py`
+| D4
+| A Blaise program's raise did not stop the debugger: the engine broke on
+  FPC's `FPC_RAISEEXCEPTION` only, and Blaise raises through `_Raise`.
+| Run › Stop on Raised Exceptions had no effect on Blaise programs.  The
+  engine now breaks on `_Raise` (and `_RuntimeError`), reads the class and
+  message from the object, and lists the raising routine as the first
+  frame with source.
+| Fixed, opdebugger `4745369` (in pdr 0.5.0, shipped with Blaise 0.16.2);
+  test `integration-blaise/test_43_exception_raise`
+| D5
+| At a stop in the raise hook, selecting a frame (`frame N`, DAP `scopes`
+  for a frame) skipped the raising routine: the frame cache walked frame
+  pointers only, and the hook has not built its frame at its entry, so
+  frame 1 was the raising routine's caller.  The call stack, which
+  handles the hook's entry, listed the right frames, so the two disagreed.
+| Hexagram selects the raising frame at an exception stop and showed the
+  caller's variables under it.  The frame cache now takes the caller from
+  the hook's entry as the call stack does.
+| Fixed in opdebugger (branch `blaise-port`, not yet committed); test
+  `integration-blaise/test_43_exception_raise` (`frame 1`, `locals`)
 |===

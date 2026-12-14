@@ -1,0 +1,93 @@
+name: CI
+
+# Builds and checks Hexagram on the three hosts the plan targets (macOS
+# arm64, Linux x86_64, FreeBSD x86_64): every module's tests (the spikes and
+# golden images among them), a headless start, the parser's and lexer's
+# parity checks, and the debugger end to end.  scripts/ci/ holds the steps,
+# so a run can be repeated on a workstation.
+#
+# The compiler is the newest successful master build of Blaise's own CI:
+# BlaiseUI's and Hexagram's master follow Blaise master between releases.
+
+on:
+  push:
+    branches: [master, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      blaise_run:
+        description: "A Blaise CI run id to take the compiler from (default: the newest successful master run)"
+        type: string
+        default: ''
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Reads Blaise's CI artefacts (another repository: a token with
+  # actions:read on graemeg/blaise when the default one cannot).
+  GH_TOKEN: ${{ secrets.BLAISE_ARTIFACTS_TOKEN || github.token }}
+  BLAISE_RUN: ${{ inputs.blaise_run }}
+  PASBUILD_VERSION: 1.11.1
+  BLAISEUI_REF: master
+  OPDEBUGGER_REF: blaise-port
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+          - target: macos-arm64
+            os: macos-15
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Toolchain
+        run: scripts/ci/fetch-toolchain.sh ${{ matrix.target }} .ci-tools
+
+      - name: Build and test
+        run: scripts/ci/build-and-test.sh .ci-tools
+
+      - name: Golden image differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-actual-${{ matrix.target }}
+          path: '**/*.actual.png'
+          if-no-files-found: ignore
+
+  freebsd:
+    name: freebsd-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      # Fetched on the Linux host (gh is there); the VM gets the workspace.
+      - name: Toolchain
+        run: scripts/ci/fetch-toolchain.sh freebsd-x86_64 .ci-tools
+
+      - name: Build and test (FreeBSD VM)
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y bash git
+          run: bash scripts/ci/build-and-test.sh .ci-tools
+
+      - name: Golden image differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-actual-freebsd-x86_64
+          path: '**/*.actual.png'
+          if-no-files-found: ignore

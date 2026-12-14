@@ -15,7 +15,15 @@
   TKeyDispatcher turns a stream of key inputs into actions: single
   strokes, two-stroke chords (a wrong second stroke is swallowed, as in
   IntelliJ) and double-tapped modifiers (two clean taps of the same bare
-  modifier within DoubleTapMs). }
+  modifier within DoubleTapMs).
+
+  A key belongs to the nearest keymap binding it (a stroke, or a chord's
+  first stroke): a keymap's binding hides its parents' bindings of the
+  same key to other actions, so a keymap derived from another need only
+  say what differs.
+
+  The user's changes to a keymap are a keymap derived from it with the
+  same id (UserKeymap), kept as text (OverridesText). }
 
 unit hx.core.keymap;
 
@@ -25,6 +33,12 @@ uses
   Generics.Collections, hx.core.keys;
 
 type
+  { An action's binding of a key. }
+  TKeyClaim = record
+    Action: string;
+    Binding: TKeyBinding;
+  end;
+
   TKeymap = class
   private
     FName: string;
@@ -32,16 +46,31 @@ type
     FParent: TKeymap;
     FActions: TDictionary<string, TList<TKeyBinding>>;
     FOrder: TList<string>;
+    function DefinedNearer(AUntil: TKeymap; const AAction: string): Boolean;
+    { The bindings of the key AFirst (a stroke, or a chord's first stroke;
+      ADouble: AFirst.Key tapped twice) in the nearest keymap binding it. }
+    function Claims(const AFirst: TKeyStroke; ADouble: Boolean): TList<TKeyClaim>;
   public
     constructor Create(const AId, AName: string; AParent: TKeymap);
     { Replace AAction's bindings in this keymap (none unbinds it). }
     procedure Bind(const AAction: string; ABindings: TList<TKeyBinding>);
     { This keymap's bindings for AAction, else its parent's. }
     function BindingsOf(const AAction: string): TList<TKeyBinding>;
+    { Those of BindingsOf that a nearer keymap's binding does not hide. }
+    function ActiveBindingsOf(const AAction: string): TList<TKeyBinding>;
+    { Whether this keymap itself binds (or unbinds) AAction. }
+    function Defines(const AAction: string): Boolean;
+    { Drop this keymap's own bindings of AAction: its parent's apply. }
+    procedure Unbind(const AAction: string);
+    { The actions other than AExcept whose active bindings take the key of
+      ABinding (the same stroke, or a chord starting with it). }
+    function Conflicts(const ABinding: TKeyBinding; const AExcept: string): TList<string>;
     { Every action with bindings here or in a parent. }
     function Actions(): TList<string>;
     { The action bound to AStroke as a single stroke, or ''. }
     function ActionFor(const AStroke: TKeyStroke): string;
+    { Every action bound to AStroke, in keymap order. }
+    function ActionsFor(const AStroke: TKeyStroke): TList<string>;
     { The action bound to the chord, or ''. }
     function ActionForChord(const AFirst, ASecond: TKeyStroke): string;
     function StartsChord(const AStroke: TKeyStroke): Boolean;
@@ -56,7 +85,10 @@ type
 
   TKeyResult = record
     Kind: TKeyResultKind;
+    { The first action bound; Actions has them all, in keymap order (a
+      stroke may mean one thing in the editor, another elsewhere). }
     Action: string;
+    Actions: TList<string>;
   end;
 
   TKeyDispatcher = class
@@ -86,6 +118,14 @@ function BundledKeymap(const AId: string): TKeymap;
 { The default keymap's id for the host. }
 function BundledKeymapNameFor(AMacOS: Boolean): string;
 function BundledKeymapIds(): TList<string>;
+{ The bundled keymap AId with the user's changes, AOverrides (keymap text,
+  '' for none), as a keymap derived from it with the same id and name; nil
+  when AId is not bundled. }
+function UserKeymap(const AId, AOverrides: string): TKeymap;
+{ An empty keymap derived from AKeymap, with its id and name, for changes. }
+function DeriveKeymap(AKeymap: TKeymap): TKeymap;
+{ AKeymap's own bindings as keymap text, in the order bound. }
+function OverridesText(AKeymap: TKeymap): string;
 
 implementation
 
@@ -97,6 +137,11 @@ const
   IntelliJMacOS: string = {$EMBEDSTR '../resources/keymaps/intellij-macos.keymap'};
   HexagramWindows: string = {$EMBEDSTR '../resources/keymaps/hexagram-windows.keymap'};
   HexagramMacOS: string = {$EMBEDSTR '../resources/keymaps/hexagram-macos.keymap'};
+  LazarusWindows: string = {$EMBEDSTR '../resources/keymaps/lazarus-windows.keymap'};
+  LazarusMacOS: string = {$EMBEDSTR '../resources/keymaps/lazarus-macos.keymap'};
+  Delphi: string = {$EMBEDSTR '../resources/keymaps/delphi.keymap'};
+  VSCodeWindows: string = {$EMBEDSTR '../resources/keymaps/vscode-windows.keymap'};
+  VSCodeMacOS: string = {$EMBEDSTR '../resources/keymaps/vscode-macos.keymap'};
 
 constructor TKeymap.Create(const AId, AName: string; AParent: TKeymap);
 begin
@@ -145,72 +190,156 @@ begin
   end;
 end;
 
+function TKeymap.DefinedNearer(AUntil: TKeymap; const AAction: string): Boolean;
+var
+  K: TKeymap;
+begin
+  K := Self;
+  while (K <> nil) and (K <> AUntil) do
+  begin
+    if K.FActions.ContainsKey(AAction) then
+      Exit(True);
+    K := K.FParent;
+  end;
+  Result := False;
+end;
+
+function TKeymap.Claims(const AFirst: TKeyStroke; ADouble: Boolean): TList<TKeyClaim>;
+var
+  K: TKeymap;
+  I, J: Int;
+  A: string;
+  B: TList<TKeyBinding>;
+  C: TKeyClaim;
+  Hit: Boolean;
+begin
+  Result := TList<TKeyClaim>.Create();
+  K := Self;
+  while K <> nil do
+  begin
+    for I := 0 to K.FOrder.Count - 1 do
+    begin
+      A := K.FOrder[I];
+      { Bound again nearer: the nearer binding is the action's. }
+      if DefinedNearer(K, A) then
+        Continue;
+      B := K.FActions[A];
+      for J := 0 to B.Count - 1 do
+      begin
+        if ADouble then
+          Hit := (B[J].Kind = kbDoubleModifier) and (B[J].First.Key = AFirst.Key)
+        else
+          Hit := (B[J].Kind <> kbDoubleModifier) and B[J].First.Same(AFirst);
+        if Hit then
+        begin
+          C.Action := A;
+          C.Binding := B[J];
+          Result.Add(C);
+        end;
+      end;
+    end;
+    if Result.Count > 0 then
+      Exit;
+    K := K.FParent;
+  end;
+end;
+
 function TKeymap.ActionFor(const AStroke: TKeyStroke): string;
 var
   A: TList<string>;
-  B: TList<TKeyBinding>;
-  I, J: Int;
 begin
-  A := Actions();
-  for I := 0 to A.Count - 1 do
-  begin
-    B := BindingsOf(A[I]);
-    for J := 0 to B.Count - 1 do
-      if (B[J].Kind = kbStroke) and B[J].First.Same(AStroke) then
-        Exit(A[I]);
-  end;
-  Result := '';
+  A := ActionsFor(AStroke);
+  if A.Count > 0 then
+    Result := A[0]
+  else
+    Result := '';
+end;
+
+function TKeymap.ActionsFor(const AStroke: TKeyStroke): TList<string>;
+var
+  C: TKeyClaim;
+begin
+  Result := TList<string>.Create();
+  for C in Claims(AStroke, False) do
+    if (C.Binding.Kind = kbStroke) and (Result.IndexOf(C.Action) < 0) then
+      Result.Add(C.Action);
 end;
 
 function TKeymap.ActionForChord(const AFirst, ASecond: TKeyStroke): string;
 var
-  A: TList<string>;
-  B: TList<TKeyBinding>;
-  I, J: Int;
+  C: TKeyClaim;
 begin
-  A := Actions();
-  for I := 0 to A.Count - 1 do
-  begin
-    B := BindingsOf(A[I]);
-    for J := 0 to B.Count - 1 do
-      if (B[J].Kind = kbChord) and B[J].First.Same(AFirst) and B[J].Second.Same(ASecond) then
-        Exit(A[I]);
-  end;
+  for C in Claims(AFirst, False) do
+    if (C.Binding.Kind = kbChord) and C.Binding.Second.Same(ASecond) then
+      Exit(C.Action);
   Result := '';
 end;
 
 function TKeymap.StartsChord(const AStroke: TKeyStroke): Boolean;
 var
-  A: TList<string>;
-  B: TList<TKeyBinding>;
-  I, J: Int;
+  C: TKeyClaim;
 begin
-  A := Actions();
-  for I := 0 to A.Count - 1 do
-  begin
-    B := BindingsOf(A[I]);
-    for J := 0 to B.Count - 1 do
-      if (B[J].Kind = kbChord) and B[J].First.Same(AStroke) then
-        Exit(True);
-  end;
+  for C in Claims(AStroke, False) do
+    if C.Binding.Kind = kbChord then
+      Exit(True);
   Result := False;
 end;
 
 function TKeymap.ActionForDoubleTap(const AModifier: string): string;
 var
-  A: TList<string>;
-  B: TList<TKeyBinding>;
-  I, J: Int;
+  C: TList<TKeyClaim>;
 begin
-  A := Actions();
-  for I := 0 to A.Count - 1 do
+  C := Claims(Stroke(AModifier, []), True);
+  if C.Count > 0 then
+    Result := C[0].Action
+  else
+    Result := '';
+end;
+
+function TKeymap.ActiveBindingsOf(const AAction: string): TList<TKeyBinding>;
+var
+  B: TKeyBinding;
+  C: TKeyClaim;
+begin
+  Result := TList<TKeyBinding>.Create();
+  for B in BindingsOf(AAction) do
+    for C in Claims(B.First, B.Kind = kbDoubleModifier) do
+      if (C.Action = AAction) and (C.Binding.ToText() = B.ToText()) then
+      begin
+        Result.Add(B);
+        Break;
+      end;
+end;
+
+function TKeymap.Defines(const AAction: string): Boolean;
+begin
+  Result := FActions.ContainsKey(AAction);
+end;
+
+procedure TKeymap.Unbind(const AAction: string);
+begin
+  if not FActions.ContainsKey(AAction) then
+    Exit;
+  FActions.Remove(AAction);
+  FOrder.Delete(FOrder.IndexOf(AAction));
+end;
+
+function TKeymap.Conflicts(const ABinding: TKeyBinding; const AExcept: string): TList<string>;
+var
+  C: TKeyClaim;
+  Clash: Boolean;
+begin
+  Result := TList<string>.Create();
+  for C in Claims(ABinding.First, ABinding.Kind = kbDoubleModifier) do
   begin
-    B := BindingsOf(A[I]);
-    for J := 0 to B.Count - 1 do
-      if (B[J].Kind = kbDoubleModifier) and (B[J].First.Key = AModifier) then
-        Exit(A[I]);
+    if (C.Action = AExcept) or (Result.IndexOf(C.Action) >= 0) then
+      Continue;
+    { Two chords clash only when their second strokes are the same too. }
+    Clash := (ABinding.Kind <> kbChord) or (C.Binding.Kind <> kbChord) or
+      C.Binding.Second.Same(ABinding.Second);
+    if Clash then
+      Result.Add(C.Action);
   end;
-  Result := '';
 end;
 
 { TKeyDispatcher }
@@ -244,6 +373,9 @@ function Res(AKind: TKeyResultKind; const AAction: string): TKeyResult;
 begin
   Result.Kind := AKind;
   Result.Action := AAction;
+  Result.Actions := TList<string>.Create();
+  if AAction <> '' then
+    Result.Actions.Add(AAction);
 end;
 
 function TKeyDispatcher.Feed(const AInput: TKeyInput): TKeyResult;
@@ -301,7 +433,11 @@ begin
   end;
   A := FKeymap.ActionFor(S);
   if A <> '' then
-    Exit(Res(krAction, A));
+  begin
+    Result := Res(krAction, A);
+    Result.Actions := FKeymap.ActionsFor(S);
+    Exit;
+  end;
   if FKeymap.StartsChord(S) then
   begin
     FPending := True;
@@ -376,6 +512,11 @@ begin
   else if AId = 'intellij-macos' then Result := IntelliJMacOS
   else if AId = 'hexagram-windows' then Result := HexagramWindows
   else if AId = 'hexagram-macos' then Result := HexagramMacOS
+  else if AId = 'lazarus-windows' then Result := LazarusWindows
+  else if AId = 'lazarus-macos' then Result := LazarusMacOS
+  else if AId = 'delphi' then Result := Delphi
+  else if AId = 'vscode-windows' then Result := VSCodeWindows
+  else if AId = 'vscode-macos' then Result := VSCodeMacOS
   else
     Result := '';
 end;
@@ -410,6 +551,48 @@ begin
   Result.Add('hexagram-macos');
   Result.Add('intellij-windows');
   Result.Add('intellij-macos');
+  Result.Add('lazarus-windows');
+  Result.Add('lazarus-macos');
+  Result.Add('delphi');
+  Result.Add('vscode-windows');
+  Result.Add('vscode-macos');
+end;
+
+function UserKeymap(const AId, AOverrides: string): TKeymap;
+var
+  Bundled: TKeymap;
+begin
+  Bundled := BundledKeymap(AId);
+  if (Bundled = nil) or (Trim(AOverrides) = '') then
+    Exit(Bundled);
+  Result := LoadKeymap(AId, AOverrides, Bundled);
+  Result.FName := Bundled.Name;
+end;
+
+function DeriveKeymap(AKeymap: TKeymap): TKeymap;
+begin
+  Result := TKeymap.Create(AKeymap.Id, AKeymap.Name, AKeymap);
+end;
+
+function OverridesText(AKeymap: TKeymap): string;
+var
+  A: string;
+  B: TList<TKeyBinding>;
+  I: Int;
+begin
+  Result := '';
+  for A in AKeymap.FOrder do
+  begin
+    B := AKeymap.FActions[A];
+    Result := Result + A + ' =';
+    for I := 0 to B.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + ' |';
+      Result := Result + ' ' + B[I].ToText();
+    end;
+    Result := Result + #10;
+  end;
 end;
 
 end.

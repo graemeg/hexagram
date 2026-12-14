@@ -23,6 +23,7 @@ type
     function ReadText(const APath: string): string;
     procedure WriteText(const APath, AText: string);
     procedure CreateDirectory(const APath: string);
+    procedure RemoveFile(const APath: string);
     function ModifiedTime(const APath: string): Int64;
   end;
 
@@ -107,6 +108,20 @@ begin
   end;
   if not IsDirectory(APath) then
     raise EFileError.Create('cannot create ' + APath);
+end;
+
+procedure TLocalFileSystem.RemoveFile(const APath: string);
+begin
+  if _PathKind(APath, 0) = 0 then
+    Exit;
+  try
+    DeleteFile(APath);
+  except
+    on E: Exception do
+      raise EFileError.Create('cannot delete ' + APath + ': ' + E.Message);
+  end;
+  if _PathKind(APath, 0) <> 0 then
+    raise EFileError.Create('cannot delete ' + APath);
 end;
 
 function TLocalFileSystem.ModifiedTime(const APath: string): Int64;

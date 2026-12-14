@@ -35,13 +35,17 @@ type
     procedure TestGenerics;
     procedure TestInferredVariables;
     procedure TestOverloads;
+    procedure TestOverloadsByArgumentType;
+    procedure TestUnitInterfaceText;
     procedure TestForwardClassAndVisibility;
     procedure TestGenericInstances;
     procedure TestDeclIdentity;
+    procedure TestFinderIdentityInAUsedUnit;
     procedure TestUsedUnitNames;
     procedure TestParsedUnitsFollowTheirText;
     procedure TestLambdasAndAnonymousMethods;
     procedure TestFinderReusesUnits;
+    procedure TestUnitsAsTheUsingFileSeesThem;
     procedure TestHandlersLocalTypesAndOperators;
     procedure TestADeclaredNameIsItsOwnDeclaration;
     procedure TestSuperMethod;
@@ -119,7 +123,7 @@ var
 begin
   Units := FUnits;
   Result := FindDeclaration('main.pas', AText, Pos(AAt, AText) + ADelta,
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
       Result := Units.TryGetValue(LowerCase(AUnit), AText);
       APath := LowerCase(AUnit) + '.pas';
@@ -320,7 +324,7 @@ begin
   Units := FUnits;
   AssertTrue('in the source: ' + AAt, Pos(AAt, Items) >= 0);
   Result := FindDeclaration('items.pas', Items, Pos(AAt, Items) + ADelta,
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
       Result := Units.TryGetValue(LowerCase(AUnit), AText);
       APath := LowerCase(AUnit) + '.pas';
@@ -395,6 +399,123 @@ begin
   AssertEquals(Pos('Pick(): TItem', Items), T.Offset);
 end;
 
+const
+  Typed = '''
+    unit typed;
+    interface
+    type
+      TShape = class
+      end;
+      TCircle = class(TShape)
+      end;
+      TColour = (cRed, cGreen);
+      TLog = class
+        procedure Add(A: Int); overload;
+        procedure Add(const A: string); overload;
+      end;
+    procedure Show(A: Int); overload;
+    procedure Show(const A: string); overload;
+    procedure Show(A: Double); overload;
+    procedure Show(A: Boolean); overload;
+    procedure Show(A: TShape); overload;
+    procedure Show(A: TColour); overload;
+    procedure Put(const A: string); overload;
+    procedure Put(A: Double); overload;
+    function Name(): string;
+    implementation
+    procedure Go(S: string; N: Int; C: TCircle; X: Double; L: TLog);
+    var
+      Flag: Boolean;
+    begin
+      Show('text');
+      Show(42);
+      Show(4.5);
+      Show(True);
+      Show(C);
+      Show(cGreen);
+      Show(S);
+      Show(N);
+      Show(X);
+      Show(Flag);
+      Show(nil);
+      Show(N + 1);
+      Show(S + 'x');
+      Show(Name());
+      Show(N > 1);
+      Put(N);
+      L.Add('line');
+      L.Add(7);
+    end;
+    end.
+    ''';
+
+{ The overload whose parameter types take the arguments. }
+procedure TResolveTests.TestOverloadsByArgumentType;
+
+  procedure Check(const AWhat, ACall, ADecl: string);
+  var
+    T: TDeclTarget;
+    Units: TDictionary<string, string>;
+  begin
+    Units := FUnits;
+    AssertTrue('in the source: ' + ACall, Pos(ACall, Typed) >= 0);
+    T := FindDeclaration('typed.pas', Typed, Pos(ACall, Typed),
+      function (const AFrom, AUnit: string; out APath, AText: string): Boolean
+      begin
+        Result := Units.TryGetValue(LowerCase(AUnit), AText);
+        APath := LowerCase(AUnit) + '.pas';
+      end);
+    AssertTrue(AWhat + ' found', T.Found);
+    AssertEquals(AWhat, Pos(ADecl, Typed), T.Offset);
+  end;
+
+begin
+  Check('a string literal', 'Show(''text'')', 'Show(const A: string)');
+  Check('an integer literal', 'Show(42)', 'Show(A: Int)');
+  Check('a real literal', 'Show(4.5)', 'Show(A: Double)');
+  Check('True', 'Show(True)', 'Show(A: Boolean)');
+  Check('a descendant class', 'Show(C)', 'Show(A: TShape)');
+  Check('an enum member', 'Show(cGreen)', 'Show(A: TColour)');
+  Check('a string variable', 'Show(S)', 'Show(const A: string)');
+  Check('an Int variable', 'Show(N);', 'Show(A: Int)');
+  Check('a Double variable', 'Show(X)', 'Show(A: Double)');
+  Check('a Boolean variable', 'Show(Flag)', 'Show(A: Boolean)');
+  Check('nil', 'Show(nil)', 'Show(A: TShape)');
+  Check('an Int sum', 'Show(N + 1)', 'Show(A: Int)');
+  Check('a string sum', 'Show(S + ''x'')', 'Show(const A: string)');
+  Check('a function''s result', 'Show(Name())', 'Show(const A: string)');
+  Check('a comparison', 'Show(N > 1)', 'Show(A: Boolean)');
+  Check('an Int widened to Double', 'Put(N)', 'Put(A: Double)');
+  Check('a method, by a string', 'Add(''line'')', 'Add(const A: string)');
+  Check('a method, by an Int', 'Add(7)', 'Add(A: Int)');
+end;
+
+{ A used unit is read up to its implementation section only. }
+procedure TResolveTests.TestUnitInterfaceText;
+var
+  U, Cut: string;
+begin
+  U := 'unit u;' + #10 +
+    '{ the implementation section follows }' + #10 +
+    'interface' + #10 +
+    '// implementation notes' + #10 +
+    '(* implementation *)' + #10 +
+    'const' + #10 +
+    '  S = ''it''''s implementation'';' + #10 +
+    '  T = ''''''' + #10 + '    implementation' + #10 + '    '''''';' + #10 +
+    'procedure Implementation2();' + #10 +
+    'implementation' + #10 +
+    'procedure Implementation2();' + #10 +
+    'begin' + #10 +
+    'end;' + #10 +
+    'end.';
+  Cut := UnitInterfaceText(U);
+  AssertEquals('up to the keyword, then an end',
+    Copy(U, 0, Pos(#10'implementation'#10, U) + 1) + 'end.', Cut);
+  AssertEquals('a program is whole', 'program p; begin end.', UnitInterfaceText('program p; begin end.'));
+  AssertEquals('a unit without one is whole', 'unit v; interface', UnitInterfaceText('unit v; interface'));
+end;
+
 procedure TResolveTests.TestGenericInstances;
 var
   T: TDeclTarget;
@@ -424,6 +545,64 @@ var
 begin
   D := DeclIdentity(AText, Pos(AAt, AText) + ADelta, AUse);
   Result := D.Kind + '|' + D.UnitName + '|' + D.Qualified;
+end;
+
+{ A declaration the finder found in a used unit: it has read that unit
+  (its interface), so Identity needs no text. }
+procedure TResolveTests.TestFinderIdentityInAUsedUnit;
+var
+  Units: TDictionary<string, string>;
+  Finder: TDeclFinder;
+  Src: string;
+  T: TDeclTarget;
+  D: TDeclIdentity;
+begin
+  Units := FUnits;
+  Units['ua'] := '''
+    unit ua;
+    interface
+    type
+      TTok = record
+        Kind: Int;
+      end;
+    function Lex(const S: string): TTok;
+    implementation
+    function Lex(const S: string): TTok;
+    begin
+      Result.Kind := 1;
+    end;
+    end.
+    ''';
+  Src := '''
+    unit ub;
+    interface
+    uses
+      ua;
+    implementation
+    procedure Go();
+    var
+      T: TTok;
+    begin
+      T := Lex('x');
+      if T.Kind = 0 then
+        Exit;
+    end;
+    end.
+    ''';
+  Finder := TDeclFinder.Create(
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := Units.TryGetValue(LowerCase(AUnit), AText);
+      APath := LowerCase(AUnit) + '.pas';
+    end);
+  T := Finder.Find('ub.pas', Src, Pos('Lex(', Src));
+  AssertTrue('found', T.Found);
+  D := Finder.Identity(T.Path, '', T.Offset, 'Lex');
+  AssertEquals('a routine', 'global|ua|Lex', D.Kind + '|' + D.UnitName + '|' + D.Qualified);
+  T := Finder.Find('ub.pas', Src, Pos('Kind = 0', Src));
+  AssertTrue('found', T.Found);
+  D := Finder.Identity(T.Path, '', T.Offset, 'Kind');
+  AssertEquals('a field', 'member|ua|TTok.Kind', D.Kind + '|' + D.UnitName + '|' + D.Qualified);
 end;
 
 { What a declaration is, as the compiler's cross-reference names it. }
@@ -532,7 +711,7 @@ var
 begin
   Units := FUnits;
   T := SuperMethod('u.pas', Src, Pos('inherited', Src),
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
       Result := Units.TryGetValue(LowerCase(AUnit), AText);
       APath := LowerCase(AUnit) + '.pas';
@@ -555,7 +734,7 @@ begin
   Units := FUnits;
   Asked := 0;
   F := TDeclFinder.Create(
-    function (const AUnit: string; out APath, AText: string): Boolean
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
       Asked := Asked + 1;
       Result := Units.TryGetValue(LowerCase(AUnit), AText);
@@ -566,6 +745,45 @@ begin
   T := F.Find('main.pas', Main, Pos('MakeShape();' + #10, Main) + 1);
   AssertEquals('shapes.pas', T.Path);
   AssertEquals('each unit read once', 2, Asked);
+end;
+
+{ Two modules, each with its own unit win: a file uses its own module's.
+  The look-up is told which file uses the unit; one finder serves both. }
+procedure TResolveTests.TestUnitsAsTheUsingFileSeesThem;
+const
+  Win = '''
+    unit win;
+    interface
+    type
+      TWin = class
+      end;
+    implementation
+    end.
+    ''';
+  App = '''
+    program app;
+    uses
+      win;
+    var
+      W: TWin;
+    begin
+    end.
+    ''';
+var
+  F: TDeclFinder;
+  T: TDeclTarget;
+begin
+  F := TDeclFinder.Create(
+    function (const AFrom, AUnit: string; out APath, AText: string): Boolean
+    begin
+      Result := SameText(AUnit, 'win');
+      APath := ExtractFileDir(AFrom) + '/win.pas';
+      AText := Win;
+    end);
+  T := F.Find('/p/step1/app.pas', App, Pos('TWin;', App));
+  AssertEquals('step1''s own', '/p/step1/win.pas', T.Path);
+  T := F.Find('/p/step2/app.pas', App, Pos('TWin;', App));
+  AssertEquals('step2''s own', '/p/step2/win.pas', T.Path);
 end;
 
 procedure TResolveTests.TestLambdasAndAnonymousMethods;
@@ -631,7 +849,7 @@ var
 begin
   Lib := 'unit lib;' + #10 + 'interface' + #10 + 'procedure Helper();' + #10 + 'implementation' + #10 +
     'procedure Helper(); begin end;' + #10 + 'end.';
-  Units := function (const AUnit: string; out APath, AText: string): Boolean
+  Units := function (const AFrom, AUnit: string; out APath, AText: string): Boolean
     begin
       APath := '/w/lib.pas';
       AText := Lib;

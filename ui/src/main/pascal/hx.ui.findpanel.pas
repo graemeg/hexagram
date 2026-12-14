@@ -17,7 +17,7 @@ uses
   Generics.Collections,
   bui.core.geometry, bui.core.signals, bui.graphics.canvas,
   bui.toolkit.widget, bui.toolkit.layouts,
-  bui.platform.events,
+  bui.platform, bui.platform.events,
   bui.widgets.basic, bui.widgets.edit, bui.widgets.views,
   hx.core.files, hx.core.search;
 
@@ -42,6 +42,9 @@ type
     FSummary: TLabel;
     FResults: TFindResults;
     FModel: TStringListModel;
+    FAction, FDismiss: TButton;
+    FOnAction: TProc;
+    procedure ClearAction();
   protected
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
@@ -51,6 +54,10 @@ type
     procedure Search();
     { Show hits found another way (Find Usages), summed up as ASummary. }
     procedure ShowHits(AHits: TList<TSearchHit>; const ASummary: string);
+    { A button beside the summary that runs AAction once (a refactoring's
+      Do Refactor), with Cancel; the next search or hits take them away. }
+    procedure OfferAction(const AText: string; AAction: TProc);
+    function ActionButton(): TButton;
     function Summary(): string;
     { Focus the pattern with AText (typically the editor's selection). }
     procedure Start(const AText: string);
@@ -118,9 +125,32 @@ begin
     begin
       if Self <> nil then Self.Search();
     end);
-  FSummary := TLabel.Create(Self, '');
+  Row := THBox.Create(Self);
+  Row.Spacing := 8;
+  FSummary := TLabel.Create(Row, '');
   FSummary.ColorRole := crTextSecondary;
   FSummary.Layout.HAlign := alStart;
+  FSummary.Layout.Stretch := 1;
+  FAction := TButton.Create(Row, '');
+  FAction.Visible := False;
+  FAction.Clicked.Connect(procedure [Weak Self] ()
+    var
+      Action: TProc;
+    begin
+      if Self = nil then
+        Exit;
+      Action := Self.FOnAction;
+      Self.ClearAction();
+      if Assigned(Action) then
+        Action();
+    end);
+  FDismiss := TButton.Create(Row, 'Cancel');
+  FDismiss.Visible := False;
+  FDismiss.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ClearAction();
+    end);
   FModel := TStringListModel.Create();
   FResults := TFindResults.Create(Self);
   FResults.Hits := TList<TSearchHit>.Create();
@@ -140,6 +170,7 @@ var
   Files: TList<string>;
   H: TSearchHit;
 begin
+  ClearAction();
   FModel.Clear();
   if FPattern.Text = '' then
   begin
@@ -162,10 +193,31 @@ begin
     FResults.SelectRow(0);
 end;
 
+procedure TFindPanel.ClearAction();
+begin
+  FOnAction := nil;
+  FAction.Visible := False;
+  FDismiss.Visible := False;
+end;
+
+procedure TFindPanel.OfferAction(const AText: string; AAction: TProc);
+begin
+  FOnAction := AAction;
+  FAction.Text := AText;
+  FAction.Visible := True;
+  FDismiss.Visible := True;
+end;
+
+function TFindPanel.ActionButton(): TButton;
+begin
+  Result := FAction;
+end;
+
 procedure TFindPanel.ShowHits(AHits: TList<TSearchHit>; const ASummary: string);
 var
   H: TSearchHit;
 begin
+  ClearAction();
   FModel.Clear();
   FResults.Hits := AHits;
   for H in AHits do

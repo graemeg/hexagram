@@ -21,6 +21,7 @@ type
     procedure TestTypesOnly;
     procedure TestQualifiedPattern;
     procedure TestUpdateAndRemove;
+    procedure TestUnitFileAsTheUsingFileSeesIt;
     procedure TestFilesMentioning;
     procedure TestTypeHierarchy;
     procedure TestTopLevelNamed;
@@ -99,7 +100,7 @@ begin
   X := TCodeIndex.Create();
   X.Update('/w/demo.shapes.pas', Shapes);
   AssertEquals(1, X.FileCount());
-  AssertEquals('the unit', '/w/demo.shapes.pas', X.UnitFile('Demo.Shapes'));
+  AssertEquals('the unit', '/w/demo.shapes.pas', X.UnitFile('', 'Demo.Shapes'));
   { Declarations once each: an implementation is not another symbol. }
   AssertEquals(7, X.SymbolCount());
   L := X.FindSymbols('area', False, 10);
@@ -146,7 +147,33 @@ begin
   X.Remove('/w/demo.shapes.pas');
   AssertEquals(0, X.FileCount());
   AssertEquals(0, X.SymbolCount());
-  AssertEquals('', X.UnitFile('demo.shapes'));
+  AssertEquals('', X.UnitFile('', 'demo.shapes'));
+end;
+
+{ Modules with a unit of the same name: a file uses its own module's, else
+  the one in the nearest directory; a unit removed leaves the others. }
+procedure TCodeIndexTests.TestUnitFileAsTheUsingFileSeesIt;
+var
+  X: TCodeIndex;
+begin
+  X := TCodeIndex.Create();
+  X.Update('/p/step1/src/demo.shapes.pas', Shapes);
+  X.Update('/p/step2/src/demo.shapes.pas', Shapes);
+  X.Update('/p/lib/src/demo.shapes.pas', Shapes);
+  AssertEquals('its own module''s', '/p/step2/src/demo.shapes.pas',
+    X.UnitFile('/p/step2/src/app.pas', 'demo.shapes'));
+  AssertEquals('/p/step1/src/demo.shapes.pas', X.UnitFile('/p/step1/src/app.pas', 'demo.shapes'));
+  AssertEquals('from a test directory of the module', '/p/step2/src/demo.shapes.pas',
+    X.UnitFile('/p/step2/test/app.tests.pas', 'demo.shapes'));
+  AssertEquals('from nowhere in particular: the first by path', '/p/lib/src/demo.shapes.pas',
+    X.UnitFile('', 'demo.shapes'));
+  X.Remove('/p/step2/src/demo.shapes.pas');
+  { Nearness counts whole directories: step1 is no nearer than lib. }
+  AssertEquals('another, once its own is gone', '/p/lib/src/demo.shapes.pas',
+    X.UnitFile('/p/step2/src/app.pas', 'demo.shapes'));
+  X.Remove('/p/step1/src/demo.shapes.pas');
+  X.Remove('/p/lib/src/demo.shapes.pas');
+  AssertEquals('', X.UnitFile('/p/step2/src/app.pas', 'demo.shapes'));
 end;
 
 procedure TCodeIndexTests.TestFilesMentioning;

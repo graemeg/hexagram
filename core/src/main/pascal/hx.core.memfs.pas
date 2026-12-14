@@ -32,6 +32,7 @@ type
     function ReadText(const APath: string): string;
     procedure WriteText(const APath, AText: string);
     procedure CreateDirectory(const APath: string);
+    procedure RemoveFile(const APath: string);
     function ModifiedTime(const APath: string): Int64;
   end;
 
@@ -146,6 +147,12 @@ begin
       Gone.Add(K);
   for K in Gone do
     FDirs.Remove(K);
+end;
+
+procedure TMemoryFileSystem.RemoveFile(const APath: string);
+begin
+  FFiles.Remove(APath);
+  FTimes.Remove(APath);
 end;
 
 function TMemoryFileSystem.ModifiedTime(const APath: string): Int64;

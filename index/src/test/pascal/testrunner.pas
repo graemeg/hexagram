@@ -14,7 +14,8 @@ uses
   hx.index.code.tests,
   hx.index.usages.tests,
   hx.index.store.tests,
-  hx.index.refresh.tests;
+  hx.index.refresh.tests,
+  hx.index.rename.tests;
 
 begin
   Halt(RunAll());

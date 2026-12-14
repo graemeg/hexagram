@@ -35,6 +35,9 @@ type
     procedure WriteText(const APath, AText: string);
     { Creates APath and missing parents; nothing when it is a directory. }
     procedure CreateDirectory(const APath: string);
+    { Deletes the file APath; nothing when it is missing.  Raises EFileError
+      when it cannot be deleted. }
+    procedure RemoveFile(const APath: string);
     { Seconds since the epoch, 0 when missing. }
     function ModifiedTime(const APath: string): Int64;
   end;
