@@ -43,9 +43,9 @@ those routines in order, so it needs no newer compiler.
   `BUG-20261214-arm64-value-arg-later-out-rewrite`; tests
   `TConstArgTests.TestValueArg_LocalOutInLaterArg_Pins` and
   `TE2EConstArgTests.TestRun_{Value,Const}Str_LaterOutArgReassigns`.
-| Fixed in the Blaise worktree `.claude/worktrees/value-arg-out` (branch
-  `fix/value-arg-then-out`, commit fe176efa, not yet merged); fixpoint and 6290 tests
-  pass
+| Fixed on Blaise `master` (dfefcb7e, after Blaise 0.17.0-pre); fixpoint,
+  compiler suite (6319) and stdlib suite (893) pass on macOS arm64 and Linux
+  x86-64
 | `TMainWindowTests.TestGoldenCodeInsight` crashed on macOS: its second
   golden capture reuses `Msg`, which then holds a heap string.  Passes
   with the fixed compiler; no workaround in Hexagram.

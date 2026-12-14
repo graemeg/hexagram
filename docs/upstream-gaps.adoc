@@ -213,6 +213,6 @@ All on the BlaiseUI `hexagram` branch.
 | Hexagram selects the raising frame at an exception stop and showed the
   caller's variables under it.  The frame cache now takes the caller from
   the hook's entry as the call stack does.
-| Fixed, opdebugger `6572a4b` (branch `blaise-port`); test
+| Fixed, opdebugger `6572a4b` (on `master`); test
   `integration-blaise/test_43_exception_raise` (`frame 1`, `locals`)
 |===
