@@ -34,7 +34,7 @@ env:
   BLAISE_RUN: ${{ inputs.blaise_run }}
   PASBUILD_VERSION: 1.11.1
   BLAISEUI_REF: master
-  OPDEBUGGER_REF: blaise-port
+  OPDEBUGGER_REF: master
 
 jobs:
   build:

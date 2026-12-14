@@ -30,7 +30,7 @@ TARGET=${1:?target}
 DEST=${2:?directory}
 PASBUILD_VERSION=${PASBUILD_VERSION:-1.11.1}
 BLAISEUI_REF=${BLAISEUI_REF:-master}
-OPDEBUGGER_REF=${OPDEBUGGER_REF:-blaise-port}
+OPDEBUGGER_REF=${OPDEBUGGER_REF:-master}
 BLAISEUI_URL=${BLAISEUI_URL:-https://github.com/graemeg/BlaiseUI}
 OPDEBUGGER_URL=${OPDEBUGGER_URL:-https://github.com/graemeg/opdebugger}
 
