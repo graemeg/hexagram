@@ -49,6 +49,23 @@ those routines in order, so it needs no newer compiler.
 | `TMainWindowTests.TestGoldenCodeInsight` crashed on macOS: its second
   golden capture reuses `Msg`, which then holds a heap string.  Passes
   with the fixed compiler; no workaround in Hexagram.
+
+| 21
+| x86-64: a closure (`reference to` or `of object`) passed as a stack
+  argument (the seventh parameter on) overwrote the next argument.  It is
+  passed as a pointer to the caller's 16-byte (Code, Data) pair, and the
+  prologue copied the pair into the parameter's slot, which for a stack
+  parameter was its 8-byte incoming word; with two closures on the stack
+  the second was called through the first's environment (SIGSEGV).
+  `BUG-20261214-x86-stack-closure-param-overwrites-next-arg`; tests
+  `TAnonMethodTests.TestCodegen_StackClosureParam_CopiedIntoLocal` and
+  `TE2EAnonMethodTests.TestRun_ClosureArgs_OnTheStack`.
+| Fixed in the Blaise worktree `.claude/worktrees/closure-stack-args`
+  (branch `fix/x86-closure-stack-args`, commit `ebc4cab1`, not yet merged)
+| Every `TRenameTests` test crashed on Linux and FreeBSD x86-64:
+  `PlanRename` takes seven parameters and a hidden result pointer, so its
+  two callbacks are stack-passed.  Found by Hexagram's first CI run.  No
+  workaround in Hexagram.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the

@@ -130,6 +130,15 @@ owner reviews them.
   bodies ("Unknown type 'TAction<Int64>'").
 | Squiggles on save.
 | Fixed, PasBuild `hexagram` branch `9a78a76`
+| P-FreeBSD15
+| The PasBuild 1.11.1 FreeBSD binary died with a bus error (exit 138) on
+  its first command, `pasbuild install` in BlaiseUI, in a FreeBSD 15.2
+  guest (`vmactions/freebsd-vm`'s default).  It is built by Blaise, whose
+  CI and local guest run FreeBSD 14.2 and 14.3; nothing in the toolchain
+  has run on 15.  Not yet reproduced outside CI, so the cause (the Blaise
+  runtime's FreeBSD layer, or the guest's shared workspace) is not known.
+| Hexagram's FreeBSD CI job is pinned to 14.2, as Blaise's is.
+| Open
 |===
 
 == BlaiseUI
