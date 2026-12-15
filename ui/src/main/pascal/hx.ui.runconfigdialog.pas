@@ -76,7 +76,7 @@ function FormatArgList(const AArgs: TArgs): string;
 implementation
 
 uses
-  bui.core.geometry, bui.widgets.containers, hx.ui.icons;
+  bui.core.geometry, bui.toolkit.theme, bui.widgets.containers, hx.ui.icons;
 
 { An icon-only tool button; AText is its accessible name and tooltip. }
 function IconButton(AParent: TWidget; const AText, AIcon: string): TToolButton;
