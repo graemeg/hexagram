@@ -39,12 +39,37 @@ type
     procedure TestEnterAndShiftEnter;
     procedure TestEscapeCloses;
     procedure TestGoldenFindBar;
+    procedure TestFarMatchIsCentredClearOfTheScrollBar;
+    procedure TestVisibleMatchDoesNotScroll;
   end;
 
 implementation
 
 const
   Sample = 'Foo foo' + #10 + 'bar' + #10 + 'food foo';
+
+{ ACount numbered lines, one of them long enough to need a horizontal
+  scroll bar, with 'needle' on each line listed in ANeedles. }
+function LongText(ACount: Int; const ANeedles: array of Int): string;
+var
+  I, J: Int;
+  Line: string;
+begin
+  Result := '';
+  for I := 0 to ACount - 1 do
+  begin
+    Line := 'line ' + IntToStr(I);
+    if I = 1 then
+      for J := 0 to 40 do
+        Line := Line + ' a long line to scroll';
+    for J := 0 to High(ANeedles) do
+      if ANeedles[J] = I then
+        Line := Line + ' needle';
+    if I > 0 then
+      Result := Result + #10;
+    Result := Result + Line;
+  end;
+end;
 
 function TFindBarTests.Driver(): TTestDriver;
 var
@@ -248,6 +273,41 @@ begin
   AssertTrue(Msg, Ok);
 end;
 
+procedure TFindBarTests.TestFarMatchIsCentredClearOfTheScrollBar;
+var
+  D: TTestDriver;
+  Y: Float32;
+begin
+  D := Driver();
+  FEd.Text := LongText(200, [150]);
+  D.RunFrames(1);
+  FBar.Start(False, 'needle');
+  D.RunFrames(1);
+  AssertTrue('match selected', FEd.Anchor.Line = 150);
+  AssertTrue('match line clear of the scroll bar', FEd.LineVisible(150));
+  Y := FEd.PointOf(CodePos(150, 0)).Y;
+  AssertTrue('match in the middle third, at ' + FloatToStr(Y),
+    (Y > FEd.Bounds.Height / 3) and (Y < FEd.Bounds.Height * 2 / 3));
+end;
+
+procedure TFindBarTests.TestVisibleMatchDoesNotScroll;
+var
+  D: TTestDriver;
+  Y: Float32;
+begin
+  D := Driver();
+  FEd.Text := LongText(200, [150, 152]);
+  D.RunFrames(1);
+  FBar.Start(False, 'needle');
+  D.RunFrames(1);
+  Y := FEd.ScrollOffset.Y;
+  FBar.FindNext(True);
+  D.RunFrames(1);
+  AssertTrue('next match selected', FEd.Anchor.Line = 152);
+  AssertTrue('view kept still', FEd.ScrollOffset.Y = Y);
+end;
+
 initialization
   RegisterTest(TFindBarTests);
+
 end.

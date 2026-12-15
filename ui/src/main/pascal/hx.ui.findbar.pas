@@ -37,6 +37,7 @@ type
     procedure Refresh(ASelect: Boolean);
     procedure UpdateStatus();
     procedure SelectHit(AIndex: Int);
+    procedure ShowHit(const AHit: TSearchHit);
     function CurrentHit(): Int;
     function SelStart(): TCodePos;
     function SelEnd(): TCodePos;
@@ -182,8 +183,7 @@ begin
     if N >= 0 then
     begin
       FBusy := True;
-      FEditor.SetSelection(CodePos(FHits[N].Line, FHits[N].Col),
-        CodePos(FHits[N].Line, FHits[N].Col + FHits[N].Length));
+      ShowHit(FHits[N]);
       FBusy := False;
     end;
   end;
@@ -225,8 +225,21 @@ var
 begin
   H := FHits[AIndex];
   FOrigin := CodePos(H.Line, H.Col);
-  FEditor.SetSelection(FOrigin, CodePos(H.Line, H.Col + H.Length));
+  ShowHit(H);
   UpdateStatus();
+end;
+
+{ Selects AHit. A match already in view is selected where it is; one out
+  of view (or under a scroll bar) is brought to the middle of the editor,
+  so the lines around it show too. }
+procedure TFindBar.ShowHit(const AHit: TSearchHit);
+var
+  Shown: Boolean;
+begin
+  Shown := FEditor.LineVisible(AHit.Line);
+  FEditor.SetSelection(CodePos(AHit.Line, AHit.Col), CodePos(AHit.Line, AHit.Col + AHit.Length));
+  if not Shown then
+    FEditor.CentreCaret();
 end;
 
 procedure TFindBar.Start(AReplace: Boolean; const AText: string);
