@@ -93,9 +93,26 @@ those routines in order, so it needs no newer compiler.
   receiver now takes the receiver-expression path.
   `BUG-20261215-property-receiver-call-stmt`; test
   `TE2EMiscTests.TestRun_PropertyReceiverCallStmt`.
-| Fixed in the Blaise working tree (uncommitted, 2026-12-15)
+| Fixed on Blaise `master` (0cc6a3f1)
 | `hx.ui.gitlog` writes `Self.Selection.Clear()`, which every compiler
-  accepts, until the fix is on Blaise `master` and CI's compiler.
+  accepts.
+
+| 24
+| x86-64: a float argument followed by an integer or record argument went
+  in an integer register, and every later argument one register late, at
+  four call paths: an implicit-`Self` call to a method returning a float,
+  and calls to a method returning an interface (implicit-`Self`, static,
+  and through an instance).  They loaded every pushed slot into the next
+  integer register; they now class the slots as the other call paths do.
+  `BUG-20261215-x86-float-arg-integer-slot`; tests
+  `TNativeConstArgTests.TestFloatArg_*` and
+  `TE2ECallAlignTests.TestRun_FloatArg_*`.
+| Fixed on Blaise `master` (b7e09c56); fixpoint and compiler suite (6367)
+  pass on macOS arm64 and Linux x86-64, and Hexagram's suite on Linux x86-64
+| `TGitViewTests.TestGoldenGitLog` crashed on Linux x86-64: the Git log's
+  `PaintRow` calls `PaintRefs(ACanvas, C, X, R)`, which returns a
+  `Float32`, so `R` arrived as `X`'s bits.  Found by Hexagram's CI.  No
+  workaround in Hexagram.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the
