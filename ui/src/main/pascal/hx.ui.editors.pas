@@ -8,7 +8,12 @@
 { The editor area: one closable tab per open file (docs/plan.adoc, Phase
   1).  A modified file shows '*' in its tab; closing it asks first.
   Library sources open read-only under a banner naming the artefact.
-  Unsaved text is offered to Find in Files through OverlayText. }
+  Unsaved text is offered to Find in Files through OverlayText.
+
+  A picture (IsImagePath) opens in an image viewer in place of an editor.
+  A tab's index is the same whatever it shows; Doc and Active are nil for
+  a picture's tab (TabPath and ActiveImage name it), so everything that
+  works on text passes it by. }
 
 unit hx.ui.editors;
 
@@ -19,7 +24,7 @@ uses
   bui.core.signals, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.containers, bui.widgets.codeedit,
   bui.widgets.dialogs,
-  hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner;
+  hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner, hx.ui.imageviewer;
 
 type
   TEditorDoc = class
@@ -44,7 +49,8 @@ type
   TEditorArea = class(TVBox)
   private
     FTabs: TTabControl;
-    FDocs: TList<TEditorDoc>;
+    { One a tab: a TEditorDoc or a TImageViewer. }
+    FPages: TList<TObject>;
     FFs: IFileSystem;
     FReadOnly: TReadOnlyQuery;
     FOnGutter: TGutterHandler;
@@ -62,6 +68,8 @@ type
     procedure UpdateTitle(ADoc: TEditorDoc);
     procedure DocChanged(ADoc: TEditorDoc);
     procedure NoteRecent(const APath: string);
+    function OpenImage(const APath: string): Boolean;
+    procedure ReloadImage(AViewer: TImageViewer);
   public
     { The active editor changed (another tab, or none). }
     ActiveChanged: TNotifySignal;
@@ -83,9 +91,16 @@ type
     { Open APath (or switch to it) with the caret at ALine, ACol (0-based;
       -1 keeps the current position).  False when it cannot be read. }
     function Open(const APath: string; ALine: Int = -1; ACol: Int = 0): Boolean;
+    { The current tab's editor; nil when there is none or it shows a
+      picture. }
     function Active(): TEditorDoc;
+    { The current tab's image viewer, or nil. }
+    function ActiveImage(): TImageViewer;
     function ActiveIndex(): Int;
-    function DocCount(): Int;
+    function TabCount(): Int;
+    { The file tab AIndex shows. }
+    function TabPath(AIndex: Int): string;
+    { Tab AIndex's editor; nil for a picture's tab. }
     function Doc(AIndex: Int): TEditorDoc;
     function Save(ADoc: TEditorDoc): Boolean;
     procedure SaveAll();
@@ -119,7 +134,7 @@ type
 implementation
 
 uses
-  SysUtils, bui.toolkit.types, hx.core.paths, hx.core.diskchange, hx.ui.highlighters;
+  SysUtils, bui.core.bytes, bui.toolkit.types, hx.core.paths, hx.core.diskchange, hx.ui.highlighters;
 
 function TEditorDoc.Name(): string;
 begin
@@ -131,7 +146,7 @@ begin
   inherited Create(AParent);
   FFs := AFs;
   FReadOnly := AReadOnly;
-  FDocs := TList<TEditorDoc>.Create();
+  FPages := TList<TObject>.Create();
   FRecent := TList<string>.Create();
   ActiveChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
@@ -154,8 +169,8 @@ begin
     begin
       if Self = nil then
         Exit;
-      if Self.Active() <> nil then
-        Self.NoteRecent(Self.Active().Path);
+      if (AIndex >= 0) and (AIndex < Self.FPages.Count) then
+        Self.NoteRecent(Self.TabPath(AIndex));
       Self.ActiveChanged.Emit();
     end);
 end;
@@ -164,8 +179,8 @@ function TEditorArea.IndexOfPath(const APath: string): Int;
 var
   I: Int;
 begin
-  for I := 0 to FDocs.Count - 1 do
-    if FDocs[I].Path = APath then
+  for I := 0 to FPages.Count - 1 do
+    if TabPath(I) = APath then
       Exit(I);
   Result := -1;
 end;
@@ -187,7 +202,7 @@ var
   I: Int;
   T: string;
 begin
-  I := FDocs.IndexOf(ADoc);
+  I := FPages.IndexOf(ADoc);
   if I < 0 then
     Exit;
   T := ADoc.Name();
@@ -217,10 +232,17 @@ var
   [Weak] Doc: TEditorDoc;
 begin
   I := IndexOfPath(APath);
+  if (I >= 0) and not (FPages[I] is TEditorDoc) then
+  begin
+    FTabs.Current := I;
+    Exit(True);
+  end;
+  if (I < 0) and IsImagePath(APath) then
+    Exit(OpenImage(APath));
   if I >= 0 then
   begin
     FTabs.Current := I;
-    D := FDocs[I];
+    D := TEditorDoc(FPages[I]);
   end
   else
   begin
@@ -284,11 +306,11 @@ begin
         if (Self <> nil) and (Doc <> nil) then
           Self.Scrolled.Emit(Doc.Path);
       end);
-    FDocs.Add(D);
+    FPages.Add(D);
     FTabs.AddTab(D.Name(), D.Page);
     if FDiskWatch <> nil then
       FDiskWatch.Watch(APath);
-    FTabs.Current := FDocs.Count - 1;
+    FTabs.Current := FPages.Count - 1;
     NoteRecent(APath);
     Opened.Emit(APath);
     ActiveChanged.Emit();
@@ -303,13 +325,54 @@ begin
   Result := True;
 end;
 
+{ A picture in a viewer of its own, its bytes read now. }
+function TEditorArea.OpenImage(const APath: string): Boolean;
+var
+  V: TImageViewer;
+  Data: string;
+begin
+  try
+    Data := FFs.ReadText(APath);
+  except
+    on E: EFileError do
+      Exit(False);
+  end;
+  V := TImageViewer.Create(nil, APath);
+  V.Load(BytesOfString(Data));
+  FPages.Add(V);
+  FTabs.AddTab(BaseName(APath), V);
+  if FDiskWatch <> nil then
+    FDiskWatch.Watch(APath);
+  FTabs.Current := FPages.Count - 1;
+  NoteRecent(APath);
+  Opened.Emit(APath);
+  ActiveChanged.Emit();
+  Result := True;
+end;
+
+{ Changed on disk: shown again; gone, it stays as it was. }
+procedure TEditorArea.ReloadImage(AViewer: TImageViewer);
+var
+  Data: string;
+begin
+  if not FFs.Exists(AViewer.Path) then
+    Exit;
+  try
+    Data := FFs.ReadText(AViewer.Path);
+  except
+    on E: EFileError do
+      Exit;
+  end;
+  AViewer.Load(BytesOfString(Data));
+end;
+
 function TEditorArea.DocOf(const APath: string): TEditorDoc;
 var
   I: Int;
 begin
   I := IndexOfPath(APath);
   if I >= 0 then
-    Result := FDocs[I]
+    Result := Doc(I)
   else
     Result := nil;
 end;
@@ -319,9 +382,19 @@ var
   I: Int;
 begin
   I := FTabs.Current;
-  if (I < 0) or (I >= FDocs.Count) then
+  if (I < 0) or (I >= FPages.Count) then
     Exit(nil);
-  Result := FDocs[I];
+  Result := Doc(I);
+end;
+
+function TEditorArea.ActiveImage(): TImageViewer;
+var
+  I: Int;
+begin
+  I := FTabs.Current;
+  if (I < 0) or (I >= FPages.Count) or not (FPages[I] is TImageViewer) then
+    Exit(nil);
+  Result := TImageViewer(FPages[I]);
 end;
 
 function TEditorArea.ActiveIndex(): Int;
@@ -329,14 +402,25 @@ begin
   Result := FTabs.Current;
 end;
 
-function TEditorArea.DocCount(): Int;
+function TEditorArea.TabCount(): Int;
 begin
-  Result := FDocs.Count;
+  Result := FPages.Count;
+end;
+
+function TEditorArea.TabPath(AIndex: Int): string;
+begin
+  if FPages[AIndex] is TEditorDoc then
+    Result := TEditorDoc(FPages[AIndex]).Path
+  else
+    Result := TImageViewer(FPages[AIndex]).Path;
 end;
 
 function TEditorArea.Doc(AIndex: Int): TEditorDoc;
 begin
-  Result := FDocs[AIndex];
+  if FPages[AIndex] is TEditorDoc then
+    Result := TEditorDoc(FPages[AIndex])
+  else
+    Result := nil;
 end;
 
 function TEditorArea.Save(ADoc: TEditorDoc): Boolean;
@@ -366,18 +450,18 @@ procedure TEditorArea.SaveAll();
 var
   I: Int;
 begin
-  for I := 0 to FDocs.Count - 1 do
-    if FDocs[I].Modified then
-      Save(FDocs[I]);
+  for I := 0 to FPages.Count - 1 do
+    if (Doc(I) <> nil) and Doc(I).Modified then
+      Save(Doc(I));
 end;
 
 procedure TEditorArea.Discard(AIndex: Int);
 begin
-  if (AIndex < 0) or (AIndex >= FDocs.Count) then
+  if (AIndex < 0) or (AIndex >= FPages.Count) then
     Exit;
   if FDiskWatch <> nil then
-    FDiskWatch.Unwatch(FDocs[AIndex].Path);
-  FDocs.Delete(AIndex);
+    FDiskWatch.Unwatch(TabPath(AIndex));
+  FPages.Delete(AIndex);
   FTabs.RemoveTab(AIndex);
   ActiveChanged.Emit();
 end;
@@ -386,10 +470,10 @@ procedure TEditorArea.CloseDoc(AIndex: Int);
 var
   D: TEditorDoc;
 begin
-  if (AIndex < 0) or (AIndex >= FDocs.Count) then
+  if (AIndex < 0) or (AIndex >= FPages.Count) then
     Exit;
-  D := FDocs[AIndex];
-  if not D.Modified or (Window() = nil) then
+  D := Doc(AIndex);
+  if (D = nil) or not D.Modified or (Window() = nil) then
   begin
     Discard(AIndex);
     Exit;
@@ -402,7 +486,7 @@ begin
     begin
       if Self = nil then
         Exit;
-      I := Self.FDocs.IndexOf(D);
+      I := Self.FPages.IndexOf(D);
       if I < 0 then
         Exit;
       if (AResult = drYes) and Self.Save(D) then
@@ -424,8 +508,8 @@ begin
       if Self <> nil then
         Self.ChangedOnDisk(E);
     end);
-  for I := 0 to FDocs.Count - 1 do
-    FDiskWatch.Watch(FDocs[I].Path);
+  for I := 0 to FPages.Count - 1 do
+    FDiskWatch.Watch(TabPath(I));
 end;
 
 function TEditorArea.DiskDialog(): TDialog;
@@ -436,9 +520,16 @@ end;
 procedure TEditorArea.ChangedOnDisk(const AEvent: TFileEvent);
 var
   D: TEditorDoc;
+  I: Int;
   Exists: Boolean;
   Disk: string;
 begin
+  I := IndexOfPath(AEvent.Path);
+  if (I >= 0) and (FPages[I] is TImageViewer) then
+  begin
+    ReloadImage(TImageViewer(FPages[I]));
+    Exit;
+  end;
   D := DocOf(AEvent.Path);
   if D = nil then
     Exit;
@@ -514,7 +605,7 @@ begin
       if Self = nil then
         Exit;
       Self.FDiskDialog := nil;
-      if (AResult <> drYes) or (Self.FDocs.IndexOf(ADoc) < 0) then
+      if (AResult <> drYes) or (Self.FPages.IndexOf(ADoc) < 0) then
         Exit;
       try
         Text := Self.FFs.ReadText(ADoc.Path);
@@ -530,14 +621,14 @@ end;
 
 procedure TEditorArea.NextTab();
 begin
-  if FDocs.Count > 0 then
-    FTabs.Current := (FTabs.Current + 1) mod FDocs.Count;
+  if FPages.Count > 0 then
+    FTabs.Current := (FTabs.Current + 1) mod FPages.Count;
 end;
 
 procedure TEditorArea.PreviousTab();
 begin
-  if FDocs.Count > 0 then
-    FTabs.Current := (FTabs.Current + FDocs.Count - 1) mod FDocs.Count;
+  if FPages.Count > 0 then
+    FTabs.Current := (FTabs.Current + FPages.Count - 1) mod FPages.Count;
 end;
 
 function TEditorArea.OverlayText(const APath: string; out AText: string): Boolean;
@@ -545,9 +636,9 @@ var
   I: Int;
 begin
   I := IndexOfPath(APath);
-  Result := (I >= 0) and FDocs[I].Modified;
+  Result := (I >= 0) and (Doc(I) <> nil) and Doc(I).Modified;
   if Result then
-    AText := FDocs[I].Editor.Text;
+    AText := Doc(I).Editor.Text;
 end;
 
 function TEditorArea.RecentFiles(): TList<string>;

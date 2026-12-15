@@ -36,6 +36,8 @@ begin
 end;
 
 const
+  I_actualZoom_dark: array of Byte = {$EMBED '../resources/icons/actualZoom_dark.hvif'};
+  I_actualZoom: array of Byte = {$EMBED '../resources/icons/actualZoom.hvif'};
   I_add_dark: array of Byte = {$EMBED '../resources/icons/add_dark.hvif'};
   I_add: array of Byte = {$EMBED '../resources/icons/add.hvif'};
   I_archive_dark: array of Byte = {$EMBED '../resources/icons/archive_dark.hvif'};
@@ -48,6 +50,8 @@ const
   I_build: array of Byte = {$EMBED '../resources/icons/build.hvif'};
   I_c_dark: array of Byte = {$EMBED '../resources/icons/c_dark.hvif'};
   I_c: array of Byte = {$EMBED '../resources/icons/c.hvif'};
+  I_chessboard_dark: array of Byte = {$EMBED '../resources/icons/chessboard_dark.hvif'};
+  I_chessboard: array of Byte = {$EMBED '../resources/icons/chessboard.hvif'};
   I_chevronDown_dark: array of Byte = {$EMBED '../resources/icons/chevronDown_dark.hvif'};
   I_chevronDown: array of Byte = {$EMBED '../resources/icons/chevronDown.hvif'};
   I_chevronRight_dark: array of Byte = {$EMBED '../resources/icons/chevronRight_dark.hvif'};
@@ -58,6 +62,8 @@ const
   I_close: array of Byte = {$EMBED '../resources/icons/close.hvif'};
   I_collapseAll_dark: array of Byte = {$EMBED '../resources/icons/collapseAll_dark.hvif'};
   I_collapseAll: array of Byte = {$EMBED '../resources/icons/collapseAll.hvif'};
+  I_colorPicker_dark: array of Byte = {$EMBED '../resources/icons/colorPicker_dark.hvif'};
+  I_colorPicker: array of Byte = {$EMBED '../resources/icons/colorPicker.hvif'};
   I_commit_dark: array of Byte = {$EMBED '../resources/icons/commit_dark.hvif'};
   I_commit: array of Byte = {$EMBED '../resources/icons/commit.hvif'};
   I_config_dark: array of Byte = {$EMBED '../resources/icons/config_dark.hvif'};
@@ -86,12 +92,16 @@ const
   I_filter: array of Byte = {$EMBED '../resources/icons/filter.hvif'};
   I_find_dark: array of Byte = {$EMBED '../resources/icons/find_dark.hvif'};
   I_find: array of Byte = {$EMBED '../resources/icons/find.hvif'};
+  I_fitContent_dark: array of Byte = {$EMBED '../resources/icons/fitContent_dark.hvif'};
+  I_fitContent: array of Byte = {$EMBED '../resources/icons/fitContent.hvif'};
   I_folder_dark: array of Byte = {$EMBED '../resources/icons/folder_dark.hvif'};
   I_folder: array of Byte = {$EMBED '../resources/icons/folder.hvif'};
   I_function_dark: array of Byte = {$EMBED '../resources/icons/function_dark.hvif'};
   I_function: array of Byte = {$EMBED '../resources/icons/function.hvif'};
   I_global_dark: array of Byte = {$EMBED '../resources/icons/global_dark.hvif'};
   I_global: array of Byte = {$EMBED '../resources/icons/global.hvif'};
+  I_grid_dark: array of Byte = {$EMBED '../resources/icons/grid_dark.hvif'};
+  I_grid: array of Byte = {$EMBED '../resources/icons/grid.hvif'};
   I_heart: array of Byte = {$EMBED '../resources/icons/heart.hvif'};
   I_hide_dark: array of Byte = {$EMBED '../resources/icons/hide_dark.hvif'};
   I_hide: array of Byte = {$EMBED '../resources/icons/hide.hvif'};
@@ -200,21 +210,28 @@ const
   I_xml: array of Byte = {$EMBED '../resources/icons/xml.hvif'};
   I_xsd_dark: array of Byte = {$EMBED '../resources/icons/xsd_dark.hvif'};
   I_xsd: array of Byte = {$EMBED '../resources/icons/xsd.hvif'};
+  I_zoomIn_dark: array of Byte = {$EMBED '../resources/icons/zoomIn_dark.hvif'};
+  I_zoomIn: array of Byte = {$EMBED '../resources/icons/zoomIn.hvif'};
+  I_zoomOut_dark: array of Byte = {$EMBED '../resources/icons/zoomOut_dark.hvif'};
+  I_zoomOut: array of Byte = {$EMBED '../resources/icons/zoomOut.hvif'};
 
 function IconData(const AName: string; ADark: Boolean): TBytes;
 begin
   SetLength(Result, 0);
+  if AName = 'actualZoom' then begin if ADark then Exit(Bytes(I_actualZoom_dark)) else Exit(Bytes(I_actualZoom)); end;
   if AName = 'add' then begin if ADark then Exit(Bytes(I_add_dark)) else Exit(Bytes(I_add)); end;
   if AName = 'archive' then begin if ADark then Exit(Bytes(I_archive_dark)) else Exit(Bytes(I_archive)); end;
   if AName = 'asciidoc' then begin if ADark then Exit(Bytes(I_asciidoc_dark)) else Exit(Bytes(I_asciidoc)); end;
   if AName = 'bookmarks' then begin if ADark then Exit(Bytes(I_bookmarks_dark)) else Exit(Bytes(I_bookmarks)); end;
   if AName = 'build' then begin if ADark then Exit(Bytes(I_build_dark)) else Exit(Bytes(I_build)); end;
   if AName = 'c' then begin if ADark then Exit(Bytes(I_c_dark)) else Exit(Bytes(I_c)); end;
+  if AName = 'chessboard' then begin if ADark then Exit(Bytes(I_chessboard_dark)) else Exit(Bytes(I_chessboard)); end;
   if AName = 'chevronDown' then begin if ADark then Exit(Bytes(I_chevronDown_dark)) else Exit(Bytes(I_chevronDown)); end;
   if AName = 'chevronRight' then begin if ADark then Exit(Bytes(I_chevronRight_dark)) else Exit(Bytes(I_chevronRight)); end;
   if AName = 'class' then begin if ADark then Exit(Bytes(I_class_dark)) else Exit(Bytes(I_class)); end;
   if AName = 'close' then begin if ADark then Exit(Bytes(I_close_dark)) else Exit(Bytes(I_close)); end;
   if AName = 'collapseAll' then begin if ADark then Exit(Bytes(I_collapseAll_dark)) else Exit(Bytes(I_collapseAll)); end;
+  if AName = 'colorPicker' then begin if ADark then Exit(Bytes(I_colorPicker_dark)) else Exit(Bytes(I_colorPicker)); end;
   if AName = 'commit' then begin if ADark then Exit(Bytes(I_commit_dark)) else Exit(Bytes(I_commit)); end;
   if AName = 'config' then begin if ADark then Exit(Bytes(I_config_dark)) else Exit(Bytes(I_config)); end;
   if AName = 'constant' then begin if ADark then Exit(Bytes(I_constant_dark)) else Exit(Bytes(I_constant)); end;
@@ -229,9 +246,11 @@ begin
   if AName = 'field' then begin if ADark then Exit(Bytes(I_field_dark)) else Exit(Bytes(I_field)); end;
   if AName = 'filter' then begin if ADark then Exit(Bytes(I_filter_dark)) else Exit(Bytes(I_filter)); end;
   if AName = 'find' then begin if ADark then Exit(Bytes(I_find_dark)) else Exit(Bytes(I_find)); end;
+  if AName = 'fitContent' then begin if ADark then Exit(Bytes(I_fitContent_dark)) else Exit(Bytes(I_fitContent)); end;
   if AName = 'folder' then begin if ADark then Exit(Bytes(I_folder_dark)) else Exit(Bytes(I_folder)); end;
   if AName = 'function' then begin if ADark then Exit(Bytes(I_function_dark)) else Exit(Bytes(I_function)); end;
   if AName = 'global' then begin if ADark then Exit(Bytes(I_global_dark)) else Exit(Bytes(I_global)); end;
+  if AName = 'grid' then begin if ADark then Exit(Bytes(I_grid_dark)) else Exit(Bytes(I_grid)); end;
   if AName = 'heart' then Exit(Bytes(I_heart));
   if AName = 'hide' then begin if ADark then Exit(Bytes(I_hide_dark)) else Exit(Bytes(I_hide)); end;
   if AName = 'history' then begin if ADark then Exit(Bytes(I_history_dark)) else Exit(Bytes(I_history)); end;
@@ -287,11 +306,13 @@ begin
   if AName = 'watch' then begin if ADark then Exit(Bytes(I_watch_dark)) else Exit(Bytes(I_watch)); end;
   if AName = 'xml' then begin if ADark then Exit(Bytes(I_xml_dark)) else Exit(Bytes(I_xml)); end;
   if AName = 'xsd' then begin if ADark then Exit(Bytes(I_xsd_dark)) else Exit(Bytes(I_xsd)); end;
+  if AName = 'zoomIn' then begin if ADark then Exit(Bytes(I_zoomIn_dark)) else Exit(Bytes(I_zoomIn)); end;
+  if AName = 'zoomOut' then begin if ADark then Exit(Bytes(I_zoomOut_dark)) else Exit(Bytes(I_zoomOut)); end;
 end;
 
 function IconNames(): string;
 begin
-  Result := 'add archive asciidoc bookmarks build c chevronDown chevronRight class close collapseAll commit config constant copy debug diff down enum evaluateExpression excludeRoot expandAll field filter find folder function global heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume revert run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable vcs watch xml xsd ';
+  Result := 'actualZoom add archive asciidoc bookmarks build c chessboard chevronDown chevronRight class close collapseAll colorPicker commit config constant copy debug diff down enum evaluateExpression excludeRoot expandAll field filter find fitContent folder function global grid heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume revert run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable vcs watch xml xsd zoomIn zoomOut ';
 end;
 
 end.

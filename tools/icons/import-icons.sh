@@ -35,22 +35,27 @@ general/collapseAll general/expandAll general/locate general/chevronDown
 general/chevronRight general/filter general/history general/moreVertical
 general/locked general/hide general/up general/down general/remove general/copy
 general/vcs vcs/diff vcs/revert
-codeInsight/intentionBulb
+codeInsight/intentionBulb image/fitContent
 "
 for I in $ICONS; do
   NAME=$(basename "$I")
   cp "$EXPUI/$I.svg" "$SRC/$NAME.svg"
   if [ -f "$EXPUI/${I}_dark.svg" ]; then cp "$EXPUI/${I}_dark.svg" "$SRC/${NAME}_dark.svg"; fi
 done
-OPENIDEA_ICONS="fileTypes/asciidoc"
+OPENIDEA_ICONS="fileTypes/asciidoc general/chessboard general/zoomIn general/zoomOut general/actualZoom"
 for I in $OPENIDEA_ICONS; do
   NAME=$(basename "$I")
   cp "$OPENIDEA/$I.svg" "$SRC/$NAME.svg"
-  if [ -f "$OPENIDEA/${I}_dark.svg" ]; then cp "$OPENIDEA/${I}_dark.svg" "$SRC/${NAME}_dark.svg"; fi
+  if [ -f "$OPENIDEA/${I}_dark.svg" ]; then
+    cp "$OPENIDEA/${I}_dark.svg" "$SRC/${NAME}_dark.svg"
+  else
+    # OpenIDEA's general icons have no dark variant: the expui dark grey.
+    sed 's/#6C707E/#CED0D6/g' "$OPENIDEA/$I.svg" > "$SRC/${NAME}_dark.svg"
+  fi
 done
 cp tools/icons/pascal.svg "$SRC/pascal.svg"
 cp tools/icons/heart.svg "$SRC/heart.svg"
-for I in global global_dark watch watch_dark; do cp "tools/icons/$I.svg" "$SRC/$I.svg"; done
+for I in global global_dark watch watch_dark grid grid_dark colorPicker colorPicker_dark; do cp "tools/icons/$I.svg" "$SRC/$I.svg"; done
 "$SVG2HVIF" -o "$OUT" "$SRC"/*.svg
 
 {

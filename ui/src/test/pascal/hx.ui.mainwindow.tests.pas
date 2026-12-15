@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, bui.core.pixels, bui.core.bytes, bui.graphics.png;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -140,6 +140,8 @@ type
     procedure TestReplaceInFile;
     procedure TestBackReturns;
     procedure TestSessionRestores;
+    procedure TestAnImageOpensFromTheProjectTree;
+    procedure TestSessionRestoresAnImageTab;
     procedure TestSessionRestoresDebuggerAndLayout;
     procedure TestBreakpointsAndWatchesSaveAtOnce;
     procedure TestSessionRestoresTheWindowFrame;
@@ -2650,6 +2652,74 @@ begin
   AssertEquals(2, E.Caret.Line);
 end;
 
+{ A 32 by 24 picture: four colour bands. }
+function LogoPng(): string;
+var
+  P: TPixelBuffer;
+  X, Y: Int32;
+begin
+  P := TPixelBuffer.Create(32, 24);
+  for Y := 0 to 23 do
+    for X := 0 to 31 do
+      P.SetPixel(X, Y, PremultiplyColor(TColor.Create(UInt8((X div 8) * 80), 120, UInt8(255 - Y * 10))));
+  Result := StringOfBytes(EncodePng(P));
+end;
+
+procedure TMainWindowTests.TestAnImageOpensFromTheProjectTree;
+const
+  TextActions: array[0..45] of string = ('find.highlightUsages', 'navigate.typeHierarchy', 'navigate.superMethod',
+    'find.showUsages', 'find.usages', 'code.commentLine', 'code.commentBlock', 'code.duplicateLine',
+    'code.deleteLine', 'code.moveLineUp', 'code.moveLineDown', 'code.moveStatementUp', 'code.moveStatementDown',
+    'navigate.nextError', 'navigate.prevError', 'vcs.rollback', 'vcs.nextChange', 'vcs.prevChange', 'vcs.annotate',
+    'code.completion', 'code.smartCompletion', 'code.parameterInfo', 'code.quickDocumentation',
+    'code.quickDefinition', 'code.generate', 'pascal.classCompletion', 'code.showIntentions', 'refactor.rename',
+    'code.fold', 'code.unfold', 'code.foldAll', 'code.unfoldAll', 'code.extendSelection', 'code.shrinkSelection',
+    'code.addCaretNextOccurrence', 'code.selectAllOccurrences', 'editor.cloneCaretAbove',
+    'pascal.declarationImplementation', 'navigate.declaration', 'navigate.implementation', 'navigate.fileStructure',
+    'navigate.callHierarchy', 'navigate.gotoLine', 'file.save', 'find.inFile', 'debug.toggleBreakpoint');
+var
+  D: TTestDriver;
+  Msg, A: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/res/logo.png', LogoPng());
+  FWin.Tree.FileActivated.Emit('/w/app/res/logo.png');
+  D.RunFrames(2);
+  AssertTrue(D.Exists(srTab, 'logo.png'));
+  AssertTrue('no text editor', FWin.Editors.Active() = nil);
+  AssertTrue(FWin.Editors.ActiveImage() <> nil);
+  AssertEquals('32x24 PNG (32-bit color) ' + IntToStr(Length(LogoPng())) + ' B', FWin.Editors.ActiveImage().Info.Text);
+  AssertTrue(D.Exists(srButton, 'Fit Zoom to Window'));
+  { Every action on the text at the caret passes an image tab by. }
+  for A in TextActions do
+    AssertTrue(A, FWin.RunAction(A));
+  D.PressKey(kcEscape, []);
+  D.PressKey(kcEscape, []);
+  D.RunFrames(2);
+  AssertTrue('still shown', FWin.Editors.ActiveImage() <> nil);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'image-tab', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TMainWindowTests.TestSessionRestoresAnImageTab;
+var
+  D: TTestDriver;
+  W2: THexagramWindow;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/res/logo.png', LogoPng());
+  FWin.Editors.Open('/w/app/res/logo.png');
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas', 1, 2);
+  FWin.StoreSession();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  AssertEquals(2, W2.Editors.TabCount());
+  AssertEquals('/w/app/res/logo.png', W2.Editors.TabPath(0));
+  AssertTrue(W2.Editors.Doc(0) = nil);
+  AssertEquals('the editor after it', 1, W2.Editors.Doc(1).Editor.Caret.Line);
+  AssertEquals('/w/app/src/main/pascal/App.pas', W2.Editors.Active().Path);
+end;
+
 procedure TMainWindowTests.TestSessionRestores;
 var
   D: TTestDriver;
@@ -2661,7 +2731,7 @@ begin
   FWin.StoreSession();
   AssertTrue(FFs.Exists('/w/app/.ide/session.json'));
   W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
-  AssertEquals(2, W2.Editors.DocCount());
+  AssertEquals(2, W2.Editors.TabCount());
   AssertEquals('/w/app/src/main/pascal/app.util.pas', W2.Editors.Active().Path);
   AssertEquals(1, W2.Editors.Doc(0).Editor.Caret.Line);
 end;

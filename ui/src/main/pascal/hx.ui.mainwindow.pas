@@ -1302,8 +1302,9 @@ begin
     if AProblems[I].Severity = dsError then
       Errors := Errors + 1;
   end;
-  for I := 0 to FEditors.DocCount() - 1 do
-    ApplyProblems(FEditors.Doc(I));
+  for I := 0 to FEditors.TabCount() - 1 do
+    if FEditors.Doc(I) <> nil then
+      ApplyProblems(FEditors.Doc(I));
   D := FEditors.Active();
   if (AProblems.Count > 0) and (D <> nil) and not D.Editor.ProblemAt(D.Editor.Caret, Again) then
   begin
@@ -6825,10 +6826,13 @@ begin
   S.Keymap := FKeymapId;
   S.RunConfig := FLastRun;
   S.Active := FEditors.ActiveIndex();
-  for I := 0 to FEditors.DocCount() - 1 do
+  for I := 0 to FEditors.TabCount() - 1 do
   begin
     D := FEditors.Doc(I);
-    S.AddFile(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col);
+    if D <> nil then
+      S.AddFile(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col)
+    else
+      S.AddFile(FEditors.TabPath(I), 0, 0);
   end;
   for P in FBreakpoints.Paths() do
     for L in FBreakpoints.Lines(P) do
@@ -6925,10 +6929,10 @@ begin
   for I := 0 to S.Files.Count - 1 do
     if FFs.Exists(S.Files[I].Path) then
       FEditors.Open(S.Files[I].Path, S.Files[I].Line, S.Files[I].Col);
-  if (S.Active >= 0) and (S.Active < FEditors.DocCount()) then
+  if (S.Active >= 0) and (S.Active < FEditors.TabCount()) then
     FEditors.Tabs.Current := S.Active;
-  for I := 0 to FEditors.DocCount() - 1 do
-    RefreshDecorations(FEditors.Doc(I).Path);
+  for I := 0 to FEditors.TabCount() - 1 do
+    RefreshDecorations(FEditors.TabPath(I));
   { Saved as they change, so a quit that skips closing keeps them. }
   FDebug.WatchesChanged.Connect(procedure [Weak Self] ()
     begin
@@ -6979,8 +6983,8 @@ begin
   end;
   FVcsAgain := False;
   Paths := TList<string>.Create();
-  for I := 0 to FEditors.DocCount() - 1 do
-    Paths.Add(FEditors.Doc(I).Path);
+  for I := 0 to FEditors.TabCount() - 1 do
+    Paths.Add(FEditors.TabPath(I));
   FVcsJob := TVcsJob.Create(FVcs, Paths, Backend(),
     procedure [Weak Self] (ASnapshot: TVcsSnapshot)
     begin
@@ -7038,10 +7042,10 @@ begin
   FBranchButton.Tooltip := BranchTooltip(FVcsStatus);
   FBranchButton.Visible := True;
   FTree.Recolor();
-  for I := 0 to FEditors.DocCount() - 1 do
+  for I := 0 to FEditors.TabCount() - 1 do
   begin
-    FEditors.Tabs.SetTabColor(I, VcsColorOf(FEditors.Doc(I).Path));
-    UpdateChangeMarks(FEditors.Doc(I).Path);
+    FEditors.Tabs.SetTabColor(I, VcsColorOf(FEditors.TabPath(I)));
+    UpdateChangeMarks(FEditors.TabPath(I));
   end;
 end;
 

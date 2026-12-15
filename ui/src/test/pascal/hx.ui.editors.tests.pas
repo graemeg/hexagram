@@ -10,12 +10,12 @@ unit hx.ui.editors.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing,
+  SysUtils, Generics.Collections, blaise.testing, bui.core.bytes,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit,
   bui.widgets.dialogs, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden,
-  hx.core.memfs, hx.ui.icons, hx.ui.editors, hx.ui.diskwatch, hx.ui.highlighters, hx.ui.fakes;
+  hx.core.memfs, hx.ui.icons, hx.ui.icondata, hx.ui.imageviewer, hx.ui.editors, hx.ui.diskwatch, hx.ui.highlighters, hx.ui.fakes;
 
 type
   TEditorAreaTests = class(TTestCase)
@@ -56,6 +56,9 @@ type
     procedure TestKeepMemoryChanges;
     procedure TestAtomicSaveRewatches;
     procedure TestDeletedOnDisk;
+    procedure TestAnImageOpensInAViewer;
+    procedure TestImageTabsAmongEditors;
+    procedure TestAnImageReloadsWhenChangedOnDisk;
   end;
 
 implementation
@@ -69,6 +72,8 @@ begin
   FFs.AddFile('/p/README.md', '# Read me');
   FFs.AddFile('/p/plan.adoc', '= Plan');
   FFs.AddFile('/lib/x.pas', 'unit x;');
+  FFs.AddFile('/p/res/grid.hvif', StringOfBytes(IconData('grid', False)));
+  FFs.AddFile('/p/res/run.hvif', StringOfBytes(IconData('run', False)));
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
   FWin := TWindow.Create(FApp, 'Editors', 800, 600);
@@ -104,7 +109,7 @@ begin
   FArea.Open('/p/a.pas');
   FArea.Open('/p/b.txt');
   FArea.Open('/p/a.pas');
-  AssertEquals(2, FArea.DocCount());
+  AssertEquals(2, FArea.TabCount());
   AssertEquals(0, FArea.ActiveIndex());
   AssertTrue('no highlighting for text', FArea.Doc(1).Editor.Highlighter = nil);
 end;
@@ -206,7 +211,7 @@ begin
   FArea.Open('/p/a.pas');
   FArea.Open('/p/b.txt');
   D.Perform(srButton, 'Close a.pas', saPress);
-  AssertEquals(1, FArea.DocCount());
+  AssertEquals(1, FArea.TabCount());
   AssertEquals('/p/b.txt', FArea.Active().Path);
 end;
 
@@ -220,10 +225,10 @@ begin
   FArea.CloseDoc(0);
   AssertEquals('asked', 1, FWin.PopupCount());
   D.Click(srButton, 'Cancel');
-  AssertEquals('cancel keeps it', 1, FArea.DocCount());
+  AssertEquals('cancel keeps it', 1, FArea.TabCount());
   FArea.CloseDoc(0);
   D.Click(srButton, 'Yes');
-  AssertEquals('saved and closed', 0, FArea.DocCount());
+  AssertEquals('saved and closed', 0, FArea.TabCount());
   AssertEquals('ynotes', FFs.ReadText('/p/b.txt'));
 end;
 
@@ -247,7 +252,7 @@ procedure TEditorAreaTests.TestMissingFile;
 begin
   Driver();
   AssertFalse(FArea.Open('/nope.pas'));
-  AssertEquals(0, FArea.DocCount());
+  AssertEquals(0, FArea.TabCount());
 end;
 
 procedure TEditorAreaTests.Watching();
@@ -458,6 +463,83 @@ begin
   D.RunFrames(1);
   AssertTrue('saving brings it back', D.Exists(srTab, 'b.txt'));
   AssertTrue(WatchedSoon('/p/b.txt', True));
+end;
+
+procedure TEditorAreaTests.TestAnImageOpensInAViewer;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  AssertTrue(FArea.Open('/p/res/grid.hvif'));
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srTab, 'grid.hvif'));
+  AssertEquals(1, FArea.TabCount());
+  AssertTrue('no text editor', FArea.Active() = nil);
+  AssertTrue(FArea.ActiveImage() <> nil);
+  AssertEquals('/p/res/grid.hvif', FArea.ActiveImage().Path);
+  AssertEquals('/p/res/grid.hvif', FArea.TabPath(0));
+  AssertTrue('shown', FArea.ActiveImage().Canvas.Icon <> nil);
+  AssertTrue(D.Exists(srButton, 'Zoom In'));
+  { A line asked for: there is none. }
+  AssertTrue(FArea.Open('/p/res/grid.hvif', 3, 0));
+  AssertEquals('switched to, not opened again', 1, FArea.TabCount());
+  AssertTrue(FArea.RecentFiles().IndexOf('/p/res/grid.hvif') >= 0);
+end;
+
+{ Tabs of both kinds: the index of a tab is the same for each, Doc is nil
+  for an image's, and closing, switching and cycling see every tab. }
+procedure TEditorAreaTests.TestImageTabsAmongEditors;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FArea.Open('/p/a.pas');
+  FArea.Open('/p/res/grid.hvif');
+  FArea.Open('/p/b.txt');
+  AssertEquals(3, FArea.TabCount());
+  AssertEquals('/p/a.pas', FArea.Doc(0).Path);
+  AssertTrue(FArea.Doc(1) = nil);
+  AssertEquals('/p/res/grid.hvif', FArea.TabPath(1));
+  AssertEquals('/p/b.txt', FArea.Doc(2).Path);
+  AssertTrue(FArea.DocOf('/p/res/grid.hvif') = nil);
+  FArea.PreviousTab();
+  AssertEquals(1, FArea.ActiveIndex());
+  AssertTrue(FArea.Active() = nil);
+  FArea.NextTab();
+  AssertEquals('/p/b.txt', FArea.Active().Path);
+  FArea.NextTab();
+  AssertEquals('round to the first', '/p/a.pas', FArea.Active().Path);
+  FArea.Open('/p/res/grid.hvif');
+  FArea.CloseDoc(FArea.ActiveIndex());
+  AssertEquals(2, FArea.TabCount());
+  AssertFalse(D.Exists(srTab, 'grid.hvif'));
+  AssertEquals('/p/b.txt', FArea.TabPath(1));
+  FArea.Open('/p/res/run.hvif');
+  FArea.SaveAll();
+  AssertEquals(3, FArea.TabCount());
+end;
+
+procedure TEditorAreaTests.TestAnImageReloadsWhenChangedOnDisk;
+var
+  D: TTestDriver;
+  Ms: Int;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/res/grid.hvif');
+  AssertTrue(WatchedSoon('/p/res/grid.hvif', True));
+  FFs.AddFile('/p/res/grid.hvif', 'not a picture any more');
+  FWatcher.Push('/p/res/grid.hvif', False);
+  Ms := 0;
+  while (FArea.ActiveImage().Problem() = '') and (Ms < 3000) do
+  begin
+    FPlatform.ProcessPending();
+    Sleep(1);
+    Ms := Ms + 1;
+  end;
+  AssertTrue('read again', FArea.ActiveImage().Problem() <> '');
+  FArea.CloseDoc(0);
+  AssertTrue('closing stops watching', WatchedSoon('/p/res/grid.hvif', False));
 end;
 
 initialization

@@ -111,7 +111,7 @@ begin
     (E = 'yml') then Result := 'config'
   else if E = 'properties' then Result := 'properties'
   else if (E = 'png') or (E = 'jpg') or (E = 'jpeg') or (E = 'gif') or (E = 'svg') or (E = 'hvif') or
-    (E = 'bmp') then Result := 'image'
+    (E = 'bmp') or (E = 'webp') then Result := 'image'
   else if (E = 'zip') or (E = 'gz') or (E = 'tgz') or (E = 'bz2') or (E = 'xz') or (E = 'tar') then
     Result := 'archive'
   else if (E = 'patch') or (E = 'diff') then Result := 'patch'

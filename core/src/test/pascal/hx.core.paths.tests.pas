@@ -27,6 +27,7 @@ type
     procedure TestNormaliseDotSegments;
     procedure TestNormaliseKeepsLeadingDotDot;
     procedure TestSegments;
+    procedure TestImagePaths;
   end;
 
 implementation
@@ -107,6 +108,20 @@ begin
   AssertEquals(3, Length(S));
   AssertEquals('a', S[0]);
   AssertEquals('c', S[2]);
+end;
+
+procedure TPathTests.TestImagePaths;
+begin
+  AssertTrue(IsImagePath('/w/app/res/terrain.png'));
+  AssertTrue('any case', IsImagePath('/w/PHOTO.JPG'));
+  AssertTrue(IsImagePath('a.jpeg'));
+  AssertTrue(IsImagePath('a.bmp'));
+  AssertTrue(IsImagePath('a.webp'));
+  AssertTrue(IsImagePath('icons/run.hvif'));
+  AssertFalse('SVG opens as XML', IsImagePath('a.svg'));
+  AssertFalse(IsImagePath('a.pas'));
+  AssertFalse('a directory named like one', IsImagePath('/w/x.png/a'));
+  AssertFalse('no extension', IsImagePath('/w/png'));
 end;
 
 initialization

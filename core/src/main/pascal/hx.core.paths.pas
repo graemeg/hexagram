@@ -31,8 +31,14 @@ function PathSegments(const APath: string): TPathSegments;
 { How many leading directories the directories of APath and AOther share
   (the root counts as one): nearness, for a unit several modules declare. }
 function SharedDirs(const APath, AOther: string): Int;
+{ APath names a picture the image viewer shows (PNG, JPEG, BMP, WebP,
+  HVIF), by its extension in any case.  SVG is not: it opens as XML. }
+function IsImagePath(const APath: string): Boolean;
 
 implementation
+
+uses
+  SysUtils;
 
 const
   Sep = 47;  { '/' }
@@ -171,6 +177,25 @@ begin
     Result := '/' + Result
   else if Result = '' then
     Result := '.';
+end;
+
+function IsImagePath(const APath: string): Boolean;
+var
+  N, E: string;
+  I, Dot: Int;
+begin
+  N := BaseName(APath);
+  Dot := -1;
+  for I := Length(N) - 1 downto 0 do
+    if N[I] = 46 then
+    begin
+      Dot := I;
+      Break;
+    end;
+  if Dot < 0 then
+    Exit(False);
+  E := LowerCase(Copy(N, Dot + 1, Length(N) - Dot - 1));
+  Result := (E = 'png') or (E = 'jpg') or (E = 'jpeg') or (E = 'bmp') or (E = 'webp') or (E = 'hvif');
 end;
 
 end.
