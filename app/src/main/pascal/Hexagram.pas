@@ -14,12 +14,16 @@
   With no argument it reopens the last project, or shows the start
   window's recent projects (Settings > System Settings, "When Hexagram
   starts").  BUI_BACKEND=headless renders one frame
-  of the IDE to hexagram.png instead of opening a window. }
+  of the IDE to hexagram.png instead of opening a window.
+
+  Started from the Dock or Finder (inside Hexagram.app), it first reads
+  the user's login-shell environment, so that the tools it runs are found
+  as from a terminal, and starts in the home folder rather than in /. }
 
 program Hexagram;
 
 uses
-  SysUtils,
+  SysUtils, Generics.Collections,
   bui.graphics.png,
   bui.platform, bui.platform.headless, bui.platform.native,
   bui.toolkit.widget, bui.toolkit.testing,
@@ -28,7 +32,7 @@ uses
   bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
   hx.core.paths, hx.core.process, hx.core.files, hx.index.store, hx.project.model, hx.project.buildtool,
   hx.project.pasbuild, hx.project.checker, hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
-  hx.adapters.watch,
+  hx.adapters.watch, hx.adapters.environment,
   hx.core.keymap, hx.core.settings, hx.ui.mainwindow, hx.ui.startwindow, hx.ui.settingsdialog;
 
 var
@@ -180,6 +184,28 @@ begin
       THexagramWindow(App.Window(I)).StopBackgroundWork();
 end;
 
+{ The environment and folder a terminal would give the IDE, for one started
+  from an application bundle (see hx.adapters.environment). }
+procedure StartAsFromATerminal();
+const
+  ShellTimeoutMs = 10000;
+var
+  Shell, Problem, Home: string;
+  Vars: TDictionary<string, string>;
+begin
+  Shell := GetEnvironmentVariable('SHELL');
+  if Shell = '' then
+    Shell := '/bin/sh';
+  Vars := LoadShellEnvironment(Shell, ShellTimeoutMs, Problem);
+  if Problem <> '' then
+    WriteLn('the login shell''s environment is not used: ', Problem)
+  else
+    UseEnvironment(Vars);
+  Home := GetEnvironmentVariable('HOME');
+  if (Home <> '') and DirectoryExists(Home) then
+    SetCurrentDir(Home);
+end;
+
 procedure RunHeadless();
 var
   P: THeadlessPlatform;
@@ -199,6 +225,8 @@ var
   Native: IPlatform;
   Reason: string;
 begin
+  if StartedFromAppBundle(ParamStr(0)) then
+    StartAsFromATerminal();
   Fs := TLocalFileSystem.Create();
   Settings := LoadSettings(Fs, DefaultSettingsPath());
   Native := TryCreateNativePlatform(Reason);

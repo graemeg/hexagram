@@ -7,14 +7,16 @@
 }
 { IProcessRunner and IProcessLauncher on the stdlib's IO.Process: separate
   stdout and stderr pipes, stdin, a working directory, and a real error
-  when a program cannot be started. }
+  when a program cannot be started.  Every child gets the environment
+  hx.adapters.environment holds (the login shell's, for an IDE started
+  from the Dock). }
 
 unit hx.adapters.process;
 
 interface
 
 uses
-  SysUtils, IO.Process, hx.core.process;
+  SysUtils, IO.Process, hx.core.process, hx.adapters.environment;
 
 type
   TLocalProcessRunner = class(IProcessRunner)
@@ -52,6 +54,7 @@ begin
   P := TSubprocess.Create(AExecutable);
   for I := 0 to Length(AArgs) - 1 do
     P.Args.Add(AArgs[I]);
+  ApplyEnvironment(P);
   try
     P.Start();
   except
@@ -114,6 +117,7 @@ begin
   for I := 0 to Length(ASpec.Args) - 1 do
     P.Args.Add(ASpec.Args[I]);
   P.WorkingDirectory := ASpec.WorkingDirectory;
+  ApplyEnvironment(P);
   try
     P.Start();
   except

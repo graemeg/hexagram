@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Hexagram's macOS icon: a hexagram (six lines, solid or broken; this is
+       hexagram 63, After Completion) in the IDE's accent blue on a dark tile.
+       The tile is macOS's 824px rounded square centred on the 1024px canvas.
+       Run generate-icns.sh after changing this file. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3C3F44"/>
+      <stop offset="1" stop-color="#1E1F22"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7AA7FF"/>
+      <stop offset="1" stop-color="#3574F0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <g fill="url(#ink)" filter="url(#shadow)">
+    <rect x="252" y="259" width="220" height="56" rx="14"/>
+    <rect x="552" y="259" width="220" height="56" rx="14"/>
+    <rect x="252" y="349" width="520" height="56" rx="14"/>
+    <rect x="252" y="439" width="220" height="56" rx="14"/>
+    <rect x="552" y="439" width="220" height="56" rx="14"/>
+    <rect x="252" y="529" width="520" height="56" rx="14"/>
+    <rect x="252" y="619" width="220" height="56" rx="14"/>
+    <rect x="552" y="619" width="220" height="56" rx="14"/>
+    <rect x="252" y="709" width="520" height="56" rx="14"/>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged over the defaults pasbuild-macos-bundle generates (executable,
+     version, icon, minimum macOS); these keys win.  Make the bundle with
+     'pasbuild macos-bundle -m hexagram-app': app/target/Hexagram.app. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Hexagram</string>
+	<key>CFBundleDisplayName</key>
+	<string>Hexagram</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.geldenhuys.hexagram</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Graeme Geldenhuys. Apache-2.0 WITH Swift-exception.</string>
+</dict>
+</plist>

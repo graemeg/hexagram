@@ -11,7 +11,9 @@
   else $PASBUILD_COMPILER, else 'blaise' on PATH; $HEXAGRAM_DEBUG_ADAPTER,
   else pdr-dap on the PATH, else pdr-dap beside the running executable.
   A GUI started from the desktop may not have the shell's PATH, so the
-  debug adapter is looked for in both places. }
+  debug adapter is looked for in both places.  Variables are read through
+  hx.adapters.environment, which holds the login shell's for an IDE
+  started from the Dock. }
 
 unit hx.adapters.toolchain;
 
@@ -36,21 +38,21 @@ function FindTool(const AName, APath, ABesideDir: string): string;
 implementation
 
 uses
-  SysUtils;
+  SysUtils, hx.adapters.environment;
 
 function DefaultPasBuild(const ASetting: string = ''): string;
 begin
-  Result := PasBuildFrom(ASetting, GetEnvironmentVariable('HEXAGRAM_PASBUILD'),
-    GetEnvironmentVariable('PATH'), ExtractFilePath(ParamStr(0)));
+  Result := PasBuildFrom(ASetting, EnvVar('HEXAGRAM_PASBUILD'),
+    EnvVar('PATH'), ExtractFilePath(ParamStr(0)));
 end;
 
 function DefaultBlaiseCompiler(): string;
 begin
-  Result := GetEnvironmentVariable('HEXAGRAM_BLAISE');
+  Result := EnvVar('HEXAGRAM_BLAISE');
   if Result = '' then
-    Result := GetEnvironmentVariable('PASBUILD_COMPILER');
+    Result := EnvVar('PASBUILD_COMPILER');
   if Result = '' then
-    Result := FindTool('blaise', GetEnvironmentVariable('PATH'), ExtractFilePath(ParamStr(0)));
+    Result := FindTool('blaise', EnvVar('PATH'), ExtractFilePath(ParamStr(0)));
 end;
 
 function IsExecutableFile(const APath: string): Boolean;
@@ -102,9 +104,9 @@ end;
 
 function DefaultDebugAdapter(): string;
 begin
-  Result := GetEnvironmentVariable('HEXAGRAM_DEBUG_ADAPTER');
+  Result := EnvVar('HEXAGRAM_DEBUG_ADAPTER');
   if Result = '' then
-    Result := FindTool('pdr-dap', GetEnvironmentVariable('PATH'), ExtractFilePath(ParamStr(0)));
+    Result := FindTool('pdr-dap', EnvVar('PATH'), ExtractFilePath(ParamStr(0)));
 end;
 
 end.
