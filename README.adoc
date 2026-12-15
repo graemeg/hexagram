@@ -11,9 +11,10 @@ keyboard first, and a source-level debugger built on OPDF and PDR.
 Hexagram understands Blaise only.  It does not build Free Pascal or Delphi
 projects.
 
-*Status:* a preview.  Phases 0 to 4 of link:docs/plan.adoc[the plan] are
-done (see link:docs/progress.adoc[progress]); code insight and
-refactoring (Phase 5) come next.
+*Status:* a preview.  Phases 0 to 5 of link:docs/plan.adoc[the plan] are
+done (see link:docs/progress.adoc[progress]); Git integration (Phase 6)
+is under way: status, blame and the log work, and committing, staging and
+the diff viewer come next.
 
 toc::[]
 
@@ -23,8 +24,31 @@ Editing::
 Tabs with sessions, find and replace, Find in Files, syntax highlighting
 (Pascal, XML, Markdown, AsciiDoc), syntax errors as you type and compiler
 diagnostics on save, an error stripe, folding, `begin`/`end` matching,
-comment toggling, new units, programs, tests and files from templates.
-Files changed on disk are reloaded.
+comment toggling, multiple carets, new units, programs, tests and files
+from templates.  Files changed on disk are reloaded, and Local History
+keeps earlier revisions of a file, with a diff against each.  A picture
+(PNG, JPEG, BMP, WebP or HVIF) opens in its own tab, with zoom, a pixel
+grid and a chessboard behind transparent pixels.
+
+Code insight::
+Completion as you type, and type-matching completion that offers only
+the names that fit the expected type.  Parameter Info, inline parameter
+name hints, Quick Documentation and Quick Definition.  Add a missing
+unit to `uses` from the context actions.  Live templates and Surround
+With.
+
+Refactoring and generation::
+Rename with a preview of every change, tested by renaming symbols at
+random and building afterwards.  Override Methods, Implement Methods,
+Generate, and Class Completion, which writes the empty bodies and the
+fields a class's declaration asks for.
+
+Git::
+The branch in the toolbar, status colours in the trees and tabs, and
+changed lines marked in the gutter.  A press on a change mark shows the
+lines as HEAD has them and rolls the change back.  Annotate with Git
+Blame, and a Git tool window with the log: a graph of the branches,
+labels for branches and tags, and a filter.
 
 Navigation::
 Search Everywhere, Go to File, Class and Symbol, Go to Declaration (into
@@ -41,13 +65,31 @@ with a Run tool window, and a test runner that streams `blaise.testing`
 results.
 
 Debugging::
-Breakpoints (with conditions), stepping, Run to Cursor, pause, the call
-stack, variables and watches, values shown inline and on hover.
+Breakpoints (with conditions), stepping, Run to Cursor, pause, stopping
+on exceptions raised in Blaise programs (at the raising routine, with the
+exception's class and message), the call stack, variables and watches,
+values shown inline and on hover.  A run icon in the gutter starts a
+program, a test class or a single test, with or without the debugger.
 
 Workspace::
-IntelliJ IDEA and Hexagram keymaps for Windows/Linux and macOS, Find
-Action, light and dark themes, and an index of the project, its
-libraries and the toolchain that is kept on disk and follows changes.
+Keymaps for IntelliJ IDEA and Hexagram (Windows/Linux and macOS), and for
+Lazarus, Delphi and VS Code, with a keymap editor; Find Action, light and
+dark themes, and an index of the project, its libraries and the toolchain
+that is kept on disk and follows changes.
+
+== Screenshots
+
+.Debugging
+image::docs/images/screenshots/hexagram-debugging.png[Hexagram debugging a program]
+
+.Run configurations
+image::docs/images/screenshots/hexagram-run-configurations.png[The Run/Debug Configurations dialog]
+
+.Git blame and the Git log
+image::docs/images/screenshots/hexagram-git-blame-and-log.png[Annotate with Git Blame, and the Git tool window's log]
+
+.The image viewer
+image::docs/images/screenshots/hexagram-image-viewer.png[A picture open in its own tab]
 
 == Platforms
 
@@ -58,32 +100,31 @@ libraries and the toolchain that is kept on disk and follows changes.
 | macOS (arm64) | The main development platform, and the most tested;
   everything above works.
 | Linux (x86_64) | Everything above works; tested less than macOS.
-| FreeBSD (x86_64) | Not tested yet.
-| Windows (x86_64) | Builds, but not tested yet; there is no debugger for
-  Windows yet.
+| FreeBSD (x86_64) | Everything above works.
+| Windows (x86_64) | Builds and runs, as users have shown; there is no
+  debugger for Windows yet.
 |===
 
 == Known limitations
 
-* The debugger does not stop on exceptions raised in Blaise programs yet.
-* On Linux, a breakpoint hit in a thread other than the main one ends the
-  program being debugged (the Linux debugger does not follow threads yet).
-* On Linux, the system clipboard works on X11 (including XWayland); on
-  the Wayland backend, copy and paste work within Hexagram only
-  (`BUI_BACKEND=x11` gives the system clipboard).
-* Find Usages chooses between overloads by the number of arguments, not
-  their types.
-* No quick documentation, quick fixes, refactoring or Git integration
-  yet: they are Phases 5 and 6 of the plan.
+* Git: no commit tool window, hunk staging, diff viewer, pull, push,
+  fetch, stash or merge yet: they are the rest of Phase 6 of the plan.
+* No quick fixes beyond adding a unit to `uses` yet.
 
 == Building
 
 You need:
 
-* https://github.com/graemeg/blaise/releases[Blaise] 0.16.1 or later.  The
-  release archives for macOS, Linux and FreeBSD include `pdr-dap`, which
-  Hexagram uses for debugging.
-* https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.
+* https://github.com/graemeg/blaise[Blaise], the `master` branch.  Until
+  the next release, Hexagram needs a build of `master`, not a release.
+  Hexagram debugs with `pdr-dap`, which the release archives for macOS,
+  Linux and FreeBSD include; with a `master` build of Blaise, build it
+  from https://github.com/graemeg/opdebugger[opdebugger]'s `master`.
+* https://github.com/graemeg/PasBuild[PasBuild], the `master` branch,
+  likewise.
+
+These requirements move to released versions when the next releases of
+Blaise, BlaiseUI, PasBuild and Hexagram are cut.
 
 Then, from this repository's root:
 
@@ -129,6 +170,26 @@ Hexagram finds its tools on the `PATH`, or through these variables:
 
 `BUI_BACKEND=headless` renders the window once to `hexagram.png` instead
 of opening it.
+
+=== macOS app bundle
+
+On macOS, PasBuild's `macos-bundle` plugin packages the IDE as
+`Hexagram.app`, which you can start from the Dock or Finder:
+
+[source,sh]
+----
+pasbuild macos-bundle -m hexagram-app
+----
+
+The plugin is `extras/plugins/macos-bundle` in the
+https://github.com/graemeg/PasBuild[PasBuild] repository; copy it to
+`~/.pasbuild/plugins/` first.  The bundle is written to `app/target/Hexagram.app`.
+
+macOS starts a program from the Dock with a bare `PATH` and none of the
+variables a shell profile sets.  Hexagram, when it runs from inside an
+`.app` bundle, reads your login shell's environment once at start-up, so
+it finds `pasbuild`, `blaise` and `pdr-dap` as it does when started from
+a terminal.  It then starts in your home folder.
 
 == Licence
 
