@@ -49,6 +49,8 @@ type
     FReadOnly: TReadOnlyQuery;
     FOnGutter: TGutterHandler;
     FOnChangeMark: TGutterHandler;
+    FOnAnnotationClicked: TGutterHandler;
+    FOnAnnotationHovered: TGutterHandler;
     FRecent: TList<string>;
     FDiskWatch: TDiskWatch;
     FDiskDialog: TDialog;
@@ -97,12 +99,16 @@ type
     function OverlayText(const APath: string; out AText: string): Boolean;
     { Most recently used first. }
     function RecentFiles(): TList<string>;
-    { Find the open editor of APath, or nil. }
+    { Find the open editor of APath, or nil (a picture's too). }
     function DocOf(const APath: string): TEditorDoc;
     property Tabs: TTabControl read FTabs;
     property OnGutter: TGutterHandler read FOnGutter write FOnGutter;
     { A press on a change mark (its index, in place of a line). }
     property OnChangeMark: TGutterHandler read FOnChangeMark write FOnChangeMark;
+    { A press on a line's annotation (Annotate with Git Blame). }
+    property OnAnnotationClicked: TGutterHandler read FOnAnnotationClicked write FOnAnnotationClicked;
+    { The pointer moved onto a line's annotation, or off them (-1). }
+    property OnAnnotationHovered: TGutterHandler read FOnAnnotationHovered write FOnAnnotationHovered;
     { Watches open files for changes made outside the IDE: an unedited
       editor reloads, an edited one asks (docs/progress.adoc). }
     property DiskWatch: TDiskWatch read FDiskWatch write SetDiskWatch;
@@ -257,6 +263,16 @@ begin
       begin
         if (Self <> nil) and (Doc <> nil) and (Self.FOnChangeMark <> nil) then
           Self.FOnChangeMark(Doc.Path, AIndex);
+      end);
+    D.Editor.AnnotationClicked.Connect(procedure [Weak Self] (ALine: Int)
+      begin
+        if (Self <> nil) and (Doc <> nil) and (Self.FOnAnnotationClicked <> nil) then
+          Self.FOnAnnotationClicked(Doc.Path, ALine);
+      end);
+    D.Editor.AnnotationHovered.Connect(procedure [Weak Self] (ALine: Int)
+      begin
+        if (Self <> nil) and (Doc <> nil) and (Self.FOnAnnotationHovered <> nil) then
+          Self.FOnAnnotationHovered(Doc.Path, ALine);
       end);
     D.Editor.CaretMoved.Connect(procedure [Weak Self] ()
       begin

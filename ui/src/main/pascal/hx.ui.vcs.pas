@@ -46,6 +46,22 @@ type
     constructor Create(ARepo: TGitRepository; APaths: TList<string>; APlatform: IPlatform; ADone: TVcsDone);
   end;
 
+  TGitWork = reference to function(): TObject;
+  TGitDone = reference to procedure(AJob: TThread; AResult: TObject);
+
+  { Runs AWork on a worker thread (git blame, git log); ADone gets its
+    result on the UI thread, nil when AWork raised. }
+  TGitJob = class(TThread)
+  private
+    FWork: TGitWork;
+    FPlatform: IPlatform;
+    FDone: TGitDone;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AWork: TGitWork; APlatform: IPlatform; ADone: TGitDone);
+  end;
+
 type
   TChangeCommand = (ccPrevious, ccNext, ccRollback);
   TChangeCommandProc = reference to procedure(ACommand: TChangeCommand);
@@ -131,6 +147,32 @@ begin
   end;
   Done := FDone;
   FPlatform.InvokeLater(procedure () begin Done(Snap); end);
+end;
+
+constructor TGitJob.Create(AWork: TGitWork; APlatform: IPlatform; ADone: TGitDone);
+begin
+  FWork := AWork;
+  FPlatform := APlatform;
+  FDone := ADone;
+  inherited Create(False);
+end;
+
+procedure TGitJob.Execute;
+var
+  R: TObject;
+  Done: TGitDone;
+  Job: TThread;
+begin
+  R := nil;
+  try
+    R := FWork();
+  except
+    on E: Exception do
+      R := nil;
+  end;
+  Done := FDone;
+  Job := Self;
+  FPlatform.InvokeLater(procedure () begin Done(Job, R); end);
 end;
 
 function VcsStateColor(AState: TVcsFileState; ADark: Boolean): TColor;

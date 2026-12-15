@@ -10,7 +10,7 @@ unit hx.vcs.git.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.core.process, hx.vcs.status, hx.vcs.git;
+  SysUtils, Generics.Collections, blaise.testing, hx.core.process, hx.vcs.status, hx.vcs.log, hx.vcs.blame, hx.vcs.git;
 
 type
   { Answers each command line (arguments joined by spaces) with a scripted
@@ -34,6 +34,12 @@ type
     procedure TestHeadContent;
     procedure TestHeadContentOfANewFile;
     procedure TestRelativePath;
+    procedure TestBlame;
+    procedure TestBlameFailureRaises;
+    procedure TestLog;
+    procedure TestCommits;
+    procedure TestCommitFiles;
+    procedure TestCommitFilesOfARootCommit;
   end;
 
 implementation
@@ -172,6 +178,98 @@ begin
   AssertEquals('', G.RelativePath('/w/other/a.pas'));
   AssertEquals('', G.RelativePath('/w/project/a.pas'));
   AssertEquals('/w/proj/src/a.pas', G.AbsolutePath('src/a.pas'));
+end;
+
+const
+  Sha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  Rec = 'aaaa' + #31 + 'bbbb' + #31 + 'Ann' + #31 + 'a@x' + #31 + '100 +0000' + #31 + 'C' + #31 + 'c@x' + #31 +
+    '100 +0000' + #31 + 'HEAD -> main' + #31 + 'Subject' + #31 + 'Body' + #10 + #30 + #10;
+
+{ The file as HEAD has it: the editor's lines are mapped onto it. }
+procedure TGitRepositoryTests.TestBlame;
+var
+  R: TScriptedRunner;
+  B: TBlame;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj blame --porcelain HEAD -- src/a b.pas', 0,
+    Sha + ' 1 1 1' + #10 + 'author Ann' + #10 + 'summary First' + #10 + 'filename src/a b.pas' + #10 + #9 + 'x' + #10);
+  B := TGitRepository.Create(R, 'git', '/w/proj').Blame('src/a b.pas');
+  AssertEquals(1, B.Lines.Count);
+  AssertEquals('Ann', B.Lines[0].Author);
+end;
+
+procedure TGitRepositoryTests.TestBlameFailureRaises;
+var
+  Raised: Boolean;
+begin
+  Raised := False;
+  try
+    TGitRepository.Create(TScriptedRunner.Create(), 'git', '/w/proj').Blame('new.pas');
+  except
+    on E: EVcsError do
+      Raised := True;
+  end;
+  AssertTrue('a file HEAD does not have', Raised);
+end;
+
+{ The branches, remote branches and tags, and HEAD (detached or not): not
+  the stash's refs. }
+procedure TGitRepositoryTests.TestLog;
+var
+  R: TScriptedRunner;
+  L: TList<TCommit>;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj log --date-order --date=raw -n 500 ' + LogFormat +
+    ' --branches --remotes --tags HEAD --', 0, Rec);
+  L := TGitRepository.Create(R, 'git', '/w/proj').Log(500);
+  AssertEquals(1, L.Count);
+  AssertEquals('Body', L[0].Body);
+end;
+
+procedure TGitRepositoryTests.TestCommits;
+var
+  R: TScriptedRunner;
+  L: TList<TCommit>;
+  H: TList<string>;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj log --no-walk=unsorted --date=raw ' + LogFormat + ' aaaa cccc --', 0, Rec);
+  H := TList<string>.Create();
+  H.Add('aaaa');
+  H.Add('cccc');
+  L := TGitRepository.Create(R, 'git', '/w/proj').Commits(H);
+  AssertEquals(1, L.Count);
+  AssertEquals('none asked for, none run', 0,
+    TGitRepository.Create(R, 'git', '/w/proj').Commits(TList<string>.Create()).Count);
+  AssertEquals(1, R.Log.Count);
+end;
+
+procedure TGitRepositoryTests.TestCommitFiles;
+var
+  R: TScriptedRunner;
+  F: TList<TCommitFile>;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj diff --name-status -z -M bbbb aaaa --', 0,
+    'M' + #0 + 'a.pas' + #0);
+  F := TGitRepository.Create(R, 'git', '/w/proj').CommitFiles('aaaa', 'bbbb');
+  AssertEquals(1, F.Count);
+  AssertEquals('a.pas', F[0].Path);
+end;
+
+procedure TGitRepositoryTests.TestCommitFilesOfARootCommit;
+var
+  R: TScriptedRunner;
+  F: TList<TCommitFile>;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj diff-tree --root -r --no-commit-id --name-status -z -M aaaa --', 0,
+    'A' + #0 + 'a.pas' + #0);
+  F := TGitRepository.Create(R, 'git', '/w/proj').CommitFiles('aaaa', '');
+  AssertEquals(1, F.Count);
+  AssertTrue(F[0].Kind = cfAdded);
 end;
 
 initialization

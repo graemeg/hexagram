@@ -58,7 +58,7 @@ uses
   hx.core.dap, hx.core.breakpoints, hx.core.debugsession, hx.project.checker,
   hx.adapters.process, hx.adapters.toolchain, hx.adapters.files,
   IO.Files, async.fibers, hx.lang.syntax, hx.lang.tree, hx.lang.parser, hx.lang.fuzz, hx.lang.incremental, hx.lang.lexer, hx.lang.conditionals, hx.lang.resolve, hx.lang.completion, hx.lang.queries, hx.lang.outline, hx.index.code, hx.index.store, hx.index.usages, hx.index.rename,
-  hx.core.search, hx.core.text, hx.core.version, hx.core.files, hx.vcs.status, hx.vcs.changes, hx.vcs.git;
+  hx.core.search, hx.core.text, hx.core.version, hx.core.files, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.vcs.log, hx.vcs.blame, hx.vcs.graph;
 
 type
   TCliDebugView = class(IDebugView)
@@ -96,6 +96,8 @@ begin
   WriteLn(StdErr, '       hexagram-cli bench [--compiler <blaise>] [--copies <n>] <directory>...');
   WriteLn(StdErr, '       hexagram-cli rename-check <project directory> [--count <n>] [--batch <n>] [--seed <n>] [--goal <goal>]');
   WriteLn(StdErr, '       hexagram-cli vcs <directory> [file...]');
+  WriteLn(StdErr, '       hexagram-cli blame <file>');
+  WriteLn(StdErr, '       hexagram-cli log <directory> [-n <count>] [--files]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -1896,6 +1898,164 @@ begin
   Result := 0;
 end;
 
+{ The working tree holding APath (a file or directory), or nil, having
+  said why. }
+function OpenRepository(const APath: string; out ARepo: TGitRepository): Boolean;
+var
+  Runner: TLocalProcessRunner;
+  Dir, Root: string;
+begin
+  ARepo := nil;
+  Dir := APath;
+  if not DirectoryExists(Dir) then
+    Dir := ExtractFileDir(Dir);
+  Runner := TLocalProcessRunner.Create();
+  Root := TGitRepository.Discover(Runner, 'git', Dir);
+  Result := Root <> '';
+  if Result then
+    ARepo := TGitRepository.Create(Runner, 'git', Root)
+  else
+    WriteLn(StdErr, 'hexagram-cli: not in a Git working tree: ', Dir);
+end;
+
+function AbsoluteArg(AIndex: Int): string;
+begin
+  Result := ParamStr(AIndex);
+  if not IsAbsolutePath(Result) then
+    Result := NormalisePath(JoinPath(GetCurrentDir(), Result));
+end;
+
+{ Each line of the file as HEAD has it: its number, the commit's short
+  hash, the date and author the IDE annotates it with, and the commit's
+  summary. }
+function RunBlame(): Int;
+var
+  Path, Rel: string;
+  Repo: TGitRepository;
+  B: TBlame;
+  I: Int;
+  C: TBlameCommit;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Path := AbsoluteArg(2);
+  if not OpenRepository(Path, Repo) then
+    Exit(1);
+  Rel := Repo.RelativePath(Path);
+  try
+    B := Repo.Blame(Rel);
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  for I := 0 to B.Lines.Count - 1 do
+  begin
+    C := B.Lines[I];
+    WriteLn(I + 1, ' ', Copy(C.Hash, 0, 8), ' ', FormatDate(C.AuthorTime, C.AuthorTz), ' ',
+      ShortAuthor(C.Author, 24), ' | ', C.Summary);
+  end;
+  Result := 0;
+end;
+
+{ A graph row as text: '*' at the commit's lane, '|' where a lane passes
+  it, trailing spaces dropped. }
+function GraphText(G: TGraphRow): string;
+var
+  I: Int;
+  E: TGraphEdge;
+  Through: Boolean;
+begin
+  Result := '';
+  for I := 0 to G.Width - 1 do
+  begin
+    Through := False;
+    for E in G.Top do
+      if (E.FromLane = I) and (E.ToLane = I) and (I <> G.Lane) then
+        Through := True;
+    if I = G.Lane then
+      Result := Result + '*'
+    else if Through then
+      Result := Result + '|'
+    else
+      Result := Result + ' ';
+  end;
+  Result := TrimRight(Result);
+end;
+
+{ The log as the Git tool window shows it: the graph, the short hash, the
+  subject and the refs; with --files, each commit's changed files. }
+function RunLog(): Int;
+var
+  Repo: TGitRepository;
+  Commits: TList<TCommit>;
+  Rows: TList<TGraphRow>;
+  Max, I: Int;
+  Files: Boolean;
+  C: TCommit;
+  F: TCommitFile;
+  Line, Parent: string;
+const
+  Kinds: array[TCommitFileKind] of string = ('M', 'A', 'D', 'R', 'C');
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  Max := 2000;
+  Files := False;
+  I := 3;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '-n') and (I < ParamCount()) then
+    begin
+      Max := StrToIntDef(ParamStr(I + 1), Max);
+      I := I + 1;
+    end
+    else if ParamStr(I) = '--files' then
+      Files := True;
+    I := I + 1;
+  end;
+  if not OpenRepository(AbsoluteArg(2), Repo) then
+    Exit(1);
+  try
+    Commits := Repo.Log(Max);
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  Rows := LayoutGraph(Commits);
+  for I := 0 to Commits.Count - 1 do
+  begin
+    C := Commits[I];
+    Line := GraphText(Rows[I]) + ' ' + C.ShortHash() + ' ' + C.Subject;
+    if C.Refs.Count > 0 then
+      Line := Line + ' (' + JoinList(C.Refs, ', ') + ')';
+    WriteLn(Line);
+    if Files then
+    begin
+      Parent := '';
+      if C.Parents.Count > 0 then
+        Parent := C.Parents[0];
+      for F in Repo.CommitFiles(C.Hash, Parent) do
+        if F.OldPath <> '' then
+          WriteLn('    ', Kinds[F.Kind], ' ', F.Path, ' (from ', F.OldPath, ')')
+        else
+          WriteLn('    ', Kinds[F.Kind], ' ', F.Path);
+    end;
+  end;
+  Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -1931,6 +2091,10 @@ begin
     Halt(RunIndex());
   if ParamStr(1) = 'vcs' then
     Halt(RunVcs());
+  if ParamStr(1) = 'blame' then
+    Halt(RunBlame());
+  if ParamStr(1) = 'log' then
+    Halt(RunLog());
   Usage();
   Halt(2);
 end.

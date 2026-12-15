@@ -26,7 +26,12 @@ uses
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.lang.runmarkers, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
-  hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, bui.core.colour;
+  hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, bui.core.colour,
+  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog;
+
+const
+  { The Git tool window's page among the bottom tool windows. }
+  GitPage = 7;
 
 type
   { Open a project in a window of its own (the composition root's job);
@@ -73,6 +78,8 @@ type
       APlatform: IPlatform; ADone: TIndexDone);
   end;
 
+  TGitResultProc = reference to procedure(AResult: TObject);
+
   THexagramWindow = class(TWindow)
   private
     FProject: TProject;
@@ -108,6 +115,7 @@ type
     FFind: TFindPanel;
     FStatus: TStatusBar;
     FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton, FTestsButton, FProblemsButton: TToolButton;
+    FGitButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
@@ -172,6 +180,38 @@ type
     { Each open file's changes against HEAD, as its gutter marks them. }
     FVcsChanges: TDictionary<string, TList<TLineChange>>;
     FChangePopup: TChangePopup;
+    { Annotate with Git Blame: each annotated file's blame (nil while git
+      reads it); the popup over an annotation, and the annotation the
+      pointer is over. }
+    FBlames: TDictionary<string, TBlameResult>;
+    FBlamePopup: TBlamePopup;
+    FBlamePopupPath: string;
+    FHoverPath: string;
+    FHoverLine: Int;
+    FBlameShowTimer, FBlameCheckTimer: TTimerId;
+    FBlameShowPending, FBlameChecking: Boolean;
+    { git blame, log and diff running on worker threads. }
+    FGitJobs: TList<TThread>;
+    { The Git tool window's log; HEAD when it was read; a commit to select
+      once it is read. }
+    FGitLog: TGitLogPanel;
+    FLogHead: string;
+    FLogLoading: Boolean;
+    FLogWanted: string;
+    procedure RunGit(AWork: TGitWork; ADone: TGitResultProc);
+    procedure ToggleAnnotations();
+    procedure Annotate(const APath: string);
+    procedure AnnotationsDone(const APath: string; AResult: TBlameResult);
+    procedure ApplyAnnotations(const APath: string);
+    procedure Reannotate();
+    function BlameCommitAt(const APath: string; ALine: Int): TBlameCommit;
+    procedure AnnotationHovered(const APath: string; ALine: Int);
+    procedure ShowBlamePopup(const APath: string; ALine: Int);
+    procedure CheckBlamePopup();
+    procedure LoadLog();
+    procedure LogLoaded(AResult: TLogResult);
+    procedure LoadCommitFiles(C: TCommit);
+    procedure ToggleGitLog();
     procedure ShowChangePopup(const APath: string; AIndex: Int);
     procedure CloseChangePopup();
     procedure ChangeCommand(const APath: string; ACommand: TChangeCommand);
@@ -519,6 +559,15 @@ type
     function VcsActive(): Boolean;
     { The open change mark popup, or nil. }
     function ChangePopup(): TChangePopup;
+    { The open popup over an annotation, or nil. }
+    function BlamePopup(): TBlamePopup;
+    procedure CloseBlamePopup();
+    { APath's editor shows its annotations (or is having them read). }
+    function Annotated(const APath: string): Boolean;
+    { The Git tool window with the commit whose hash begins AHash selected
+      (the log read first when it has not been). }
+    procedure ShowCommitInLog(const AHash: string);
+    property GitLog: TGitLogPanel read FGitLog;
     property FindPanel: TFindPanel read FFind;
     property Hierarchy: THierarchyPanel read FHierarchy;
     property ProblemsPanel: TProblemsPanel read FProblemsPanel;
@@ -715,6 +764,10 @@ begin
   FProblemsButton.Icon := Icon('problems');
   FProblemsButton.IconOnly := True;
   FProblemsButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleBottom(6); end);
+  FGitButton := TToolButton.Create(Stripe, 'Git');
+  FGitButton.Icon := Icon('vcs');
+  FGitButton.IconOnly := True;
+  FGitButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleGitLog(); end);
 
   FSide := TSplitter.Create(Body, orHorizontal);
   FSide.AccessibleName := 'Project divider';
@@ -839,6 +892,28 @@ begin
     end);
   FProblemsPanel := TProblemsPanel.Create(nil);
   FBottom.AddTab('Problems', FProblemsPanel);
+  FGitLog := TGitLogPanel.Create(nil);
+  FBottom.AddTab('Git', FGitLog);
+  FGitLog.RefreshRequested.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.LoadLog();
+    end);
+  FGitLog.CommitSelected.Connect(procedure [Weak Self] (C: TCommit)
+    begin
+      if (Self <> nil) and (C <> nil) then Self.LoadCommitFiles(C);
+    end);
+  FGitLog.FileActivated.Connect(procedure [Weak Self] (ARelPath: string)
+    var
+      P: string;
+    begin
+      if (Self = nil) or (Self.FVcs = nil) then
+        Exit;
+      P := Self.FVcs.AbsolutePath(ARelPath);
+      if Self.FFs.Exists(P) then
+        Self.Jump(P, -1, 0)
+      else
+        Self.FStatus.SetField(0, ARelPath + ' is not in the working tree');
+    end);
   FProblemsPanel.ProblemActivated.Connect(procedure [Weak Self] (AProblem: TDiagnostic)
     begin
       if Self <> nil then
@@ -967,6 +1042,24 @@ begin
       if Self <> nil then
         Self.RecordRevision(APath, 'External change');
     end);
+  FEditors.OnAnnotationClicked := procedure [Weak Self] (const APath: string; ALine: Int)
+    var
+      C: TBlameCommit;
+    begin
+      if Self = nil then
+        Exit;
+      C := Self.BlameCommitAt(APath, ALine);
+      if C <> nil then
+      begin
+        Self.CloseBlamePopup();
+        Self.ShowCommitInLog(C.Hash);
+      end;
+    end;
+  FEditors.OnAnnotationHovered := procedure [Weak Self] (const APath: string; ALine: Int)
+    begin
+      if Self <> nil then
+        Self.AnnotationHovered(APath, ALine);
+    end;
   FEditors.OnChangeMark := procedure [Weak Self] (const APath: string; AIndex: Int)
     begin
       if Self <> nil then
@@ -1000,6 +1093,11 @@ begin
       if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (Self.ChangePopup() <> nil) then
       begin
         Self.CloseChangePopup();
+        Exit(True);
+      end;
+      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (Self.BlamePopup() <> nil) then
+      begin
+        Self.CloseBlamePopup();
         Exit(True);
       end;
       if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and
@@ -3097,6 +3195,12 @@ begin
   FVcs := nil;
   if J <> nil then
     J.WaitFor();
+  if FGitJobs <> nil then
+  begin
+    for J in FGitJobs do
+      J.WaitFor();
+    FGitJobs.Clear();
+  end;
   if FDiskWatch <> nil then
     FDiskWatch.Stop();
 end;
@@ -4214,6 +4318,7 @@ begin
   FDebugButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 3);
   FTestsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 4);
   FProblemsButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 6);
+  FGitButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = GitPage);
 end;
 
 procedure THexagramWindow.ShowSidePage(APage: Int);
@@ -5953,6 +6058,14 @@ begin
     begin
       if Self <> nil then Self.GoToChange(False);
     end);
+  FActions.Add('vcs.annotate', 'Annotate with Git Blame', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleAnnotations();
+    end);
+  FActions.Add('toolwindow.git', 'Git Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleGitLog();
+    end);
   FActions.Add('navigate.lastEditLocation', 'Last Edit Location', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.GoToLastEdit();
@@ -6482,6 +6595,7 @@ begin
   MenuAction(Sub, 'toolwindow.debug');
   MenuAction(Sub, 'toolwindow.tests');
   MenuAction(Sub, 'toolwindow.problems');
+  MenuAction(Sub, 'toolwindow.git');
   MenuAction(Sub, 'toolwindow.hideAll');
   Sub := M.AddSubMenu('Keymap');
   Ids := BundledKeymapIds();
@@ -6579,6 +6693,9 @@ begin
   FCatchItem.Checkable := True;
   FCatchItem.Checked := True;
   M := ABar.AddMenu('&Git');
+  MenuAction(M, 'vcs.annotate');
+  MenuAction(M, 'toolwindow.git');
+  M.AddSeparator();
   MenuAction(M, 'vcs.rollback');
   MenuAction(M, 'vcs.nextChange');
   MenuAction(M, 'vcs.prevChange');
@@ -6845,7 +6962,7 @@ end;
 
 function THexagramWindow.VcsBusy(): Boolean;
 begin
-  Result := (FVcsJob <> nil) or FVcsAgain;
+  Result := (FVcsJob <> nil) or FVcsAgain or ((FGitJobs <> nil) and (FGitJobs.Count > 0));
 end;
 
 procedure THexagramWindow.RefreshVcs();
@@ -6873,6 +6990,8 @@ begin
 end;
 
 procedure THexagramWindow.VcsDone(ASnapshot: TVcsSnapshot);
+var
+  Moved: Boolean;
 begin
   if FVcsJob = nil then
     Exit;
@@ -6881,9 +7000,17 @@ begin
   { git failed (the working tree went away): keep what was shown. }
   if ASnapshot.Status <> nil then
   begin
+    Moved := (FVcsStatus <> nil) and (FVcsStatus.Branch.Oid <> ASnapshot.Status.Branch.Oid);
     FVcsStatus := ASnapshot.Status;
     FVcsHeads := ASnapshot.Heads;
     ApplyVcs();
+    { HEAD moved (a commit, a checkout): blame and read the log again. }
+    if Moved then
+    begin
+      Reannotate();
+      if FGitLog.HasCommits then
+        LoadLog();
+    end;
   end;
   if FVcsAgain then
     RefreshVcs();
@@ -6935,11 +7062,13 @@ begin
   begin
     FVcsChanges.Remove(APath);
     D.Editor.ClearChangeMarks();
+    ApplyAnnotations(APath);
     Exit;
   end;
   Changes := LineChanges(Head, D.Editor.Text);
   FVcsChanges[APath] := Changes;
   D.Editor.SetChangeMarks(ChangeMarksOf(Changes, CurrentTheme().Dark));
+  ApplyAnnotations(APath);
 end;
 
 function THexagramWindow.ChangesOf(const APath: string): TList<TLineChange>;
@@ -7071,6 +7200,358 @@ begin
   if D = nil then
     Exit;
   RollbackChange(D.Path, ChangeAtLine(ChangesOf(D.Path), D.Editor.Caret.Line));
+end;
+
+
+{ git blame, log and diff on a worker thread (TGitJob); ADone gets the
+  result on the UI thread, nil when the work raised. }
+procedure THexagramWindow.RunGit(AWork: TGitWork; ADone: TGitResultProc);
+var
+  J: TGitJob;
+begin
+  if FGitJobs = nil then
+    FGitJobs := TList<TThread>.Create();
+  J := TGitJob.Create(AWork, Backend(),
+    procedure [Weak Self] (AJob: TThread; AResult: TObject)
+    begin
+      if (Self = nil) or (Self.FGitJobs = nil) or (Self.FGitJobs.IndexOf(AJob) < 0) then
+        Exit;
+      Self.FGitJobs.Delete(Self.FGitJobs.IndexOf(AJob));
+      AJob.WaitFor();
+      ADone(AResult);
+    end);
+  FGitJobs.Add(J);
+end;
+
+{ Annotate with Git Blame (docs/plan.adoc, "Git"): on, the active file's
+  lines get their commit's date and author in the gutter; off again. }
+procedure THexagramWindow.ToggleAnnotations();
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  if D = nil then
+    Exit;
+  if FVcs = nil then
+  begin
+    FStatus.SetField(0, 'The project is not in a Git working tree');
+    Exit;
+  end;
+  if FBlames = nil then
+    FBlames := TDictionary<string, TBlameResult>.Create();
+  if FBlames.ContainsKey(D.Path) then
+  begin
+    FBlames.Remove(D.Path);
+    CloseBlamePopup();
+    D.Editor.ClearAnnotations();
+    Exit;
+  end;
+  Annotate(D.Path);
+end;
+
+{ Read APath's blame on a worker thread, then show it. }
+procedure THexagramWindow.Annotate(const APath: string);
+var
+  Repo: TGitRepository;
+  Path, Rel: string;
+begin
+  Rel := FVcs.RelativePath(APath);
+  if Rel = '' then
+  begin
+    FStatus.SetField(0, BaseName(APath) + ' is not in the Git working tree');
+    Exit;
+  end;
+  Repo := FVcs;
+  Path := APath;
+  { Marked at once, so a second toggle while git runs turns it off. }
+  FBlames[Path] := nil;
+  FStatus.SetField(0, 'Annotating ' + BaseName(Path) + '…');
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := BlameFile(Repo, Rel);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.AnnotationsDone(Path, TBlameResult(AResult));
+    end);
+end;
+
+procedure THexagramWindow.AnnotationsDone(const APath: string; AResult: TBlameResult);
+begin
+  { Turned off while git ran. }
+  if (FBlames = nil) or not FBlames.ContainsKey(APath) then
+    Exit;
+  if (AResult = nil) or (AResult.Error <> '') then
+  begin
+    FBlames.Remove(APath);
+    if AResult = nil then
+      FStatus.SetField(0, 'Cannot annotate ' + BaseName(APath))
+    else
+      FStatus.SetField(0, 'Cannot annotate ' + BaseName(APath) + ': ' + AResult.Error);
+    Exit;
+  end;
+  FBlames[APath] := AResult;
+  FStatus.SetField(0, '');
+  ApplyAnnotations(APath);
+end;
+
+function THexagramWindow.Annotated(const APath: string): Boolean;
+begin
+  Result := (FBlames <> nil) and FBlames.ContainsKey(APath);
+end;
+
+{ APath's annotations against its editor's lines: the blame is of HEAD's
+  text, and a line changed since has none (BaseLines). }
+procedure THexagramWindow.ApplyAnnotations(const APath: string);
+var
+  D: TEditorDoc;
+  R: TBlameResult;
+begin
+  if (FBlames = nil) or not FBlames.TryGetValue(APath, R) or (R = nil) then
+    Exit;
+  D := FEditors.DocOf(APath);
+  if D = nil then
+  begin
+    FBlames.Remove(APath);
+    Exit;
+  end;
+  D.Editor.SetAnnotations(BlameAnnotations(R, BaseLines(ChangesOf(APath), D.Editor.LineCount())));
+end;
+
+{ HEAD moved: blame every annotated file again. }
+procedure THexagramWindow.Reannotate();
+var
+  Paths: TList<string>;
+  P: string;
+begin
+  if (FBlames = nil) or (FBlames.Count = 0) then
+    Exit;
+  Paths := TList<string>.Create();
+  for P in FBlames.Keys() do
+    Paths.Add(P);
+  for P in Paths do
+  begin
+    FBlames.Remove(P);
+    if FEditors.DocOf(P) <> nil then
+      Annotate(P);
+  end;
+end;
+
+{ The commit of line ALine of APath's editor; nil when it has none. }
+function THexagramWindow.BlameCommitAt(const APath: string; ALine: Int): TBlameCommit;
+var
+  D: TEditorDoc;
+  R: TBlameResult;
+  Map: TLineMap;
+begin
+  Result := nil;
+  D := FEditors.DocOf(APath);
+  if (D = nil) or (FBlames = nil) or not FBlames.TryGetValue(APath, R) or (R = nil) then
+    Exit;
+  Map := BaseLines(ChangesOf(APath), D.Editor.LineCount());
+  if (ALine < 0) or (ALine >= Length(Map)) then
+    Exit;
+  Result := R.CommitOf(Map[ALine]);
+  if (Result <> nil) and Result.Uncommitted() then
+    Result := nil;
+end;
+
+{ Over an annotation a moment, its popup; from one annotation to
+  another, the other's at once.  Off them, the popup stays while the
+  pointer is over it (CheckBlamePopup). }
+procedure THexagramWindow.AnnotationHovered(const APath: string; ALine: Int);
+begin
+  FHoverPath := APath;
+  FHoverLine := ALine;
+  if FBlameShowPending then
+  begin
+    Backend().StopTimer(FBlameShowTimer);
+    FBlameShowPending := False;
+  end;
+  if ALine < 0 then
+    Exit;
+  if BlamePopup() <> nil then
+  begin
+    if (FBlamePopupPath <> APath) or (FBlamePopup.Line <> ALine) then
+      ShowBlamePopup(APath, ALine);
+    Exit;
+  end;
+  FBlameShowPending := True;
+  FBlameShowTimer := Backend().StartTimer(500, procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.FBlameShowPending := False;
+      if (Self.FHoverPath = APath) and (Self.FHoverLine = ALine) then
+        Self.ShowBlamePopup(APath, ALine);
+    end);
+end;
+
+function THexagramWindow.BlamePopup(): TBlamePopup;
+begin
+  Result := nil;
+  if (FBlamePopup <> nil) and FBlamePopup.IsOpen() then
+    Result := FBlamePopup;
+end;
+
+procedure THexagramWindow.CloseBlamePopup();
+begin
+  if FBlameChecking then
+  begin
+    Backend().StopTimer(FBlameCheckTimer);
+    FBlameChecking := False;
+  end;
+  if BlamePopup() <> nil then
+    FBlamePopup.Close();
+  FBlamePopup := nil;
+end;
+
+{ The popup for line ALine's commit, under its annotation. }
+procedure THexagramWindow.ShowBlamePopup(const APath: string; ALine: Int);
+var
+  D: TEditorDoc;
+  R: TBlameResult;
+  C: TBlameCommit;
+  A, WB: TRectF;
+begin
+  CloseBlamePopup();
+  C := BlameCommitAt(APath, ALine);
+  D := FEditors.DocOf(APath);
+  if (C = nil) or (D = nil) or not FBlames.TryGetValue(APath, R) then
+    Exit;
+  FBlamePopup := TBlamePopup.Create(C, R.Details(C.Hash), ALine);
+  FBlamePopupPath := APath;
+  FBlamePopup.HashClicked.Connect(procedure [Weak Self] (AHash: string)
+    begin
+      if Self <> nil then
+      begin
+        Self.CloseBlamePopup();
+        Self.ShowCommitInLog(AHash);
+      end;
+    end);
+  WB := D.Editor.WindowBounds();
+  A := D.Editor.AnnotationRect(ALine);
+  ShowPopup(FBlamePopup, RectF(WB.Left + A.Left + 8, WB.Top + A.Top, A.Width - 8, A.Height), plBelow);
+  FBlameChecking := True;
+  FBlameCheckTimer := Backend().StartTimer(200, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.CheckBlamePopup();
+    end, True);
+end;
+
+{ The popup goes once the pointer is over neither it nor its
+  annotation. }
+procedure THexagramWindow.CheckBlamePopup();
+var
+  W: TWidget;
+begin
+  if BlamePopup() = nil then
+  begin
+    CloseBlamePopup();
+    Exit;
+  end;
+  if (FHoverPath = FBlamePopupPath) and (FHoverLine = FBlamePopup.Line) then
+    Exit;
+  W := HoverWidget();
+  while W <> nil do
+  begin
+    if W = FBlamePopup then
+      Exit;
+    W := W.Parent;
+  end;
+  CloseBlamePopup();
+end;
+
+procedure THexagramWindow.ToggleGitLog();
+begin
+  ToggleBottom(GitPage);
+  if (FWork.Collapsed = scNone) and (FBottom.Current = GitPage) and not FGitLog.HasCommits and not FLogLoading then
+    LoadLog();
+end;
+
+procedure THexagramWindow.ShowCommitInLog(const AHash: string);
+begin
+  ShowBottom(GitPage);
+  if FGitLog.HasCommits and not FLogLoading and FGitLog.SelectCommit(AHash) then
+  begin
+    FLogWanted := '';
+    Exit;
+  end;
+  FLogWanted := AHash;
+  if not FLogLoading then
+    LoadLog();
+end;
+
+procedure THexagramWindow.LoadLog();
+var
+  Repo: TGitRepository;
+begin
+  if FVcs = nil then
+  begin
+    FGitLog.ShowNote('The project is not in a Git working tree');
+    Exit;
+  end;
+  if FLogLoading then
+    Exit;
+  FLogLoading := True;
+  if FVcsStatus <> nil then
+    FLogHead := FVcsStatus.Branch.Oid;
+  FGitLog.ShowNote('Reading the log…');
+  Repo := FVcs;
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := ReadLog(Repo, LogLimit);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.LogLoaded(TLogResult(AResult));
+    end);
+end;
+
+procedure THexagramWindow.LogLoaded(AResult: TLogResult);
+var
+  Wanted: string;
+begin
+  FLogLoading := False;
+  if (AResult = nil) or (AResult.Error <> '') then
+  begin
+    if AResult = nil then
+      FGitLog.ShowNote('git log failed')
+    else
+      FGitLog.ShowNote(AResult.Error);
+    Exit;
+  end;
+  FGitLog.SetCommits(AResult.Commits);
+  Wanted := FLogWanted;
+  FLogWanted := '';
+  if (Wanted <> '') and not FGitLog.SelectCommit(Wanted) then
+    FStatus.SetField(0, 'Commit ' + Copy(Wanted, 0, 8) + ' is not among the newest ' + IntToStr(LogLimit) + ' commits');
+end;
+
+procedure THexagramWindow.LoadCommitFiles(C: TCommit);
+var
+  Repo: TGitRepository;
+begin
+  if FVcs = nil then
+    Exit;
+  Repo := FVcs;
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := ReadCommitFiles(Repo, C);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    var
+      F: TFilesResult;
+    begin
+      if (Self = nil) or (AResult = nil) then
+        Exit;
+      F := TFilesResult(AResult);
+      if F.Error = '' then
+        Self.FGitLog.ShowFiles(F.Hash, F.Files);
+    end);
 end;
 
 end.

@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -174,6 +174,10 @@ type
       Change; and Git > Rollback Lines, Next and Previous Change. }
     procedure TestChangePopupRollsBack;
     procedure TestNextChangeAndRollbackLines;
+    procedure TestAnnotateWithGitBlame;
+    procedure TestBlamePopupOpensTheCommitInTheLog;
+    procedure TestAnnotateAFileGitCannotBlame;
+    procedure TestGitToolWindow;
   end;
 
 implementation
@@ -3228,6 +3232,24 @@ begin
   AssertEquals('the test method', 2, FWin.Editors.Active().Editor.Caret.Line);
 end;
 
+const
+  GitShaA = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
+  GitShaB = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+
+function LogRecordA(): string;
+begin
+  Result := GitShaA + #31 + GitShaB + #31 + 'Ann Author' + #31 + 'ann@example.com' + #31 + '1765800000 +0000' + #31 +
+    'Ann Author' + #31 + 'ann@example.com' + #31 + '1765800000 +0000' + #31 + 'HEAD -> main' + #31 +
+    'Start the app' + #31 + 'It prints nothing yet,' + #10 + 'but it builds.' + #10 + #30 + #10;
+end;
+
+function LogRecordB(): string;
+begin
+  Result := GitShaB + #31 + '' + #31 + 'Bob Builder' + #31 + 'bob@example.com' + #31 + '1765000000 +0100' + #31 +
+    'Bob Builder' + #31 + 'bob@example.com' + #31 + '1765000000 +0100' + #31 + '' + #31 +
+    'Use SysUtils' + #31 + '' + #30 + #10;
+end;
+
 { git for /w/app on branch main: App.pas modified (HEAD has a different
   second line), notes.txt new and untracked. }
 function TMainWindowTests.GitRunner(): TScriptedRunner;
@@ -3243,6 +3265,24 @@ begin
     'program App;' + #10 + 'uses SysUtils;' + #10 + 'begin' + #10 + 'end.');
   Result.Answer('--no-optional-locks -C /w/app show HEAD:src/main/pascal/app.util.pas', 0,
     'unit app.util;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'end.');
+  { Ann wrote App.pas; Bob its second line. }
+  Result.Answer('--no-optional-locks -C /w/app blame --porcelain HEAD -- src/main/pascal/App.pas', 0,
+    GitShaA + ' 1 1 1' + #10 + 'author Ann Author' + #10 + 'author-mail <ann@example.com>' + #10 +
+    'author-time 1765800000' + #10 + 'author-tz +0000' + #10 + 'summary Start the app' + #10 +
+    'filename src/main/pascal/App.pas' + #10 + #9 + 'program App;' + #10 +
+    GitShaB + ' 2 2 1' + #10 + 'author Bob Builder' + #10 + 'author-mail <bob@example.com>' + #10 +
+    'author-time 1765000000' + #10 + 'author-tz +0100' + #10 + 'summary Use SysUtils' + #10 +
+    'filename src/main/pascal/App.pas' + #10 + #9 + 'uses SysUtils;' + #10 +
+    GitShaA + ' 3 3 2' + #10 + 'filename src/main/pascal/App.pas' + #10 + #9 + 'begin' + #10 +
+    GitShaA + ' 4 4' + #10 + 'filename src/main/pascal/App.pas' + #10 + #9 + 'end.' + #10);
+  Result.Answer('--no-optional-locks -C /w/app log --no-walk=unsorted --date=raw ' + LogFormat + ' ' +
+    GitShaA + ' ' + GitShaB + ' --', 0, LogRecordA() + LogRecordB());
+  Result.Answer('--no-optional-locks -C /w/app log --date-order --date=raw -n 2000 ' + LogFormat +
+    ' --branches --remotes --tags HEAD --', 0, LogRecordA() + LogRecordB());
+  Result.Answer('--no-optional-locks -C /w/app diff --name-status -z -M ' + GitShaB + ' ' + GitShaA + ' --', 0,
+    'M' + #0 + 'src/main/pascal/App.pas' + #0);
+  Result.Answer('--no-optional-locks -C /w/app diff-tree --root -r --no-commit-id --name-status -z -M ' + GitShaB +
+    ' --', 0, 'A' + #0 + 'src/main/pascal/App.pas' + #0 + 'A' + #0 + 'gone.pas' + #0);
 end;
 
 { Until the window has applied a git status it asked for. }
@@ -3383,6 +3423,138 @@ begin
   FWin.RunAction('vcs.rollback');
   AssertEquals(1, E.ChangeMarkCount());
   AssertTrue('the Git menu', D.Exists(srMenuItem, 'Git'));
+end;
+
+procedure TMainWindowTests.TestAnnotateWithGitBlame;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  AssertFalse(E.AnnotationsShown());
+  FWin.RunAction('vcs.annotate');
+  WaitForVcs();
+  AssertTrue('annotated', E.AnnotationsShown());
+  AssertTrue(FWin.Annotated('/w/app/src/main/pascal/App.pas'));
+  AssertEquals('the date and author', '2025-12-15 Ann Author', E.AnnotationText(0));
+  AssertEquals('a line changed since HEAD has none', '', E.AnnotationText(1));
+  AssertEquals('2025-12-15 Ann Author', E.AnnotationText(3));
+  { They follow the lines as they are edited. }
+  E.SetCaret(0, 0);
+  D.PressKey(kcEnter, []);
+  AssertEquals('a new line has none', '', E.AnnotationText(0));
+  AssertEquals('the line it pushed down keeps its own', '2025-12-15 Ann Author', E.AnnotationText(1));
+  E.Undo();
+  AssertEquals('2025-12-15 Ann Author', E.AnnotationText(0));
+  { Again: off. }
+  FWin.RunAction('vcs.annotate');
+  AssertFalse(E.AnnotationsShown());
+  AssertFalse(FWin.Annotated('/w/app/src/main/pascal/App.pas'));
+end;
+
+procedure TMainWindowTests.TestBlamePopupOpensTheCommitInTheLog;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  B, A: TRectF;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  FWin.RunAction('vcs.annotate');
+  WaitForVcs();
+  D.RunFrames(1);
+  B := E.WindowBounds();
+  A := E.AnnotationRect(3);
+  D.MoveTo(PointF(B.Left + A.Left + 20, B.Top + A.Top + A.Height / 2));
+  AssertTrue('not at once', FWin.BlamePopup() = nil);
+  D.AdvanceTime(500);
+  AssertTrue('a moment later, the popup', FWin.BlamePopup() <> nil);
+  AssertEquals(GitShaA, FWin.BlamePopup().Hash);
+  AssertTrue('the hash is a link', D.Exists(srLink, 'a1a1a1a1'));
+  AssertTrue('the whole message', D.Exists(srLabel, 'Start the app' + #10 + #10 + 'It prints nothing yet,' + #10 + 'but it builds.'));
+  AssertTrue(D.Exists(srLabel, 'Ann Author <ann@example.com>'));
+  D.RunFrames(2);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'blame-popup', Msg);
+  AssertTrue(Msg, Ok);
+  { Onto the popup: it stays. }
+  D.MoveTo(PointF(FWin.BlamePopup().WindowBounds().Left + 20, FWin.BlamePopup().WindowBounds().Top + 10));
+  D.AdvanceTime(400);
+  AssertTrue('over the popup it stays', FWin.BlamePopup() <> nil);
+  { The hash opens the commit in the Git tool window. }
+  AssertTrue(D.Perform(srLink, 'a1a1a1a1', saPress));
+  AssertTrue('the popup closes', FWin.BlamePopup() = nil);
+  WaitForVcs();
+  AssertTrue('the Git tool window', ssChecked in D.Find(srButton, 'Git').States);
+  AssertEquals('with the commit selected', GitShaA, FWin.GitLog.Selected().Hash);
+  { Another line's popup, then off the annotations: it goes. }
+  A := E.AnnotationRect(0);
+  D.MoveTo(PointF(B.Left + A.Left + 20, B.Top + A.Top + A.Height / 2));
+  D.AdvanceTime(500);
+  AssertTrue(FWin.BlamePopup() <> nil);
+  D.MoveTo(PointF(B.Left + E.AnnotationWidth() + 200, B.Top + A.Top + A.Height / 2));
+  D.AdvanceTime(400);
+  AssertTrue('off it, it goes', FWin.BlamePopup() = nil);
+  { A click on an annotation opens its commit too, the log read already. }
+  FWin.GitLog.List.SelectRow(1);
+  E.AnnotationClicked.Emit(3);
+  AssertEquals(GitShaA, FWin.GitLog.Selected().Hash);
+end;
+
+procedure TMainWindowTests.TestAnnotateAFileGitCannotBlame;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.annotate');
+  WaitForVcs();
+  AssertFalse(FWin.Editors.Active().Editor.AnnotationsShown());
+  AssertFalse(FWin.Annotated('/w/app/src/main/pascal/app.util.pas'));
+  AssertEquals('Cannot annotate app.util.pas', Copy(FWin.StatusText(0), 0, 28));
+end;
+
+procedure TMainWindowTests.TestGitToolWindow;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  FWin.RunAction('toolwindow.git');
+  WaitForVcs();
+  AssertTrue('shown', ssChecked in D.Find(srButton, 'Git').States);
+  AssertEquals('the log read', 2, FWin.GitLog.List.Count());
+  AssertEquals('Start the app', FWin.GitLog.List.CommitAt(0).Subject);
+  { A root commit's files. }
+  FWin.GitLog.List.SelectRow(1);
+  WaitForVcs();
+  AssertEquals(2, FWin.GitLog.Files.Count());
+  { A file opens; one no longer in the working tree says so. }
+  FWin.GitLog.Files.Activated.Emit(0);
+  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
+  FWin.GitLog.Files.Activated.Emit(1);
+  AssertTrue(FWin.StatusText(0), Pos('gone.pas is not in the working tree', FWin.StatusText(0)) >= 0);
+  FWin.GitLog.List.SelectRow(0);
+  WaitForVcs();
+  D.RunFrames(2);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'git-tool-window', Msg);
+  AssertTrue(Msg, Ok);
+  { Again: hidden. }
+  FWin.RunAction('toolwindow.git');
+  AssertFalse(ssChecked in D.Find(srButton, 'Git').States);
 end;
 
 initialization

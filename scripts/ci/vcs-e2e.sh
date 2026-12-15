@@ -7,7 +7,9 @@
 # git on PATH, as the IDE does, and must report what git says: the
 # branch, each file's state (a rename, a path with a space), and a
 # file's changed lines against HEAD.  It checks the porcelain v2 parser
-# against real git output on each CI host.
+# against real git output on each CI host.  Then hexagram-cli blame and
+# log read a second repository, with a branch merged back, through the
+# blame --porcelain, log and name-status parsers and the log's graph.
 #
 # Usage: scripts/ci/vcs-e2e.sh   (from the repository root, after a build)
 
@@ -50,4 +52,68 @@ if ! diff -u "$REPO.expected" "$OUT"; then
   exit 1
 fi
 rm -f "$REPO.expected"
+
+# Blame and the log.  Fixed dates give git log --date-order one answer.
+HIST=$(mktemp -d)
+trap 'rm -rf "$REPO" "$OUT" "$HIST"' EXIT
+cd "$HIST"
+git init -q -b main .
+git config user.name 'Hexagram CI'
+git config user.email 'ci@example.invalid'
+at() { GIT_AUTHOR_DATE="$1 +0100" GIT_COMMITTER_DATE="$1 +0100"; export GIT_AUTHOR_DATE GIT_COMMITTER_DATE; }
+at '2026-01-01T10:00:00'
+printf 'one\ntwo\nthree\n' > a.pas
+git add a.pas && git commit -q -m 'First'
+git checkout -q -b side
+at '2026-01-02T10:00:00'
+printf 'one\nTWO\nthree\n' > a.pas
+git commit -q -am 'Side change'
+git checkout -q main
+at '2026-01-03T10:00:00'
+printf 'b\n' > b.pas
+git add b.pas && git commit -q -m 'Main change'
+at '2026-01-04T10:00:00'
+git merge -q --no-ff side -m 'Merge side'
+git mv b.pas 'c d.pas'
+at '2026-01-05T10:00:00'
+git commit -q -m 'Rename b'
+FIRST=$(git rev-parse --short=8 HEAD~1^1~1)
+SIDE=$(git rev-parse --short=8 side)
+MAIN=$(git rev-parse --short=8 HEAD~1^1)
+MERGE=$(git rev-parse --short=8 HEAD~1)
+RENAME=$(git rev-parse --short=8 HEAD)
+
+"$CLI" blame "$HIST/a.pas" > "$OUT"
+cat "$OUT"
+cat > "$HIST.expected" <<X
+1 $FIRST 2026-01-01 Hexagram CI | First
+2 $SIDE 2026-01-02 Hexagram CI | Side change
+3 $FIRST 2026-01-01 Hexagram CI | First
+X
+if ! diff -u "$HIST.expected" "$OUT"; then
+  rm -f "$HIST.expected"
+  echo 'vcs-e2e: blame FAILED'
+  exit 1
+fi
+
+"$CLI" log "$HIST" --files > "$OUT"
+cat "$OUT"
+cat > "$HIST.expected" <<X
+* $RENAME Rename b (HEAD -> main)
+    R c d.pas (from b.pas)
+* $MERGE Merge side
+    M a.pas
+*| $MAIN Main change
+    A b.pas
+|* $SIDE Side change (side)
+    M a.pas
+* $FIRST First
+    A a.pas
+X
+if ! diff -u "$HIST.expected" "$OUT"; then
+  rm -f "$HIST.expected"
+  echo 'vcs-e2e: log FAILED'
+  exit 1
+fi
+rm -f "$HIST.expected"
 echo 'vcs-e2e: OK'

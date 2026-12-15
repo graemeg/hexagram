@@ -13,7 +13,10 @@ uses
   blaise.testing.runner.text,
   hx.vcs.status.tests,
   hx.vcs.changes.tests,
-  hx.vcs.git.tests;
+  hx.vcs.git.tests,
+  hx.vcs.log.tests,
+  hx.vcs.blame.tests,
+  hx.vcs.graph.tests;
 
 begin
   Halt(RunAll());

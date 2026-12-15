@@ -83,6 +83,19 @@ those routines in order, so it needs no newer compiler.
 | PasBuild 1.11.1's FreeBSD binary, built by an unfixed Blaise, dies on
   FreeBSD 15 (upstream gap P-FreeBSD15), so Hexagram's FreeBSD CI job runs
   14.5.
+
+| 23
+| A statement calling a method of a property of `Self`, unqualified
+  (`Selection.Clear()` in a descendant of `TRowView`), failed with
+  "Undeclared variable 'Selection'": the implicit-`Self` receiver of a
+  call statement was looked up among the fields only.  The same property
+  read in an expression, and `Prop.Field := V`, worked.  A property
+  receiver now takes the receiver-expression path.
+  `BUG-20261215-property-receiver-call-stmt`; test
+  `TE2EMiscTests.TestRun_PropertyReceiverCallStmt`.
+| Fixed in the Blaise working tree (uncommitted, 2026-12-15)
+| `hx.ui.gitlog` writes `Self.Selection.Clear()`, which every compiler
+  accepts, until the fix is on Blaise `master` and CI's compiler.
 |===
 
 Issue numbers are stable: fixed issues keep their numbers, so a gap in the

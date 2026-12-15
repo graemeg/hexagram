@@ -18,7 +18,7 @@ unit hx.vcs.git;
 interface
 
 uses
-  SysUtils, hx.core.process, hx.vcs.status;
+  SysUtils, Generics.Collections, hx.core.process, hx.vcs.status, hx.vcs.log, hx.vcs.blame;
 
 type
   EVcsError = class(Exception);
@@ -40,6 +40,18 @@ type
     { The text of the file at repository-relative ARelPath in HEAD; False
       (and '') when HEAD has no such file. }
     function HeadContent(const ARelPath: string; out AText: string): Boolean;
+    { Who last changed each line of the file at repository-relative
+      ARelPath as HEAD has it.  Raises EVcsError when git fails (HEAD has
+      no such file). }
+    function Blame(const ARelPath: string): TBlame;
+    { The newest AMaxCount commits of the branches, remote branches, tags
+      and HEAD, children before parents, newest first otherwise. }
+    function Log(AMaxCount: Int): TList<TCommit>;
+    { The commits AHashes name, in that order. }
+    function Commits(AHashes: TList<string>): TList<TCommit>;
+    { The files commit AHash changed against its first parent AParent ('':
+      a root commit, every file added). }
+    function CommitFiles(const AHash, AParent: string): TList<TCommitFile>;
     { APath relative to the root, with '/' separators; '' when outside. }
     function RelativePath(const APath: string): string;
     function AbsolutePath(const ARelPath: string): string;
@@ -140,6 +152,62 @@ begin
   Result := R.ExitCode = 0;
   if Result then
     AText := R.Output;
+end;
+
+function TGitRepository.Blame(const ARelPath: string): TBlame;
+var
+  R: TProcessResult;
+begin
+  R := Git(['blame', '--porcelain', 'HEAD', '--', ARelPath]);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git blame failed: ' + Trim(AllOutput(R)));
+  Result := ParseBlame(R.Output);
+end;
+
+function TGitRepository.Log(AMaxCount: Int): TList<TCommit>;
+var
+  R: TProcessResult;
+begin
+  R := Git(['log', '--date-order', '--date=raw', '-n', IntToStr(AMaxCount), LogFormat,
+    '--branches', '--remotes', '--tags', 'HEAD', '--']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git log failed: ' + Trim(AllOutput(R)));
+  Result := ParseLog(R.Output);
+end;
+
+function TGitRepository.Commits(AHashes: TList<string>): TList<TCommit>;
+var
+  A: TArgs;
+  I: Int;
+  R: TProcessResult;
+begin
+  if AHashes.Count = 0 then
+    Exit(TList<TCommit>.Create());
+  SetLength(A, AHashes.Count + 5);
+  A[0] := 'log';
+  A[1] := '--no-walk=unsorted';
+  A[2] := '--date=raw';
+  A[3] := LogFormat;
+  for I := 0 to AHashes.Count - 1 do
+    A[I + 4] := AHashes[I];
+  A[AHashes.Count + 4] := '--';
+  R := Git(A);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git log failed: ' + Trim(AllOutput(R)));
+  Result := ParseLog(R.Output);
+end;
+
+function TGitRepository.CommitFiles(const AHash, AParent: string): TList<TCommitFile>;
+var
+  R: TProcessResult;
+begin
+  if AParent = '' then
+    R := Git(['diff-tree', '--root', '-r', '--no-commit-id', '--name-status', '-z', '-M', AHash, '--'])
+  else
+    R := Git(['diff', '--name-status', '-z', '-M', AParent, AHash, '--']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git diff failed: ' + Trim(AllOutput(R)));
+  Result := ParseNameStatus(R.Output);
 end;
 
 function TGitRepository.RelativePath(const APath: string): string;

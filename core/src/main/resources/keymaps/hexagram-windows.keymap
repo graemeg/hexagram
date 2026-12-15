@@ -16,3 +16,6 @@ db.goToDdl =
 file.exit = Ctrl+Q
 code.quickDocumentation = F1
 db.quickDoc =
+# Annotate with Git Blame has no shortcut in IntelliJ IDEA; Ctrl+Shift+N
+# is Go to File here.
+vcs.annotate = Alt+Shift+B
