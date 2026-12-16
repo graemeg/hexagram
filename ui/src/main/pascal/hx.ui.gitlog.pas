@@ -33,6 +33,8 @@ type
   public
     Commits: TList<TCommit>;
     Error: string;
+    { The path whose history it is; '' for the whole log. }
+    Path: string;
   end;
 
   TFilesResult = class
@@ -51,6 +53,7 @@ type
     { The rows shown: indexes into FAll. }
     FShown: TList<Int>;
     FFiltered: Boolean;
+    FNoGraph: Boolean;
     procedure PaintGraph(ACanvas: ICanvas; G: TGraphRow; const R: TRectF);
     function PaintRefs(ACanvas: ICanvas; C: TCommit; X: Float32; const R: TRectF): Float32;
   protected
@@ -59,7 +62,9 @@ type
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
   public
     constructor Create(AParent: TWidget);
-    procedure SetCommits(ACommits: TList<TCommit>);
+    { AGraph: lay out the graph (not for a path's history, whose commits
+      are not linked as their parents say). }
+    procedure SetCommits(ACommits: TList<TCommit>; AGraph: Boolean = True);
     { Show the commits matching AFilter (TCommit.Matches). }
     procedure Filter(const AFilter: string);
     { The commit in row ARow; nil when there is none. }
@@ -68,7 +73,7 @@ type
       shown. }
     function RowOfHash(const AHash: string): Int;
     function Loaded(): Int;
-    { The row's graph; nil while filtered. }
+    { The row's graph; nil while filtered, or without one. }
     function GraphAt(ARow: Int): TGraphRow;
   end;
 
@@ -87,6 +92,9 @@ type
     FFiles: TTreeView;
     FFilesOf: string;
     FHasCommits: Boolean;
+    FPath: string;
+    FPathBar: THBox;
+    FPathLabel: TLabel;
     procedure SelectionChanged();
     procedure ShowDetails(C: TCommit);
   public
@@ -95,9 +103,16 @@ type
     { A changed file was activated: its path in the repository. }
     FileActivated: TSignal<string>;
     RefreshRequested: TNotifySignal;
+    { Show All, under a path's history: the whole log is wanted. }
+    PathCleared: TNotifySignal;
     constructor Create(AParent: TWidget);
     procedure ReleaseHandlers(); override;
+    { The commits of the log, or of the history of Path(). }
     procedure SetCommits(ACommits: TList<TCommit>);
+    { The history of ARelPath (a path in the repository) is shown, '' the
+      whole log: a bar over the list says whose, with Show All. }
+    procedure SetPath(const ARelPath: string);
+    function Path(): string;
     { A line over the list (loading, git's error); '' hides it. }
     procedure ShowNote(const AText: string);
     function Note(): string;
@@ -118,6 +133,9 @@ type
 
 { The newest AMax commits; never raises. }
 function ReadLog(ARepo: TGitRepository; AMax: Int): TLogResult;
+{ The newest AMax commits that changed ARelPath, followed through renames
+  when AFollow; never raises. }
+function ReadFileLog(ARepo: TGitRepository; const ARelPath: string; AFollow: Boolean; AMax: Int): TLogResult;
 { The files AC changed against its first parent; never raises. }
 function ReadCommitFiles(ARepo: TGitRepository; AC: TCommit): TFilesResult;
 { A graph lane's colour. }
@@ -143,6 +161,18 @@ begin
   Result := TLogResult.Create();
   try
     Result.Commits := ARepo.Log(AMax);
+  except
+    on E: Exception do
+      Result.Error := E.Message;
+  end;
+end;
+
+function ReadFileLog(ARepo: TGitRepository; const ARelPath: string; AFollow: Boolean; AMax: Int): TLogResult;
+begin
+  Result := TLogResult.Create();
+  Result.Path := ARelPath;
+  try
+    Result.Commits := ARepo.FileLog(ARelPath, AFollow, AMax);
   except
     on E: Exception do
       Result.Error := E.Message;
@@ -192,10 +222,14 @@ begin
   AccessibleName := 'Commits';
 end;
 
-procedure TCommitList.SetCommits(ACommits: TList<TCommit>);
+procedure TCommitList.SetCommits(ACommits: TList<TCommit>; AGraph: Boolean = True);
 begin
   FAll := ACommits;
-  FGraph := LayoutGraph(ACommits);
+  FNoGraph := not AGraph;
+  if AGraph then
+    FGraph := LayoutGraph(ACommits)
+  else
+    FGraph := nil;
   Filter('');
 end;
 
@@ -232,7 +266,7 @@ end;
 
 function TCommitList.GraphAt(ARow: Int): TGraphRow;
 begin
-  if FFiltered or (ARow < 0) or (ARow >= FShown.Count) then
+  if FFiltered or FNoGraph or (ARow < 0) or (ARow >= FShown.Count) then
     Exit(nil);
   Result := FGraph[FShown[ARow]];
 end;
@@ -360,7 +394,7 @@ end;
 constructor TGitLogPanel.Create(AParent: TWidget);
 var
   Bar: THBox;
-  Refresh: TToolButton;
+  Refresh, ShowAll: TToolButton;
   Split, Right: TSplitter;
   FilesBox: TVBox;
   Scroll: TScrollArea;
@@ -370,6 +404,20 @@ begin
   CommitSelected := TSignal<TCommit>.Create();
   FileActivated := TSignal<string>.Create();
   RefreshRequested := TNotifySignal.Create();
+  PathCleared := TNotifySignal.Create();
+  FPathBar := THBox.Create(Self);
+  FPathBar.Spacing := 4;
+  FPathBar.Visible := False;
+  FPathLabel := TLabel.Create(FPathBar, '');
+  FPathLabel.Layout.Stretch := 1;
+  FPathLabel.Layout.HAlign := alStart;
+  ShowAll := TToolButton.Create(FPathBar, 'Show All');
+  ShowAll.Tooltip := 'The whole log';
+  ShowAll.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.PathCleared.Emit();
+    end);
   Bar := THBox.Create(Self);
   Bar.Spacing := 4;
   FFilter := TEdit.Create(Bar);
@@ -443,6 +491,8 @@ begin
     FileActivated.DisconnectAll();
   if RefreshRequested <> nil then
     RefreshRequested.DisconnectAll();
+  if PathCleared <> nil then
+    PathCleared.DisconnectAll();
 end;
 
 procedure TGitLogPanel.SetCommits(ACommits: TList<TCommit>);
@@ -453,7 +503,7 @@ begin
   if Selected() <> nil then
     Keep := Selected().Hash;
   FHasCommits := True;
-  FList.SetCommits(ACommits);
+  FList.SetCommits(ACommits, FPath = '');
   if FFilter.Text <> '' then
     FList.Filter(FFilter.Text);
   if ACommits.Count = 0 then
@@ -464,6 +514,18 @@ begin
     SelectCommit(Keep)
   else
     SelectionChanged();
+end;
+
+procedure TGitLogPanel.SetPath(const ARelPath: string);
+begin
+  FPath := ARelPath;
+  FPathLabel.Text := 'History of ' + ARelPath;
+  FPathBar.Visible := ARelPath <> '';
+end;
+
+function TGitLogPanel.Path(): string;
+begin
+  Result := FPath;
 end;
 
 procedure TGitLogPanel.ShowNote(const AText: string);

@@ -70,6 +70,9 @@ type
     { The newest AMaxCount commits of the branches, remote branches, tags
       and HEAD, children before parents, newest first otherwise. }
     function Log(AMaxCount: Int): TList<TCommit>;
+    { The newest AMaxCount commits from HEAD that changed ARelPath (a file
+      or a folder), newest first; AFollow follows a file through renames. }
+    function FileLog(const ARelPath: string; AFollow: Boolean; AMaxCount: Int): TList<TCommit>;
     { The commits AHashes name, in that order. }
     function Commits(AHashes: TList<string>): TList<TCommit>;
     { The files commit AHash changed against its first parent AParent ('':
@@ -283,6 +286,19 @@ var
 begin
   R := Git(['log', '--date-order', '--date=raw', '-n', IntToStr(AMaxCount), LogFormat,
     '--branches', '--remotes', '--tags', 'HEAD', '--']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git log failed: ' + Trim(AllOutput(R)));
+  Result := ParseLog(R.Output);
+end;
+
+function TGitRepository.FileLog(const ARelPath: string; AFollow: Boolean; AMaxCount: Int): TList<TCommit>;
+var
+  R: TProcessResult;
+begin
+  if AFollow then
+    R := Git(['log', '--date=raw', '-n', IntToStr(AMaxCount), LogFormat, '--follow', '--', ARelPath])
+  else
+    R := Git(['log', '--date=raw', '-n', IntToStr(AMaxCount), LogFormat, '--', ARelPath]);
   if R.ExitCode <> 0 then
     raise EVcsError.Create('git log failed: ' + Trim(AllOutput(R)));
   Result := ParseLog(R.Output);

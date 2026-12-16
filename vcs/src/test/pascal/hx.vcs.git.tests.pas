@@ -46,6 +46,8 @@ type
     procedure TestBlame;
     procedure TestBlameFailureRaises;
     procedure TestLog;
+    { A file's history follows it through renames; a folder's cannot. }
+    procedure TestFileLog;
     procedure TestCommits;
     procedure TestCommitFiles;
     procedure TestCommitFilesOfARootCommit;
@@ -318,6 +320,21 @@ begin
   L := TGitRepository.Create(R, 'git', '/w/proj').Log(500);
   AssertEquals(1, L.Count);
   AssertEquals('Body', L[0].Body);
+end;
+
+procedure TGitRepositoryTests.TestFileLog;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj log --date=raw -n 500 ' + LogFormat +
+    ' --follow -- src/App.pas', 0, Rec);
+  R.Answer('--no-optional-locks -C /w/proj log --date=raw -n 500 ' + LogFormat + ' -- src', 0, Rec);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  AssertEquals('a file', 1, G.FileLog('src/App.pas', True, 500).Count);
+  AssertEquals('a folder', 1, G.FileLog('src', False, 500).Count);
+  AssertEquals(2, R.Log.Count);
 end;
 
 procedure TGitRepositoryTests.TestCommits;

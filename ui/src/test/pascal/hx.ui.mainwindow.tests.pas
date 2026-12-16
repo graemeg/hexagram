@@ -186,6 +186,9 @@ type
     procedure TestBlamePopupOpensTheCommitInTheLog;
     procedure TestAnnotateAFileGitCannotBlame;
     procedure TestGitToolWindow;
+    { Show History: the log of the active file, or of the folder chosen in
+      the Project tree; Show All goes back to the whole log. }
+    procedure TestShowHistory;
     { Git > Show Diff (Ctrl+D outside the editor): HEAD's text beside the
       editor's, in a tab of its own; a file HEAD does not have says so. }
     procedure TestShowDiff;
@@ -3816,6 +3819,54 @@ begin
   { Again: hidden. }
   FWin.RunAction('toolwindow.git');
   AssertFalse(ssChecked in D.Find(srButton, 'Git').States);
+end;
+
+procedure TMainWindowTests.TestShowHistory;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TMenuPopup;
+  Item: TMenuItem;
+  Choose: TProc;
+  I: Int;
+begin
+  D := Driver();
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app log --date=raw -n 2000 ' + LogFormat +
+    ' --follow -- src/main/pascal/App.pas', 0, LogRecordB());
+  R.Answer('--no-optional-locks -C /w/app log --date=raw -n 2000 ' + LogFormat + ' -- src/main/pascal', 0,
+    LogRecordA());
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.OpenFile('/w/app/src/main/pascal/App.pas');
+  AssertTrue(FWin.RunAction('vcs.showHistory'));
+  WaitForVcs();
+  AssertTrue('the Git tool window', ssChecked in D.Find(srButton, 'Git').States);
+  AssertEquals('src/main/pascal/App.pas', FWin.GitLog.Path());
+  AssertTrue('says whose history', D.Exists(srLabel, 'History of src/main/pascal/App.pas'));
+  AssertEquals('its commits only', 1, FWin.GitLog.List.Count());
+  AssertEquals('Use SysUtils', FWin.GitLog.List.CommitAt(0).Subject);
+  AssertTrue('no graph', FWin.GitLog.List.GraphAt(0) = nil);
+  D.Click(srButton, 'Show All');
+  WaitForVcs();
+  AssertEquals('the whole log', '', FWin.GitLog.Path());
+  AssertEquals(2, FWin.GitLog.List.Count());
+  AssertFalse('the bar hidden', D.Exists(srLabel, 'History of src/main/pascal/App.pas'));
+  AssertTrue('the graph again', FWin.GitLog.List.GraphAt(0) <> nil);
+  { A folder, from the Project tree. }
+  AssertTrue(FWin.Tree.Reveal('/w/app/src/main/pascal'));
+  P := FWin.ShowTreeMenu(FWin.Tree.CurrentRow());
+  Item := nil;
+  for I := 0 to P.Menu.Count() - 1 do
+    if P.Menu.Item(I).Text() = 'Show History' then
+      Item := P.Menu.Item(I);
+  AssertTrue('in the tree''s menu', Item <> nil);
+  FWin.ClosePopup(P);
+  Choose := Item.Action;
+  Choose();
+  WaitForVcs();
+  AssertEquals('src/main/pascal', FWin.GitLog.Path());
+  AssertEquals('Start the app', FWin.GitLog.List.CommitAt(0).Subject);
 end;
 
 procedure TMainWindowTests.TestShowDiff;

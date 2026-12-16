@@ -211,6 +211,8 @@ type
     FLogHead: string;
     FLogLoading: Boolean;
     FLogWanted: string;
+    { The history shown is a file's, followed through renames. }
+    FLogFollow: Boolean;
     procedure RunGit(AWork: TGitWork; ADone: TGitResultProc);
     procedure ToggleAnnotations();
     { What the commit selected in the Git log changed in ARelPath: its
@@ -219,6 +221,9 @@ type
     { HEAD's text of the file chosen in the Project tree (when it has the
       focus) or the active editor's, beside the editor's or the disk's. }
     procedure ShowDiff();
+    { The path a Git command acts on: the Project tree's row when the tree
+      has the focus, else the active editor's file; '' for none. }
+    function ChosenPath(): string;
     { The diff viewer with the focus, or nil. }
     function FocusedDiff(): TDiffViewer;
     { A document's editor has the focus. }
@@ -632,6 +637,9 @@ type
     { The Git tool window with the commit whose hash begins AHash selected
       (the log read first when it has not been). }
     procedure ShowCommitInLog(const AHash: string);
+    { Show History: the Git tool window with the log of APath only (a file
+      or a folder in the working tree). }
+    procedure ShowHistory(const APath: string);
     { Push… (Ctrl+Shift+K): the Push dialog; nil without a repository. }
     function ShowPush(): TPushDialog;
     { The branches popup (the toolbar's branch, Branches…): nil without a
@@ -1006,6 +1014,10 @@ begin
   FGitLog.RefreshRequested.Connect(procedure [Weak Self] ()
     begin
       if Self <> nil then Self.LoadLog();
+    end);
+  FGitLog.PathCleared.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowHistory('');
     end);
   FGitLog.CommitSelected.Connect(procedure [Weak Self] (C: TCommit)
     begin
@@ -5946,7 +5958,7 @@ end;
 function THexagramWindow.ShowTreeMenu(ARow: Int): TMenuPopup;
 var
   M: TMenu;
-  Dir: string;
+  Dir, Path: string;
 begin
   Result := nil;
   Dir := FTree.NewDirOfRow(ARow);
@@ -5958,6 +5970,16 @@ begin
       if Self <> nil then
         Self.NewElement(AKind, AWhere);
     end);
+  Path := FTree.PathOfRow(ARow);
+  if (FVcs <> nil) and (Path <> '') then
+  begin
+    M.AddSeparator();
+    M.Add('Show History', procedure [Weak Self] ()
+      begin
+        if Self <> nil then
+          Self.ShowHistory(Path);
+      end);
+  end;
   if ARow < 0 then
     Result := ShowContextMenu(FTree, M, FTree.ContextPoint)
   else
@@ -6222,6 +6244,10 @@ begin
     begin
       Result := (Self <> nil) and (Self.FocusedDiff() <> nil);
     end;
+  FActions.Add('vcs.showHistory', 'Show History', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.ChosenPath() <> '') then Self.ShowHistory(Self.ChosenPath());
+    end);
   FActions.Add('vcs.annotate', 'Annotate with Git Blame', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ToggleAnnotations();
@@ -6914,6 +6940,7 @@ begin
   M.AddSeparator();
   MenuAction(M, 'vcs.annotate');
   MenuAction(M, 'vcs.showDiff');
+  MenuAction(M, 'vcs.showHistory');
   MenuAction(M, 'toolwindow.git');
   M.AddSeparator();
   MenuAction(M, 'vcs.rollback');
@@ -7525,16 +7552,21 @@ begin
     FVcs.AbsolutePath(ARelPath), OldTitle, OldText, C.ShortHash(), NewText);
 end;
 
+function THexagramWindow.ChosenPath(): string;
+begin
+  Result := '';
+  if FTree.HasFocus() then
+    Result := FTree.PathOfRow(FTree.CurrentRow())
+  else if FEditors.Active() <> nil then
+    Result := FEditors.Active().Path;
+end;
+
 procedure THexagramWindow.ShowDiff();
 var
   D: TEditorDoc;
   Path, Rel, Head, Current: string;
 begin
-  Path := '';
-  if FTree.HasFocus() then
-    Path := FTree.PathOfRow(FTree.CurrentRow())
-  else if FEditors.Active() <> nil then
-    Path := FEditors.Active().Path;
+  Path := ChosenPath();
   if Path = '' then
     Exit;
   if FVcs = nil then
@@ -8548,13 +8580,43 @@ begin
     Exit;
   end;
   FLogWanted := AHash;
+  { Not in a path's history: in the whole log, perhaps. }
+  if FGitLog.Path() <> '' then
+    FGitLog.SetPath('');
   if not FLogLoading then
     LoadLog();
+end;
+
+procedure THexagramWindow.ShowHistory(const APath: string);
+var
+  Rel: string;
+begin
+  if FVcs = nil then
+  begin
+    FStatus.SetField(0, 'The project is not in a Git working tree');
+    Exit;
+  end;
+  Rel := '';
+  if APath <> '' then
+  begin
+    Rel := FVcs.RelativePath(APath);
+    if Rel = '' then
+    begin
+      FStatus.SetField(0, BaseName(APath) + ' is not in the Git working tree');
+      Exit;
+    end;
+  end;
+  FLogFollow := (Rel <> '') and not FFs.IsDirectory(APath);
+  FGitLog.SetPath(Rel);
+  ShowBottom(GitPage);
+  LoadLog();
 end;
 
 procedure THexagramWindow.LoadLog();
 var
   Repo: TGitRepository;
+  Path: string;
+  Follow: Boolean;
 begin
   if FVcs = nil then
   begin
@@ -8568,9 +8630,14 @@ begin
     FLogHead := FVcsStatus.Branch.Oid;
   FGitLog.ShowNote('Reading the log…');
   Repo := FVcs;
+  Path := FGitLog.Path();
+  Follow := FLogFollow;
   RunGit(function [Weak Self] (): TObject
     begin
-      Result := ReadLog(Repo, LogLimit);
+      if Path = '' then
+        Result := ReadLog(Repo, LogLimit)
+      else
+        Result := ReadFileLog(Repo, Path, Follow, LogLimit);
     end,
     procedure [Weak Self] (AResult: TObject)
     begin
@@ -8584,6 +8651,12 @@ var
   Wanted: string;
 begin
   FLogLoading := False;
+  { Another path was asked for while this one was read. }
+  if (AResult <> nil) and (AResult.Path <> FGitLog.Path()) then
+  begin
+    LoadLog();
+    Exit;
+  end;
   if (AResult = nil) or (AResult.Error <> '') then
   begin
     if AResult = nil then

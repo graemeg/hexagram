@@ -1221,9 +1221,6 @@ three-way merge.
 
 What is done is in `docs/progress.adoc`.  Still to do, in no fixed order:
 
-* Show History of a file or folder: the Git log of that path only
-  (`git log --follow -- <path>`).  It opens from the Project tree, the
-  editor tab and the Git menu.
 * Delete a remote branch from the Branches popup
   (`git push <remote> --delete <branch>`).
 * Tags:
