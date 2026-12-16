@@ -24,9 +24,7 @@ function NewAboutDialog(const AVersion: string; AHost: TWindow): TAboutDialog;
 implementation
 
 uses
-  bui.core.geometry, bui.toolkit.types, bui.toolkit.layouts,
-  bui.widgets.basic, bui.widgets.imageview,
-  hx.ui.icons;
+  bui.widgets.basic;
 
 function HexagramAboutInfo(const AVersion: string): TAboutInfo;
 begin
@@ -39,21 +37,11 @@ begin
 end;
 
 function NewAboutDialog(const AVersion: string; AHost: TWindow): TAboutDialog;
-var
-  Credit: THBox;
-  Heart: TImageView;
 begin
   Result := TAboutDialog.Create(HexagramAboutInfo(AVersion), AHost);
-  Credit := THBox.Create(Result.Extra());
-  Credit.Spacing := 4;
-  TLabel.Create(Credit, 'Built with');
-  Heart := TImageView.Create(Credit);
-  Heart.Icon := Icon('heart');
-  Heart.AccessibleName := 'love';
-  Heart.Layout.MinSize := SizeF(16, 16);
-  Heart.Layout.MaxSize := SizeF(16, 16);
-  Heart.Layout.VAlign := alCentre;
-  TLabel.Create(Credit, 'for the Pascal community by Graeme.');
+  { The heart is text, from the symbols font, so it takes the theme's text
+    colour. }
+  TLabel.Create(Result.Extra(), 'Built with ♥ for the Pascal community by Graeme.');
 end;
 
 end.
