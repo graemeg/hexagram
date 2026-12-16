@@ -153,7 +153,7 @@ function TShortcutField.KeyDown(const E: TKeyEvent): Boolean;
 var
   Input: TKeyInput;
 begin
-  if (E.Modifiers = []) and ((E.Key = kcEscape) or (E.Key = kcTab)) then
+  if (ShortcutModifiers(E.Modifiers) = []) and ((E.Key = kcEscape) or (E.Key = kcTab)) then
   begin
     Result := inherited KeyDown(E);
     Exit;

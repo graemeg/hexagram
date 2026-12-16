@@ -1114,7 +1114,7 @@ begin
       end;
       { Escape in an editor with several carets leaves one, before it
         would leave the editor. }
-      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (E.Modifiers = []) and
+      if (Self <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) and (ShortcutModifiers(E.Modifiers) = []) and
         (Self.FEditors.Active() <> nil) and Self.FEditors.Active().Editor.HasFocus() and
         (Self.FEditors.Active().Editor.CaretCount() > 1) then
       begin
@@ -2695,7 +2695,7 @@ begin
     FTplStops := nil;
     Exit(False);
   end;
-  if (E.Key <> kcTab) or (E.Modifiers <> []) then
+  if (E.Key <> kcTab) or (ShortcutModifiers(E.Modifiers) <> []) then
     Exit;
   if (FTplStops <> nil) and (FEditors.Active() <> nil) and (FEditors.Active().Path = FTplPath) then
   begin

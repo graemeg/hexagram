@@ -174,7 +174,7 @@ begin
   Result := True;
   Row := FList.CurrentRow();
   N := FList.Items.Count;
-  if E.Modifiers - [mdShift] <> [] then
+  if ShortcutModifiers(E.Modifiers) - [mdShift] <> [] then
     Exit(False);
   case E.Key of
     kcDown: if Row + 1 < N then FList.SelectRow(Row + 1) else if N > 0 then FList.SelectRow(0);

@@ -113,6 +113,7 @@ type
     procedure TestUsagesHighlightedAtTheCaret;
     procedure TestParameterHints;
     procedure TestMultipleCarets;
+    procedure TestLockKeysAreNotModifiers;
     procedure TestPasBuildSettingApplies;
     procedure TestShowUsages;
     procedure TestGoToSuperMethod;
@@ -2146,6 +2147,63 @@ begin
   FWin.Actions.Execute('editor.cloneCaretAbove');
   AssertEquals(4, E.CaretCount());
   AssertEquals(3, E.CaretPos(0).Line);
+end;
+
+{ Num Lock and Caps Lock are states, not modifiers: X11 reports Num Lock
+  with every key while it is on, and the keys still work as without it
+  (the completion list, a template's Tab, Escape with several carets and
+  in the shortcut field). }
+procedure TMainWindowTests.TestLockKeysAreNotModifiers;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Dlg: TSettingsDialog;
+  Sd: TShortcutDialog;
+  B: TKeyBinding;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/main8.pas', CompletionProgram);
+  FWin.Editors.Open('/w/app/src/main/pascal/main8.pas', 16, 0);
+  E := FWin.Editors.Active().Editor;
+  TypeEach(D, '  Cou');
+  AssertTrue('the list', Completion() <> nil);
+  D.PressKey(kcDown, [mdNumLock]);
+  AssertTrue('Down with Num Lock on keeps the list', Completion() <> nil);
+  AssertEquals('Down with Num Lock on', 1, Completion().Selected());
+  D.PressKey(kcUp, [mdCapsLock]);
+  AssertTrue('Up with Caps Lock on keeps the list', Completion() <> nil);
+  AssertEquals('Up with Caps Lock on', 0, Completion().Selected());
+  D.PressKey(kcDown, [mdNumLock]);
+  D.PressKey(kcEnter, [mdNumLock]);
+  AssertTrue('Enter with Num Lock on chooses', Completion() = nil);
+  AssertEquals('  Count2', E.Line(16));
+  TypeEach(D, ' Coun');
+  AssertTrue(Completion() <> nil);
+  D.PressKey(kcEscape, [mdNumLock]);
+  AssertTrue('Escape with Num Lock on closes', Completion() = nil);
+
+  E := OpenTemplateProgram(FFs, FWin, 5, 21);
+  D.PressKey(kcEnter, []);
+  TypeEach(D, 'fori');
+  D.PressKey(kcTab, [mdNumLock]);
+  AssertEquals('Tab with Num Lock on expands', 'I', E.SelectedText());
+  D.TypeText('K');
+  D.PressKey(kcTab, [mdNumLock]);
+  AssertEquals('and moves on', 'Count - 1', E.SelectedText());
+
+  E.SetCaret(0, 0);
+  E.AddCaret(CodePos(1, 0), CodePos(1, 0));
+  D.PressKey(kcEscape, [mdNumLock]);
+  AssertEquals('Escape with Num Lock on: one caret', 1, E.CaretCount());
+  AssertTrue('the editor keeps the focus', E.HasFocus());
+
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  Dlg := FWin.ShowSettings();
+  Dlg.KeymapEditor.SelectAction('find.usages');
+  Sd := Dlg.KeymapEditor.ShowAddShortcut();
+  D.PressKey(kcEscape, [mdNumLock]);
+  AssertFalse('Escape with Num Lock on is not taken as the shortcut', Sd.Binding(B));
+  Dlg.Done(drCancel);
 end;
 
 { A moment after the caret rests on a name, its declaration's uses in the
