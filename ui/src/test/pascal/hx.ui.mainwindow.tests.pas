@@ -210,6 +210,9 @@ type
     procedure TestPush;
     { git's words in a dialog, when a push fails. }
     procedure TestPushFailure;
+    { The Push dialog: where the branch goes (its arrow from a fallback
+      face) and the commits going. }
+    procedure TestGoldenPushDialog;
     { Update Project (Ctrl+T): the editors saved, git pull --ff-only, and
       the editors show what it wrote. }
     procedure TestUpdateProject;
@@ -4095,6 +4098,19 @@ begin
   WaitForVcs();
   AssertTrue('git push ran', R.Ran(PushArgs));
   AssertEquals('Pushed 1 commit to github/main', FWin.StatusText(0));
+end;
+
+procedure TMainWindowTests.TestGoldenPushDialog;
+var
+  D: TTestDriver;
+  Msg: string;
+begin
+  D := Driver();
+  FWin.StartVcs(PushRunner(GitRunner()), 'git');
+  WaitForVcs();
+  AssertTrue(FWin.RunAction('vcs.push'));
+  D.RunFrames(2);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'push-dialog', Msg));
 end;
 
 procedure TMainWindowTests.TestPushFailure;
