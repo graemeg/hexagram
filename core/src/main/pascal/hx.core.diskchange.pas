@@ -6,9 +6,12 @@
   See LICENSE file in the project root for full license terms.
 }
 { What to do when an open file changes outside the IDE, as IntelliJ does:
-  nothing when the disk holds the editor's text (the IDE's own save), a
-  silent reload when the editor has no unsaved changes, and a question
-  (load the file system's changes, or keep the editor's) when it has. }
+  nothing when the disk holds the text last read from or written to it
+  (a watcher reports attribute changes too: a touch, a chmod, an NFS
+  client revalidating its cache) or the editor's text (the IDE's own
+  save); a silent reload when the editor has no unsaved changes; and a
+  question (load the file system's changes, or keep the editor's) when it
+  has. }
 
 unit hx.core.diskchange;
 
@@ -17,7 +20,9 @@ interface
 type
   TDiskAction = (daNone, daReload, daAsk, daDeleted);
 
-function DiskChangeAction(AExists, AModified: Boolean; const AEditorText, ADiskText: string): TDiskAction;
+{ AKnownText: the text last read from or written to the disk (or the
+  disk's text the user chose to keep the editor's over). }
+function DiskChangeAction(AExists, AModified: Boolean; const AEditorText, AKnownText, ADiskText: string): TDiskAction;
 { "2 lines changed, 1 added" between the editor's text and the disk's. }
 function ChangeSummary(const AEditorText, ADiskText: string): string;
 
@@ -26,11 +31,11 @@ implementation
 uses
   SysUtils, Generics.Collections, hx.core.diff;
 
-function DiskChangeAction(AExists, AModified: Boolean; const AEditorText, ADiskText: string): TDiskAction;
+function DiskChangeAction(AExists, AModified: Boolean; const AEditorText, AKnownText, ADiskText: string): TDiskAction;
 begin
   if not AExists then
     Result := daDeleted
-  else if AEditorText = ADiskText then
+  else if (AEditorText = ADiskText) or (AKnownText = ADiskText) then
     Result := daNone
   else if AModified then
     Result := daAsk

@@ -37,6 +37,10 @@ type
     Modified: Boolean;
     { The file is gone from the disk (the text stays until saved). }
     Deleted: Boolean;
+    { The text last read from or written to the disk, or the disk's text
+      the user kept the editor's over: a change event finding the disk
+      still so is no change (a touch, an NFS attribute refresh). }
+    DiskText: string;
     function Name(): string;
   end;
 
@@ -274,6 +278,7 @@ begin
     D.Editor.AccessibleName := BaseName(APath);
     D.Editor.Highlighter := HighlighterFor(APath);
     D.Editor.Text := Text;
+    D.DiskText := Text;
     D.Editor.ReadOnly := D.ReadOnly;
     Doc := D;
     D.Editor.TextChanged.Connect(procedure [Weak Self] ()
@@ -477,6 +482,7 @@ begin
       Exit;
   end;
   ADoc.Modified := False;
+  ADoc.DiskText := ADoc.Editor.Text;
   if ADoc.Deleted then
   begin
     ADoc.Deleted := False;
@@ -588,11 +594,16 @@ begin
         Exit;
     end;
   end;
-  case DiskChangeAction(Exists, D.Modified, D.Editor.Text, Disk) of
+  case DiskChangeAction(Exists, D.Modified, D.Editor.Text, D.DiskText, Disk) of
     daNone:
-      if D.Modified or D.Deleted then
       begin
-        D.Modified := False;
+        { The disk holds the editor's text (the IDE's own save): nothing
+          is unsaved.  Else the disk is as it was: the edits stay. }
+        if D.Editor.Text = Disk then
+        begin
+          D.Modified := False;
+          D.DiskText := Disk;
+        end;
         D.Deleted := False;
         UpdateTitle(D);
       end;
@@ -622,6 +633,7 @@ begin
     Col := Length(ADoc.Editor.Line(Line));
   ADoc.Editor.SetCaret(Line, Col);
   ADoc.Modified := False;
+  ADoc.DiskText := AText;
   ADoc.Deleted := False;
   UpdateTitle(ADoc);
   Reloaded.Emit(ADoc.Path);
@@ -647,8 +659,14 @@ begin
       if Self = nil then
         Exit;
       Self.FDiskDialog := nil;
-      if (AResult <> drYes) or (Self.FPages.IndexOf(ADoc) < 0) then
+      if Self.FPages.IndexOf(ADoc) < 0 then
         Exit;
+      { Keep Memory Changes: this disk text is answered for. }
+      if AResult <> drYes then
+      begin
+        ADoc.DiskText := ADiskText;
+        Exit;
+      end;
       try
         Text := Self.FFs.ReadText(ADoc.Path);
       except

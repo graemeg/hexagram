@@ -54,6 +54,9 @@ type
     procedure TestOwnSaveIsQuiet;
     procedure TestAsksWhenEdited;
     procedure TestKeepMemoryChanges;
+    { A change event while typing, the disk as it was (NFS revalidating its
+      attributes, a touch): no question. }
+    procedure TestUnchangedDiskIsQuietWhileEdited;
     procedure TestAtomicSaveRewatches;
     procedure TestDeletedOnDisk;
     procedure TestAnImageOpensInAViewer;
@@ -429,6 +432,33 @@ begin
   FArea.DiskDialog().Done(drNo);
   AssertEquals('notes!', FArea.Active().Editor.Text);
   AssertTrue('still unsaved', FArea.Active().Modified);
+  { Another event, the disk still 'other': already answered. }
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 300);
+  AssertTrue('not asked again', FArea.DiskDialog() = nil);
+end;
+
+procedure TEditorAreaTests.TestUnchangedDiskIsQuietWhileEdited;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  Watching();
+  FArea.Open('/p/b.txt');
+  FArea.Active().Editor.SetCaret(0, 5);
+  D.TypeText('!');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 300);
+  AssertTrue('no question', FArea.DiskDialog() = nil);
+  AssertEquals('notes!', FArea.Active().Editor.Text);
+  AssertTrue('still unsaved', FArea.Active().Modified);
+  { Saved, edited again, an event: the disk is what was saved. }
+  FArea.Save(FArea.Active());
+  D.TypeText('?');
+  FWatcher.Push('/p/b.txt', False);
+  Pump('/p/b.txt', '-', 300);
+  AssertTrue('no question after a save either', FArea.DiskDialog() = nil);
+  AssertEquals('notes!?', FArea.Active().Editor.Text);
 end;
 
 procedure TEditorAreaTests.TestAtomicSaveRewatches;

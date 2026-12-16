@@ -21,13 +21,18 @@ type
 
 implementation
 
+{ Arguments: exists, modified, the editor's text, the text last read from
+  or written to the disk, the disk's text now. }
 procedure TDiskChangeTests.TestActions;
 begin
-  AssertTrue('gone', DiskChangeAction(False, False, 'a', '') = daDeleted);
-  AssertTrue('our own save', DiskChangeAction(True, False, 'a', 'a') = daNone);
-  AssertTrue('the same text, though edited', DiskChangeAction(True, True, 'a', 'a') = daNone);
-  AssertTrue('unedited: reload', DiskChangeAction(True, False, 'a', 'b') = daReload);
-  AssertTrue('edited: ask', DiskChangeAction(True, True, 'a', 'b') = daAsk);
+  AssertTrue('gone', DiskChangeAction(False, False, 'a', 'a', '') = daDeleted);
+  AssertTrue('our own save', DiskChangeAction(True, False, 'a', 'a', 'a') = daNone);
+  AssertTrue('the same text, though edited', DiskChangeAction(True, True, 'a', 'x', 'a') = daNone);
+  AssertTrue('unedited: reload', DiskChangeAction(True, False, 'a', 'a', 'b') = daReload);
+  AssertTrue('edited: ask', DiskChangeAction(True, True, 'a!', 'a', 'b') = daAsk);
+  { An event with the disk as it was (an NFS attribute refresh, a touch, a
+    chmod): nothing changed outside, so nothing to ask while typing. }
+  AssertTrue('edited, the disk unchanged', DiskChangeAction(True, True, 'a!', 'a', 'a') = daNone);
 end;
 
 procedure TDiskChangeTests.TestSummary;
