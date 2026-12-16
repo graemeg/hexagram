@@ -27,7 +27,7 @@ uses
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
   hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, hx.ui.commit, bui.core.colour,
-  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.widgets.diffview, hx.ui.push;
+  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.widgets.diffview, hx.ui.push, hx.ui.branches;
 
 const
   { The Git tool window's page among the bottom tool windows. }
@@ -247,6 +247,19 @@ type
       words when it failed. }
     procedure RemoteDone(AResult: TGitOutcome; const ATitle: string);
     procedure ShowGitError(const ATitle, AMessage: string);
+    function BranchAction(const AName: string; ARemote: Boolean): TProc;
+    function NewBranchAction(const AFrom: string): TProc;
+    function RenameBranchAction(const AName: string): TProc;
+    function DeleteBranchAction(const AName: string): TProc;
+    { Checkout, or a new branch: the editors saved first, git on a worker
+      thread, the editors showing what it wrote. }
+    procedure SwitchBranch(AWork: TGitWork);
+    procedure CheckoutBranchNamed(const AName: string; ARemote: Boolean);
+    procedure AskNewBranch(const AFrom: string);
+    procedure StartNewBranch(const AName, AFrom: string; ACheckout: Boolean);
+    procedure AskRenameBranch(const AName: string);
+    procedure RenameBranch(const AOld, ANew: string);
+    procedure DeleteBranch(const AName: string; AForce: Boolean);
     procedure CommitDone(AResult: TCommitResult);
     { The Commit tool window offers the messages kept, or (the setting
       off) none, forgetting them; True when some were forgotten. }
@@ -617,6 +630,9 @@ type
     procedure ShowCommitInLog(const AHash: string);
     { Push… (Ctrl+Shift+K): the Push dialog; nil without a repository. }
     function ShowPush(): TPushDialog;
+    { The branches popup (the toolbar's branch, Branches…): nil without a
+      repository. }
+    function ShowBranches(): TMenuPopup;
     property GitLog: TGitLogPanel read FGitLog;
     property CommitPanel: TCommitPanel read FCommit;
     function CommitVisible(): Boolean;
@@ -5353,6 +5369,7 @@ begin
   FBranchButton := Bar.AddButton('');
   FBranchButton.Icon := Icon('vcs');
   FBranchButton.Visible := False;
+  FBranchButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowBranches(); end);
   Spacer := TWidget.Create(Bar);
   Spacer.Layout.Stretch := 1;
   FToolBuild := Bar.AddButton('Build Project');
@@ -6223,6 +6240,10 @@ begin
         Self.DoCommit();
       end;
     end);
+  FActions.Add('vcs.branches', 'Branches…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowBranches();
+    end);
   FActions.Add('vcs.push', 'Push…', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowPush();
@@ -6884,6 +6905,7 @@ begin
   MenuAction(M, 'vcs.push');
   MenuAction(M, 'vcs.update');
   MenuAction(M, 'vcs.fetch');
+  MenuAction(M, 'vcs.branches');
   M.AddSeparator();
   MenuAction(M, 'vcs.annotate');
   MenuAction(M, 'vcs.showDiff');
@@ -8003,7 +8025,7 @@ var
 begin
   FRemoteBusy := False;
   { The editors first: their reload sets the status bar's breadcrumb. }
-  if ATitle = 'Update Project' then
+  if (ATitle = 'Update Project') or (ATitle = 'Checkout') then
     for I := 0 to FEditors.TabCount() - 1 do
       if (FEditors.Doc(I) <> nil) and not FEditors.Doc(I).Modified then
         FEditors.ReloadFromDisk(FEditors.TabPath(I));
@@ -8021,6 +8043,252 @@ begin
   if FGitLog.HasCommits and not FLogLoading then
     LoadLog();
   RefreshVcs();
+end;
+
+{ The branches popup, as IntelliJ IDEA's: Update, Commit and Push; New
+  Branch…; the local branches, the current one ticked, each with its
+  actions; the remote branches. }
+function THexagramWindow.ShowBranches(): TMenuPopup;
+var
+  M, Sub, Remotes: TMenu;
+  L: TList<TGitBranch>;
+  B: TGitBranch;
+  It: TMenuItem;
+begin
+  Result := nil;
+  if FVcs = nil then
+    Exit;
+  try
+    L := FVcs.Branches();
+  except
+    on E: EVcsError do
+    begin
+      ShowGitError('Branches', E.Message);
+      Exit;
+    end;
+  end;
+  M := TMenu.Create('Branches');
+  MenuAction(M, 'vcs.update');
+  MenuAction(M, 'vcs.commit');
+  MenuAction(M, 'vcs.push');
+  M.AddSeparator();
+  M.Add('New Branch…', NewBranchAction('HEAD'));
+  M.AddSeparator();
+  Remotes := nil;
+  for B in L do
+    if not B.Remote then
+    begin
+      Sub := M.AddSubMenu(B.Name);
+      It := M.Item(M.Count() - 1);
+      It.Checkable := True;
+      It.Checked := B.Current;
+      if not B.Current then
+        Sub.Add('Checkout', BranchAction(B.Name, False));
+      Sub.Add('New Branch from ''' + B.Name + '''…', NewBranchAction(B.Name));
+      Sub.Add('Rename…', RenameBranchAction(B.Name));
+      if not B.Current then
+        Sub.Add('Delete', DeleteBranchAction(B.Name));
+    end
+    else
+    begin
+      if Remotes = nil then
+        Remotes := M.AddSubMenu('Remote Branches');
+      Sub := Remotes.AddSubMenu(B.Name);
+      Sub.Add('Checkout', BranchAction(B.Name, True));
+      Sub.Add('New Branch from ''' + B.Name + '''…', NewBranchAction(B.Name));
+    end;
+  if FBranchButton.Visible then
+    Result := ShowDropDownMenu(FBranchButton, M)
+  else
+    Result := ShowDropDownMenu(FProjectSwitch, M);
+end;
+
+function THexagramWindow.BranchAction(const AName: string; ARemote: Boolean): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.CheckoutBranchNamed(AName, ARemote);
+    end;
+end;
+
+{ Checkout: a local branch is switched to; a remote one gets a local
+  branch tracking it, or, when one of its name is there, that one. }
+procedure THexagramWindow.CheckoutBranchNamed(const AName: string; ARemote: Boolean);
+var
+  Repo: TGitRepository;
+  Name, Local: string;
+  Remote: Boolean;
+  B: TGitBranch;
+  Slash: Int;
+begin
+  if FVcs = nil then
+    Exit;
+  Repo := FVcs;
+  Name := AName;
+  Remote := ARemote;
+  if Remote then
+  begin
+    Slash := Pos('/', AName);
+    Local := Copy(AName, Slash + 1, Length(AName) - Slash - 1);
+    try
+      for B in Repo.Branches() do
+        if not B.Remote and (B.Name = Local) then
+        begin
+          Name := Local;
+          Remote := False;
+        end;
+    except
+      on E: EVcsError do ;
+    end;
+  end;
+  SwitchBranch(function (): TObject
+    begin
+      Result := CheckoutBranch(Repo, Name, Remote);
+    end);
+end;
+
+function THexagramWindow.NewBranchAction(const AFrom: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.AskNewBranch(AFrom);
+    end;
+end;
+
+procedure THexagramWindow.AskNewBranch(const AFrom: string);
+var
+  Dlg: TBranchNameDialog;
+  Title: string;
+begin
+  if FVcs = nil then
+    Exit;
+  if AFrom = 'HEAD' then
+    Title := 'New Branch'
+  else
+    Title := 'New Branch from ' + AFrom;
+  Dlg := TBranchNameDialog.Create(Title, '', True);
+  Dlg.OnName := procedure [Weak Self] (const AName: string; ACheckout: Boolean)
+    begin
+      if Self <> nil then
+        Self.StartNewBranch(AName, AFrom, ACheckout);
+    end;
+  Dlg.ShowIn(Self);
+end;
+
+procedure THexagramWindow.StartNewBranch(const AName, AFrom: string; ACheckout: Boolean);
+var
+  Repo: TGitRepository;
+begin
+  if FVcs = nil then
+    Exit;
+  Repo := FVcs;
+  SwitchBranch(function (): TObject
+    begin
+      Result := MakeBranch(Repo, AName, AFrom, ACheckout);
+    end);
+end;
+
+function THexagramWindow.RenameBranchAction(const AName: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.AskRenameBranch(AName);
+    end;
+end;
+
+procedure THexagramWindow.AskRenameBranch(const AName: string);
+var
+  Dlg: TBranchNameDialog;
+begin
+  if FVcs = nil then
+    Exit;
+  Dlg := TBranchNameDialog.Create('Rename ' + AName, AName, False);
+  Dlg.OnName := procedure [Weak Self] (const ANew: string; ACheckout: Boolean)
+    begin
+      if Self <> nil then
+        Self.RenameBranch(AName, ANew);
+    end;
+  Dlg.ShowIn(Self);
+end;
+
+procedure THexagramWindow.RenameBranch(const AOld, ANew: string);
+begin
+  if (FVcs = nil) or (ANew = AOld) then
+    Exit;
+  try
+    FVcs.RenameBranch(AOld, ANew);
+    FStatus.SetField(0, 'Renamed ' + AOld + ' to ' + ANew);
+  except
+    on E: EVcsError do
+      ShowGitError('Rename Branch', E.Message);
+  end;
+  RefreshVcs();
+end;
+
+function THexagramWindow.DeleteBranchAction(const AName: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.DeleteBranch(AName, False);
+    end;
+end;
+
+{ git branch --delete refuses a branch not merged: asked again, it is
+  deleted anyway. }
+procedure THexagramWindow.DeleteBranch(const AName: string; AForce: Boolean);
+var
+  Dlg: TDialog;
+  L: TLabel;
+begin
+  if FVcs = nil then
+    Exit;
+  try
+    FVcs.DeleteBranch(AName, AForce);
+    FStatus.SetField(0, 'Deleted branch ' + AName);
+  except
+    on E: EVcsError do
+    begin
+      if AForce or (Pos('not fully merged', E.Message) < 0) then
+        ShowGitError('Delete Branch', E.Message)
+      else
+      begin
+        Dlg := TDialog.Create('Delete Branch');
+        L := TLabel.Create(Dlg.Content(), 'Branch ' + AName + ' is not fully merged: its commits are on no ' +
+          'other branch.  Delete it anyway?');
+        L.Layout.HAlign := alStart;
+        L.WrapWidth := 440;
+        L.WordWrap := True;
+        Dlg.AddButton('Cancel', drCancel);
+        Dlg.AddButton('Delete Anyway', drYes, True);
+        Dlg.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+          begin
+            if (Self <> nil) and (AResult = drYes) then
+              Self.DeleteBranch(AName, True);
+          end;
+        Dlg.ShowIn(Self);
+      end;
+    end;
+  end;
+  RefreshVcs();
+end;
+
+procedure THexagramWindow.SwitchBranch(AWork: TGitWork);
+begin
+  if (FVcs = nil) or FRemoteBusy then
+    Exit;
+  FEditors.SaveAll();
+  FRemoteBusy := True;
+  FStatus.SetField(0, 'Checking out…');
+  RunGit(AWork,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.RemoteDone(TGitOutcome(AResult), 'Checkout');
+    end);
 end;
 
 procedure THexagramWindow.ShowGitError(const ATitle, AMessage: string);

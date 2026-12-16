@@ -102,6 +102,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli rollback <directory> <file>...');
   WriteLn(StdErr, '       hexagram-cli fetch|pull <directory>');
   WriteLn(StdErr, '       hexagram-cli push <directory> [--force]');
+  WriteLn(StdErr, '       hexagram-cli branches <directory>');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -2150,6 +2151,47 @@ begin
   Result := 0;
 end;
 
+{ The branches, as the branches popup lists them: '*' before the current
+  one, then local or remote, the name, and a local one's upstream. }
+function RunBranches(): Int;
+var
+  Repo: TGitRepository;
+  B: TGitBranch;
+  Mark, Kind: string;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  if not OpenRepository(AbsoluteArg(2), Repo) then
+    Exit(1);
+  try
+    for B in Repo.Branches() do
+    begin
+      if B.Current then
+        Mark := '* '
+      else
+        Mark := '  ';
+      if B.Remote then
+        Kind := 'remote '
+      else
+        Kind := 'local ';
+      if B.Upstream <> '' then
+        WriteLn(Mark, Kind, B.Name, ' -> ', B.Upstream)
+      else
+        WriteLn(Mark, Kind, B.Name);
+    end;
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  Result := 0;
+end;
+
 { Fetch, pull (fast-forward only) or push the current branch, as the
   IDE's Git menu does; for push, the commits sent first. }
 function RunRemote(const AWhat: string): Int;
@@ -2265,6 +2307,8 @@ begin
     Halt(RunCommit());
   if ParamStr(1) = 'rollback' then
     Halt(RunRollback());
+  if ParamStr(1) = 'branches' then
+    Halt(RunBranches());
   if (ParamStr(1) = 'fetch') or (ParamStr(1) = 'pull') or (ParamStr(1) = 'push') then
     Halt(RunRemote(ParamStr(1)));
   Usage();

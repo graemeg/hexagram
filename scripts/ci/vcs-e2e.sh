@@ -14,7 +14,7 @@
 # only the files chosen, as they are on disk, leaving what else is staged
 # or changed; an amend; a rollback to HEAD; part of a file committed
 # through a temporary index; and push, pull and fetch through a bare
-# repository as the remote.
+# repository as the remote, and the branches listed.
 #
 # Usage: scripts/ci/vcs-e2e.sh   (from the repository root, after a build)
 
@@ -243,5 +243,15 @@ git push -q origin HEAD:main
 (cd "$CLONE/b" && "$CLI" fetch . && git rev-list --count HEAD..origin/main) > "$OUT"
 printf '1\n' > "$WORK.expected"
 expect fetch
+
+# The branches popup's list: local ones (the current marked, with its
+# upstream), then remote ones without origin/HEAD.
+(cd "$CLONE/b" && git branch -q topic/x && "$CLI" branches .) > "$OUT"
+cat > "$WORK.expected" <<'X'
+* local main -> origin/main
+  local topic/x
+  remote origin/main
+X
+expect branches
 rm -f "$WORK.expected"
 echo 'vcs-e2e: OK'

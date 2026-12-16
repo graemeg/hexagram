@@ -23,6 +23,16 @@ uses
 type
   EVcsError = class(Exception);
 
+  { A branch: Name as git abbreviates it ('main', 'origin/main'). }
+  TGitBranch = record
+    Name: string;
+    Remote: Boolean;
+    { HEAD is on it. }
+    Current: Boolean;
+    { What a local branch tracks; '' for none. }
+    Upstream: string;
+  end;
+
   TGitRepository = class
   private
     FRunner: IProcessRunner;
@@ -110,6 +120,17 @@ type
     { Push HEAD to PushTarget, setting it as the upstream of a new branch;
       AForce with --force-with-lease (never over commits not fetched). }
     procedure Push(const ABranch: TVcsBranch; AForce: Boolean);
+    { The local branches, then the remote ones (without a remote's HEAD),
+      each as for-each-ref sorts them. }
+    function Branches(): TList<TGitBranch>;
+    { Switch to branch AName; ARemote: a remote branch, for which a local
+      branch of its name is made to track it. }
+    procedure Checkout(const AName: string; ARemote: Boolean);
+    { Branch AName at AFrom (a branch, a revision), checked out or not. }
+    procedure NewBranch(const AName, AFrom: string; ACheckout: Boolean);
+    procedure RenameBranch(const AOld, ANew: string);
+    { AForce deletes a branch not merged too. }
+    procedure DeleteBranch(const AName: string; AForce: Boolean);
     { APath relative to the root, with '/' separators; '' when outside. }
     function RelativePath(const APath: string): string;
     function AbsolutePath(const ARelPath: string): string;
@@ -552,6 +573,94 @@ begin
   A.Add(Remote);
   A.Add('HEAD:' + Target);
   GitEnv(WithPaths(GitArgs([]), A), Args(NetworkEnv));
+end;
+
+function TGitRepository.Branches(): TList<TGitBranch>;
+var
+  R: TProcessResult;
+  I, Start: Int;
+  Line, Ref: string;
+  Parts: TList<string>;
+  B: TGitBranch;
+  Local, Remote: TList<TGitBranch>;
+
+  function Fields(const S: string): TList<string>;
+  var
+    K, From: Int;
+  begin
+    Result := TList<string>.Create();
+    From := 0;
+    for K := 0 to Length(S) do
+      if (K = Length(S)) or (S[K] = 9) then
+      begin
+        Result.Add(Copy(S, From, K - From));
+        From := K + 1;
+      end;
+  end;
+
+begin
+  R := Git(['for-each-ref', '--format=%(HEAD)%09%(refname)%09%(upstream:short)', 'refs/heads', 'refs/remotes']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git for-each-ref failed: ' + Trim(AllOutput(R)));
+  Local := TList<TGitBranch>.Create();
+  Remote := TList<TGitBranch>.Create();
+  Start := 0;
+  for I := 0 to Length(R.Output) do
+    if (I = Length(R.Output)) or (R.Output[I] = 10) then
+    begin
+      Line := Copy(R.Output, Start, I - Start);
+      Start := I + 1;
+      Parts := Fields(Line);
+      if Parts.Count < 3 then
+        Continue;
+      Ref := Parts[1];
+      B.Current := Parts[0] = '*';
+      B.Upstream := Parts[2];
+      if StartsStr('refs/heads/', Ref) then
+      begin
+        B.Name := Copy(Ref, 11, Length(Ref) - 11);
+        B.Remote := False;
+        Local.Add(B);
+      end
+      else if StartsStr('refs/remotes/', Ref) and not EndsStr('/HEAD', Ref) then
+      begin
+        B.Name := Copy(Ref, 13, Length(Ref) - 13);
+        B.Remote := True;
+        B.Upstream := '';
+        Remote.Add(B);
+      end;
+    end;
+  Result := Local;
+  Result.AddRange(Remote);
+end;
+
+procedure TGitRepository.Checkout(const AName: string; ARemote: Boolean);
+begin
+  if ARemote then
+    GitEnv(GitArgs(['switch', '--track', AName]), nil)
+  else
+    GitEnv(GitArgs(['switch', AName]), nil);
+end;
+
+procedure TGitRepository.NewBranch(const AName, AFrom: string; ACheckout: Boolean);
+begin
+  if ACheckout then
+    GitEnv(GitArgs(['switch', '--create', AName, AFrom]), nil)
+  else
+    GitEnv(GitArgs(['branch', AName, AFrom]), nil);
+end;
+
+procedure TGitRepository.RenameBranch(const AOld, ANew: string);
+begin
+  GitEnv(GitArgs(['branch', '--move', AOld, ANew]), nil);
+end;
+
+procedure TGitRepository.DeleteBranch(const AName: string; AForce: Boolean);
+begin
+  if AForce then
+    GitEnv(GitArgs(['branch', '--delete', '--force', AName]), nil)
+  else
+    GitEnv(GitArgs(['branch', '--delete', AName]), nil);
 end;
 
 function TGitRepository.RelativePath(const APath: string): string;

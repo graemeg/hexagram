@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.commit, hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, hx.ui.push, bui.core.pixels, bui.core.bytes, bui.graphics.png;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, hx.ui.push, hx.ui.branches, bui.core.pixels, bui.core.bytes, bui.graphics.png;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -212,6 +212,15 @@ type
     procedure TestFetch;
     { Commit and Push…: the commit, then the Push dialog. }
     procedure TestCommitAndPush;
+    { The branch on the toolbar (and Branches…) opens the branches popup:
+      Update, Commit and Push; New Branch…; each local branch, the current
+      one ticked; the remote ones.  Checkout switches on a worker thread;
+      a remote branch gets a local one tracking it, unless there is one. }
+    procedure TestBranchesPopup;
+    procedure TestNewBranch;
+    { Rename… and Delete; a branch not merged is deleted only when asked
+      again. }
+    procedure TestRenameAndDeleteBranch;
     { git's refusal (a hook, no identity) shows in the window; the message
       stays. }
     procedure TestCommitFailureKeepsTheMessage;
@@ -4103,6 +4112,135 @@ begin
   WaitForVcs();
   AssertTrue(R.Ran(CommitApp));
   AssertTrue('then the Push dialog', FWin.TopPopup() is TPushDialog);
+end;
+
+const
+  Refs = '--no-optional-locks -C /w/app for-each-ref --format=%(HEAD)%09%(refname)%09%(upstream:short) refs/heads refs/remotes';
+
+function BranchRunner(R: TScriptedRunner): TScriptedRunner;
+begin
+  R.Answer(Refs, 0,
+    '*' + #9 + 'refs/heads/main' + #9 + 'github/main' + #10 +
+    ' ' + #9 + 'refs/heads/topic' + #9 + '' + #10 +
+    ' ' + #9 + 'refs/remotes/github/main' + #9 + '' + #10 +
+    ' ' + #9 + 'refs/remotes/github/fix' + #9 + '' + #10);
+  Result := R;
+end;
+
+function ItemNamed(AMenu: TMenu; const AText: string): TMenuItem;
+var
+  I: Int;
+begin
+  Result := nil;
+  for I := 0 to AMenu.Count() - 1 do
+    if AMenu.Item(I).Text() = AText then
+      Exit(AMenu.Item(I));
+end;
+
+function TopMenu(W: THexagramWindow): TMenu;
+begin
+  Result := TMenuPopup(W.TopPopup()).Menu;
+end;
+
+procedure TMainWindowTests.TestBranchesPopup;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  M: TMenu;
+begin
+  D := Driver();
+  R := BranchRunner(GitRunner());
+  R.Answer('--no-optional-locks -C /w/app switch topic', 0, '');
+  R.Answer('--no-optional-locks -C /w/app switch --track github/fix', 0, '');
+  R.Answer('--no-optional-locks -C /w/app switch main', 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  D.Click(srButton, 'main');
+  AssertTrue('the popup', FWin.TopPopup() is TMenuPopup);
+  M := TopMenu(FWin);
+  AssertTrue(ItemNamed(M, 'Update Project') <> nil);
+  AssertTrue(ItemNamed(M, 'Push…') <> nil);
+  AssertTrue(ItemNamed(M, 'New Branch…') <> nil);
+  AssertTrue('the current branch ticked', ItemNamed(M, 'main').Checked);
+  AssertFalse(ItemNamed(M, 'topic').Checked);
+  AssertTrue('no checkout of the current one', ItemNamed(ItemNamed(M, 'main').SubMenu, 'Checkout') = nil);
+  AssertTrue(ItemNamed(ItemNamed(M, 'Remote Branches').SubMenu, 'github/fix') <> nil);
+  ItemNamed(ItemNamed(M, 'topic').SubMenu, 'Checkout').Activate();
+  WaitForVcs();
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app switch topic'));
+  AssertEquals('Checked out topic', FWin.StatusText(0));
+  AssertTrue(FWin.RunAction('vcs.branches'));
+  M := ItemNamed(TopMenu(FWin), 'Remote Branches').SubMenu;
+  ItemNamed(ItemNamed(M, 'github/fix').SubMenu, 'Checkout').Activate();
+  WaitForVcs();
+  AssertTrue('a local branch tracking it', R.Ran('--no-optional-locks -C /w/app switch --track github/fix'));
+  FWin.RunAction('vcs.branches');
+  M := ItemNamed(TopMenu(FWin), 'Remote Branches').SubMenu;
+  ItemNamed(ItemNamed(M, 'github/main').SubMenu, 'Checkout').Activate();
+  WaitForVcs();
+  AssertTrue('the local one there is', R.Ran('--no-optional-locks -C /w/app switch main'));
+end;
+
+procedure TMainWindowTests.TestNewBranch;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  Dlg: TBranchNameDialog;
+begin
+  D := Driver();
+  R := BranchRunner(GitRunner());
+  R.Answer('--no-optional-locks -C /w/app switch --create feature HEAD', 0, '');
+  R.Answer('--no-optional-locks -C /w/app branch fix2 github/fix', 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.branches');
+  ItemNamed(TopMenu(FWin), 'New Branch…').Activate();
+  Dlg := TBranchNameDialog(FWin.TopPopup());
+  AssertTrue('checked out by default', Dlg.Checkout.Checked);
+  Dlg.NameEdit.Text := 'feature';
+  Dlg.Done(drOK);
+  WaitForVcs();
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app switch --create feature HEAD'));
+  AssertEquals('Checked out new branch feature', FWin.StatusText(0));
+  FWin.RunAction('vcs.branches');
+  ItemNamed(ItemNamed(ItemNamed(TopMenu(FWin), 'Remote Branches').SubMenu, 'github/fix').SubMenu,
+    'New Branch from ''github/fix''…').Activate();
+  Dlg := TBranchNameDialog(FWin.TopPopup());
+  Dlg.NameEdit.Text := 'fix2';
+  Dlg.Checkout.Checked := False;
+  Dlg.Done(drOK);
+  WaitForVcs();
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app branch fix2 github/fix'));
+end;
+
+procedure TMainWindowTests.TestRenameAndDeleteBranch;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  Dlg: TBranchNameDialog;
+begin
+  D := Driver();
+  R := BranchRunner(GitRunner());
+  R.Answer('--no-optional-locks -C /w/app branch --move topic topic2', 0, '');
+  R.AnswerError('--no-optional-locks -C /w/app branch --delete topic', 1,
+    'error: the branch ''topic'' is not fully merged.' + #10);
+  R.Answer('--no-optional-locks -C /w/app branch --delete --force topic', 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.branches');
+  ItemNamed(ItemNamed(TopMenu(FWin), 'topic').SubMenu, 'Rename…').Activate();
+  Dlg := TBranchNameDialog(FWin.TopPopup());
+  AssertEquals('the name to edit', 'topic', Dlg.NameEdit.Text);
+  Dlg.NameEdit.Text := 'topic2';
+  Dlg.Done(drOK);
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app branch --move topic topic2'));
+  FWin.RunAction('vcs.branches');
+  ItemNamed(ItemNamed(TopMenu(FWin), 'topic').SubMenu, 'Delete').Activate();
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app branch --delete topic'));
+  AssertFalse('not forced yet', R.Ran('--no-optional-locks -C /w/app branch --delete --force topic'));
+  D.Click(srButton, 'Delete Anyway');
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app branch --delete --force topic'));
+  AssertEquals('Deleted branch topic', FWin.StatusText(0));
 end;
 
 procedure TMainWindowTests.TestCommitFailureKeepsTheMessage;

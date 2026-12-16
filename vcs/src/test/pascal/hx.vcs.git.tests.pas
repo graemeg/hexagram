@@ -83,6 +83,14 @@ type
     { The commits a push would send: those the upstream lacks, or with no
       upstream, those on no remote branch. }
     procedure TestOutgoing;
+    { The local branches (the current one marked, each with its upstream)
+      and the remote ones, without a remote's HEAD. }
+    procedure TestBranches;
+    { A local branch is switched to; a remote one gets a local branch
+      tracking it, as IntelliJ IDEA's Checkout does. }
+    procedure TestCheckout;
+    procedure TestNewRenameAndDeleteBranch;
+    procedure TestBranchFailureSaysWhatGitSaid;
   end;
 
 implementation
@@ -714,6 +722,92 @@ begin
   AssertEquals(1, G.Outgoing(Branch('main', 'origin/main'), 100).Count);
   AssertEquals('Subject', G.Outgoing(Branch('main', 'origin/main'), 100)[0].Subject);
   AssertEquals('no upstream: on no remote', 2, G.Outgoing(Branch('topic', ''), 100).Count);
+end;
+
+const
+  ForEachRef = '--no-optional-locks -C /w/proj for-each-ref --format=%(HEAD)%09%(refname)%09%(upstream:short) refs/heads refs/remotes';
+
+procedure TGitRepositoryTests.TestBranches;
+var
+  R: TScriptedRunner;
+  L: TList<TGitBranch>;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(ForEachRef, 0,
+    '*' + #9 + 'refs/heads/main' + #9 + 'origin/main' + #10 +
+    ' ' + #9 + 'refs/heads/topic/x' + #9 + '' + #10 +
+    ' ' + #9 + 'refs/remotes/origin/HEAD' + #9 + '' + #10 +
+    ' ' + #9 + 'refs/remotes/origin/main' + #9 + '' + #10 +
+    ' ' + #9 + 'refs/remotes/origin/fix' + #9 + '' + #10);
+  L := TGitRepository.Create(R, 'git', '/w/proj').Branches();
+  AssertEquals(4, L.Count);
+  AssertEquals('main', L[0].Name);
+  AssertTrue('the current one', L[0].Current);
+  AssertEquals('origin/main', L[0].Upstream);
+  AssertFalse(L[0].Remote);
+  AssertEquals('a name with a slash', 'topic/x', L[1].Name);
+  AssertFalse(L[1].Current);
+  AssertEquals('origin/main', L[2].Name);
+  AssertTrue(L[2].Remote);
+  AssertEquals('origin/fix', L[3].Name);
+end;
+
+procedure TGitRepositoryTests.TestCheckout;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj switch topic', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj switch --track origin/fix', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Checkout('topic', False);
+  AssertEquals('git --no-optional-locks -C /w/proj switch topic', R.Log[0]);
+  G.Checkout('origin/fix', True);
+  AssertEquals('git --no-optional-locks -C /w/proj switch --track origin/fix', R.Log[1]);
+end;
+
+procedure TGitRepositoryTests.TestNewRenameAndDeleteBranch;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj switch --create feature HEAD', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj branch feature origin/fix', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj branch --move topic topic2', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj branch --delete topic2', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj branch --delete --force topic2', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.NewBranch('feature', 'HEAD', True);
+  AssertEquals('made and checked out', 'git --no-optional-locks -C /w/proj switch --create feature HEAD', R.Log[0]);
+  G.NewBranch('feature', 'origin/fix', False);
+  AssertEquals('made alone', 'git --no-optional-locks -C /w/proj branch feature origin/fix', R.Log[1]);
+  G.RenameBranch('topic', 'topic2');
+  AssertEquals('git --no-optional-locks -C /w/proj branch --move topic topic2', R.Log[2]);
+  G.DeleteBranch('topic2', False);
+  AssertEquals('git --no-optional-locks -C /w/proj branch --delete topic2', R.Log[3]);
+  G.DeleteBranch('topic2', True);
+  AssertEquals('git --no-optional-locks -C /w/proj branch --delete --force topic2', R.Log[4]);
+end;
+
+procedure TGitRepositoryTests.TestBranchFailureSaysWhatGitSaid;
+var
+  R: TScriptedRunner;
+  Raised: string;
+begin
+  R := TScriptedRunner.Create();
+  R.AnswerError('--no-optional-locks -C /w/proj switch topic', 1, '',
+    'error: Your local changes to the following files would be overwritten by checkout:' + #10 + #9 + 'a.pas' + #10);
+  Raised := '';
+  try
+    TGitRepository.Create(R, 'git', '/w/proj').Checkout('topic', False);
+  except
+    on E: EVcsError do
+      Raised := E.Message;
+  end;
+  AssertEquals('error: Your local changes to the following files would be overwritten by checkout:' + #10 + #9 +
+    'a.pas', Raised);
 end;
 
 initialization

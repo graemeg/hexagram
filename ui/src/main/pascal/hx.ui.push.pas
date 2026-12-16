@@ -21,8 +21,9 @@ uses
   hx.vcs.status, hx.vcs.log, hx.vcs.git;
 
 type
-  { What a fetch, pull or push came to: Error is git's complaint, '' when
-    it worked; Text says what was done, for the status bar. }
+  { What a fetch, pull, push or checkout came to: Error is git's
+    complaint, '' when it worked; Text says what was done, for the status
+    bar. }
   TGitOutcome = class
   public
     Error: string;
