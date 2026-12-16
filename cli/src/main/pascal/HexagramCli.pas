@@ -100,6 +100,8 @@ begin
   WriteLn(StdErr, '       hexagram-cli log <directory> [-n <count>] [--files]');
   WriteLn(StdErr, '       hexagram-cli commit <directory> -m <message> [--amend] [--part <file> <text-file>]... [file...]');
   WriteLn(StdErr, '       hexagram-cli rollback <directory> <file>...');
+  WriteLn(StdErr, '       hexagram-cli fetch|pull <directory>');
+  WriteLn(StdErr, '       hexagram-cli push <directory> [--force]');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -2148,6 +2150,43 @@ begin
   Result := 0;
 end;
 
+{ Fetch, pull (fast-forward only) or push the current branch, as the
+  IDE's Git menu does; for push, the commits sent first. }
+function RunRemote(const AWhat: string): Int;
+var
+  Repo: TGitRepository;
+  S: TVcsStatus;
+  C: TCommit;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  if not OpenRepository(AbsoluteArg(2), Repo) then
+    Exit(1);
+  try
+    if AWhat = 'fetch' then
+      Repo.Fetch()
+    else if AWhat = 'pull' then
+      Repo.Pull()
+    else
+    begin
+      S := Repo.Status();
+      for C in Repo.Outgoing(S.Branch, 100) do
+        WriteLn('push ', C.Subject);
+      Repo.Push(S.Branch, ParamStr(3) = '--force');
+    end;
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  Result := 0;
+end;
+
 { Give the files named back as HEAD has them, as Rollback does. }
 function RunRollback(): Int;
 var
@@ -2226,6 +2265,8 @@ begin
     Halt(RunCommit());
   if ParamStr(1) = 'rollback' then
     Halt(RunRollback());
+  if (ParamStr(1) = 'fetch') or (ParamStr(1) = 'pull') or (ParamStr(1) = 'push') then
+    Halt(RunRemote(ParamStr(1)));
   Usage();
   Halt(2);
 end.

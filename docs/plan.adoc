@@ -388,6 +388,17 @@ would sit outside the editor for the length of the commit).
 Amend keeps its author; the user's index and working tree are untouched
 but for the files committed.
 
+*Decision (pull):* Update Project is `git pull --ff-only` until the merge
+tools exist; a branch with commits of its own fails with git's words.
+Fetch, pull and push run with `GIT_TERMINAL_PROMPT=0`.
+
+*Alternatives rejected:* a merge or rebase pull, which can stop on
+conflicts the IDE cannot yet show; letting git ask for a password, which
+would wait on a terminal the IDE does not have.
+
+*Rationale:* a pull never leaves the working tree half merged; a missing
+credential fails at once and says so.
+
 == Architecture [[architecture]]
 
 === Hexagonal structure

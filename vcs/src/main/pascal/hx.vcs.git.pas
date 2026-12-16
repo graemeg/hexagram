@@ -90,6 +90,26 @@ type
       back and the new one is left unversioned; an untracked one is left
       alone.  Raises EVcsError when git fails. }
     procedure Rollback(APaths: TList<string>);
+    { The remotes' names, as git remote lists them. }
+    function Remotes(): TList<string>;
+    { git fetch --all --prune.  Fetch, Pull and Push run with
+      GIT_TERMINAL_PROMPT=0: there is no terminal to ask for a password
+      on, so git fails and says why.  Each raises EVcsError with git's
+      words. }
+    procedure Fetch();
+    { git pull --ff-only: the branch moves to its upstream only when it has
+      no commits of its own on top (merging comes with the merge tools). }
+    procedure Pull();
+    { Where pushing branch ABranch goes: its upstream's remote and branch;
+      else, as a new branch of the same name, origin or the first remote.
+      False when there is no remote. }
+    function PushTarget(const ABranch: TVcsBranch; out ARemote, ARemoteBranch: string; out ANew: Boolean): Boolean;
+    { The commits a push would send, newest first, at most AMax: those the
+      upstream lacks, or with none, those on no remote branch. }
+    function Outgoing(const ABranch: TVcsBranch; AMax: Int): TList<TCommit>;
+    { Push HEAD to PushTarget, setting it as the upstream of a new branch;
+      AForce with --force-with-lease (never over commits not fetched). }
+    procedure Push(const ABranch: TVcsBranch; AForce: Boolean);
     { APath relative to the root, with '/' separators; '' when outside. }
     function RelativePath(const APath: string): string;
     function AbsolutePath(const ARelPath: string): string;
@@ -430,6 +450,108 @@ begin
     end;
   GitPaths('git restore', ['restore', '--source=HEAD', '--staged', '--worktree', '--'], Restore);
   GitPaths('git rm', ['rm', '--cached', '--force', '--quiet', '--'], Unstage);
+end;
+
+function TGitRepository.Remotes(): TList<string>;
+var
+  R: TProcessResult;
+  I, Start: Int;
+  Line: string;
+begin
+  Result := TList<string>.Create();
+  R := Git(['remote']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git remote failed: ' + Trim(AllOutput(R)));
+  Start := 0;
+  for I := 0 to Length(R.Output) do
+    if (I = Length(R.Output)) or (R.Output[I] = 10) then
+    begin
+      Line := Trim(Copy(R.Output, Start, I - Start));
+      if Line <> '' then
+        Result.Add(Line);
+      Start := I + 1;
+    end;
+end;
+
+const
+  NetworkEnv: array[0..0] of string = ('GIT_TERMINAL_PROMPT=0');
+
+procedure TGitRepository.Fetch();
+begin
+  GitEnv(GitArgs(['fetch', '--all', '--prune']), Args(NetworkEnv));
+end;
+
+procedure TGitRepository.Pull();
+begin
+  GitEnv(GitArgs(['pull', '--ff-only']), Args(NetworkEnv));
+end;
+
+function TGitRepository.PushTarget(const ABranch: TVcsBranch; out ARemote, ARemoteBranch: string;
+  out ANew: Boolean): Boolean;
+var
+  L: TList<string>;
+  I: Int;
+begin
+  ARemote := '';
+  ARemoteBranch := '';
+  ANew := False;
+  L := Remotes();
+  if ABranch.Upstream <> '' then
+  begin
+    { The longest remote name the upstream starts with (a remote's name
+      may hold a '/'). }
+    for I := 0 to L.Count - 1 do
+      if StartsStr(L[I] + '/', ABranch.Upstream) and (Length(L[I]) > Length(ARemote)) then
+        ARemote := L[I];
+    if ARemote <> '' then
+    begin
+      ARemoteBranch := Copy(ABranch.Upstream, Length(ARemote) + 1, Length(ABranch.Upstream) - Length(ARemote) - 1);
+      Exit(True);
+    end;
+  end;
+  if L.Count = 0 then
+    Exit(False);
+  if L.IndexOf('origin') >= 0 then
+    ARemote := 'origin'
+  else
+    ARemote := L[0];
+  ARemoteBranch := ABranch.Head;
+  ANew := True;
+  Result := True;
+end;
+
+function TGitRepository.Outgoing(const ABranch: TVcsBranch; AMax: Int): TList<TCommit>;
+var
+  R: TProcessResult;
+begin
+  if ABranch.Upstream <> '' then
+    R := Git(['log', '--date=raw', '-n', IntToStr(AMax), LogFormat, ABranch.Upstream + '..HEAD', '--'])
+  else
+    R := Git(['log', '--date=raw', '-n', IntToStr(AMax), LogFormat, 'HEAD', '--not', '--remotes', '--']);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('git log failed: ' + Trim(AllOutput(R)));
+  Result := ParseLog(R.Output);
+end;
+
+procedure TGitRepository.Push(const ABranch: TVcsBranch; AForce: Boolean);
+var
+  Remote, Target: string;
+  New: Boolean;
+  A: TList<string>;
+begin
+  if ABranch.Detached or (ABranch.Head = '') then
+    raise EVcsError.Create('HEAD is detached: check out a branch to push it');
+  if not PushTarget(ABranch, Remote, Target, New) then
+    raise EVcsError.Create('No remote to push to');
+  A := TList<string>.Create();
+  A.Add('push');
+  if AForce then
+    A.Add('--force-with-lease');
+  if New then
+    A.Add('--set-upstream');
+  A.Add(Remote);
+  A.Add('HEAD:' + Target);
+  GitEnv(WithPaths(GitArgs([]), A), Args(NetworkEnv));
 end;
 
 function TGitRepository.RelativePath(const APath: string): string;

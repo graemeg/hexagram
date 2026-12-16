@@ -27,7 +27,7 @@ uses
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
   hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, hx.ui.commit, bui.core.colour,
-  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.widgets.diffview;
+  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.widgets.diffview, hx.ui.push;
 
 const
   { The Git tool window's page among the bottom tool windows. }
@@ -204,6 +204,10 @@ type
     { Commit Message History: the messages committed, the latest first,
       kept in the session while the setting is on. }
     FCommitMessages: TList<string>;
+    { Commit and Push…: the Push dialog follows a commit that worked. }
+    FPushAfterCommit: Boolean;
+    { A fetch, pull or push is running. }
+    FRemoteBusy: Boolean;
     FLogHead: string;
     FLogLoading: Boolean;
     FLogWanted: string;
@@ -236,6 +240,13 @@ type
     procedure ShowCommit();
     procedure DoCommit();
     function PartialTexts(APaths: TList<string>): TDictionary<string, string>;
+    procedure DoFetch();
+    procedure DoPull();
+    procedure DoPush(AForce: Boolean);
+    { A fetch, pull or push finished: ATitle names it in a dialog of git's
+      words when it failed. }
+    procedure RemoteDone(AResult: TGitOutcome; const ATitle: string);
+    procedure ShowGitError(const ATitle, AMessage: string);
     procedure CommitDone(AResult: TCommitResult);
     { The Commit tool window offers the messages kept, or (the setting
       off) none, forgetting them; True when some were forgotten. }
@@ -604,6 +615,8 @@ type
     { The Git tool window with the commit whose hash begins AHash selected
       (the log read first when it has not been). }
     procedure ShowCommitInLog(const AHash: string);
+    { Push… (Ctrl+Shift+K): the Push dialog; nil without a repository. }
+    function ShowPush(): TPushDialog;
     property GitLog: TGitLogPanel read FGitLog;
     property CommitPanel: TCommitPanel read FCommit;
     function CommitVisible(): Boolean;
@@ -6199,6 +6212,29 @@ begin
     begin
       if Self <> nil then Self.ShowCommit();
     end);
+  FActions.Add('vcs.commitAndPush', 'Commit and Push…', procedure [Weak Self] ()
+    begin
+      if Self = nil then
+        Exit;
+      Self.ShowCommit();
+      if Self.FCommit.CanCommit() then
+      begin
+        Self.FPushAfterCommit := True;
+        Self.DoCommit();
+      end;
+    end);
+  FActions.Add('vcs.push', 'Push…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowPush();
+    end);
+  FActions.Add('vcs.update', 'Update Project', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.DoPull();
+    end);
+  FActions.Add('vcs.fetch', 'Fetch', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.DoFetch();
+    end);
   FActions.Add('vcs.showMessageHistory', 'Commit Message History…', procedure [Weak Self] ()
     begin
       if Self <> nil then
@@ -6843,7 +6879,11 @@ begin
   FCatchItem.Checked := True;
   M := ABar.AddMenu('&Git');
   MenuAction(M, 'vcs.commit');
+  MenuAction(M, 'vcs.commitAndPush');
   MenuAction(M, 'vcs.showMessageHistory');
+  MenuAction(M, 'vcs.push');
+  MenuAction(M, 'vcs.update');
+  MenuAction(M, 'vcs.fetch');
   M.AddSeparator();
   MenuAction(M, 'vcs.annotate');
   MenuAction(M, 'vcs.showDiff');
@@ -7812,7 +7852,11 @@ begin
 end;
 
 procedure THexagramWindow.CommitDone(AResult: TCommitResult);
+var
+  ThenPush: Boolean;
 begin
+  ThenPush := FPushAfterCommit;
+  FPushAfterCommit := False;
   FCommitting := False;
   FCommit.SetBusy(False);
   if (AResult = nil) or (AResult.Error <> '') then
@@ -7833,8 +7877,164 @@ begin
       FCommit.SetMessageHistory(FCommitMessages);
       StoreSession();
     end;
+    if ThenPush then
+      ShowPush();
   end;
   RefreshVcs();
+end;
+
+{ Push, pull and fetch (docs/plan.adoc, "Git"): git talks to the remote
+  on a worker thread; the outcome goes in the status bar, and git's words
+  in a dialog when it fails. }
+
+function THexagramWindow.ShowPush(): TPushDialog;
+var
+  Branch: TVcsBranch;
+  Remote, Target: string;
+  New: Boolean;
+  Commits: TList<TCommit>;
+begin
+  Result := nil;
+  if (FVcs = nil) or (FVcsStatus = nil) or FRemoteBusy then
+    Exit;
+  Branch := FVcsStatus.Branch;
+  try
+    if Branch.Detached or (Branch.Head = '') then
+      raise EVcsError.Create('HEAD is detached: check out a branch to push it');
+    if not FVcs.PushTarget(Branch, Remote, Target, New) then
+      raise EVcsError.Create('No remote to push to');
+    Commits := FVcs.Outgoing(Branch, 100);
+  except
+    on E: EVcsError do
+    begin
+      ShowGitError('Push', E.Message);
+      Exit;
+    end;
+  end;
+  Result := TPushDialog.Create(Branch.Head, Remote, Target, New, Commits);
+  Result.OnPush := procedure [Weak Self] (AForce: Boolean)
+    begin
+      if Self <> nil then
+        Self.DoPush(AForce);
+    end;
+  Result.ShowIn(Self);
+end;
+
+procedure THexagramWindow.DoPush(AForce: Boolean);
+var
+  Repo: TGitRepository;
+  Branch: TVcsBranch;
+  Remote, Target, Where: string;
+  New: Boolean;
+  Count: Int;
+begin
+  if (FVcs = nil) or (FVcsStatus = nil) or FRemoteBusy then
+    Exit;
+  Repo := FVcs;
+  Branch := FVcsStatus.Branch;
+  Where := '';
+  Count := 0;
+  try
+    if FVcs.PushTarget(Branch, Remote, Target, New) then
+      Where := Remote + '/' + Target;
+    Count := FVcs.Outgoing(Branch, 100).Count;
+  except
+    on E: EVcsError do ;
+  end;
+  FRemoteBusy := True;
+  FStatus.SetField(0, 'Pushing…');
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := PushChanges(Repo, Branch, AForce, Where, Count);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.RemoteDone(TGitOutcome(AResult), 'Push');
+    end);
+end;
+
+procedure THexagramWindow.DoFetch();
+var
+  Repo: TGitRepository;
+begin
+  if (FVcs = nil) or FRemoteBusy then
+    Exit;
+  Repo := FVcs;
+  FRemoteBusy := True;
+  FStatus.SetField(0, 'Fetching…');
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := FetchChanges(Repo);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.RemoteDone(TGitOutcome(AResult), 'Fetch');
+    end);
+end;
+
+{ Update Project: the editors saved first, as IntelliJ IDEA does, so git
+  sees them; what git writes then shows in them. }
+procedure THexagramWindow.DoPull();
+var
+  Repo: TGitRepository;
+begin
+  if (FVcs = nil) or FRemoteBusy then
+    Exit;
+  FEditors.SaveAll();
+  Repo := FVcs;
+  FRemoteBusy := True;
+  FStatus.SetField(0, 'Updating the project…');
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := PullChanges(Repo);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.RemoteDone(TGitOutcome(AResult), 'Update Project');
+    end);
+end;
+
+procedure THexagramWindow.RemoteDone(AResult: TGitOutcome; const ATitle: string);
+var
+  I: Int;
+begin
+  FRemoteBusy := False;
+  { The editors first: their reload sets the status bar's breadcrumb. }
+  if ATitle = 'Update Project' then
+    for I := 0 to FEditors.TabCount() - 1 do
+      if (FEditors.Doc(I) <> nil) and not FEditors.Doc(I).Modified then
+        FEditors.ReloadFromDisk(FEditors.TabPath(I));
+  if (AResult = nil) or (AResult.Error <> '') then
+  begin
+    FStatus.SetField(0, ATitle + ' failed');
+    if AResult = nil then
+      ShowGitError(ATitle, 'git failed')
+    else
+      ShowGitError(ATitle, AResult.Error);
+  end
+  else
+    FStatus.SetField(0, AResult.Text);
+  { The remote branches moved: the log shows them. }
+  if FGitLog.HasCommits and not FLogLoading then
+    LoadLog();
+  RefreshVcs();
+end;
+
+procedure THexagramWindow.ShowGitError(const ATitle, AMessage: string);
+var
+  Dlg: TDialog;
+  L: TLabel;
+begin
+  Dlg := TDialog.Create(ATitle + ' Failed');
+  L := TLabel.Create(Dlg.Content(), AMessage);
+  L.Layout.HAlign := alStart;
+  L.WrapWidth := 520;
+  L.WordWrap := True;
+  Dlg.AddButton('OK', drOK, True);
+  Dlg.ShowIn(Self);
 end;
 
 function THexagramWindow.ApplyCommitHistory(): Boolean;

@@ -68,6 +68,21 @@ type
       to the new HEAD), and the temporary one is removed. }
     procedure TestCommitPartOfAFile;
     procedure TestPartialCommitFailureLeavesTheIndex;
+    { Fetch, pull and push never ask for a password (no terminal to ask
+      on): git fails and says why. }
+    procedure TestFetch;
+    { Pull moves the branch to its upstream only when it fast-forwards. }
+    procedure TestPull;
+    procedure TestNetworkFailureSaysWhatGitSaid;
+    { A branch pushes to its upstream; one with none to the same name on
+      origin (else the first remote), which becomes its upstream. }
+    procedure TestPushTarget;
+    procedure TestPush;
+    procedure TestPushANewBranch;
+    procedure TestPushNeedsARemoteAndABranch;
+    { The commits a push would send: those the upstream lacks, or with no
+      upstream, those on no remote branch. }
+    procedure TestOutgoing;
   end;
 
 implementation
@@ -555,6 +570,150 @@ begin
   AssertEquals('git''s words', 'pre-commit hook said no', Raised);
   AssertTrue('the real index untouched', Pos('reset', R.Log[R.Log.Count - 1]) < 0);
   AssertFalse('the temporary index removed', Fs.Exists(Idx));
+end;
+
+const
+  Net = 'GIT_TERMINAL_PROMPT=0 git --no-optional-locks -C /w/proj ';
+
+function Branch(const AHead, AUpstream: string): TVcsBranch;
+begin
+  Result.Head := AHead;
+  Result.Detached := AHead = '';
+  Result.Oid := Sha;
+  Result.Upstream := AUpstream;
+  Result.Ahead := 0;
+  Result.Behind := 0;
+end;
+
+procedure TGitRepositoryTests.TestFetch;
+var
+  R: TScriptedRunner;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj fetch --all --prune', 0, '');
+  TGitRepository.Create(R, 'git', '/w/proj').Fetch();
+  AssertEquals(Net + 'fetch --all --prune', R.Log[0]);
+end;
+
+procedure TGitRepositoryTests.TestPull;
+var
+  R: TScriptedRunner;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj pull --ff-only', 0, 'Fast-forward' + #10);
+  TGitRepository.Create(R, 'git', '/w/proj').Pull();
+  AssertEquals(Net + 'pull --ff-only', R.Log[0]);
+end;
+
+procedure TGitRepositoryTests.TestNetworkFailureSaysWhatGitSaid;
+var
+  R: TScriptedRunner;
+  Raised: string;
+begin
+  R := TScriptedRunner.Create();
+  R.AnswerError('--no-optional-locks -C /w/proj pull --ff-only', 128, '',
+    'fatal: Not possible to fast-forward, aborting.' + #10);
+  Raised := '';
+  try
+    TGitRepository.Create(R, 'git', '/w/proj').Pull();
+  except
+    on E: EVcsError do
+      Raised := E.Message;
+  end;
+  AssertEquals('fatal: Not possible to fast-forward, aborting.', Raised);
+end;
+
+procedure TGitRepositoryTests.TestPushTarget;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Remote, Target: string;
+  New: Boolean;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj remote', 0, 'github' + #10 + 'origin' + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  AssertTrue(G.PushTarget(Branch('main', 'github/trunk'), Remote, Target, New));
+  AssertEquals('the upstream''s remote', 'github', Remote);
+  AssertEquals('and branch', 'trunk', Target);
+  AssertFalse(New);
+  AssertTrue(G.PushTarget(Branch('topic', ''), Remote, Target, New));
+  AssertEquals('origin first', 'origin', Remote);
+  AssertEquals('the same name', 'topic', Target);
+  AssertTrue('a new branch there', New);
+  R.Answer('--no-optional-locks -C /w/proj remote', 0, 'github' + #10);
+  AssertTrue(G.PushTarget(Branch('topic', ''), Remote, Target, New));
+  AssertEquals('else the first', 'github', Remote);
+end;
+
+procedure TGitRepositoryTests.TestPush;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj remote', 0, 'origin' + #10);
+  R.Answer('--no-optional-locks -C /w/proj push origin HEAD:main', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj push --force-with-lease origin HEAD:main', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Push(Branch('main', 'origin/main'), False);
+  AssertEquals(Net + 'push origin HEAD:main', R.Log[R.Log.Count - 1]);
+  G.Push(Branch('main', 'origin/main'), True);
+  AssertEquals('forced, but not over work it has not seen', Net + 'push --force-with-lease origin HEAD:main',
+    R.Log[R.Log.Count - 1]);
+end;
+
+procedure TGitRepositoryTests.TestPushANewBranch;
+var
+  R: TScriptedRunner;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj remote', 0, 'origin' + #10);
+  R.Answer('--no-optional-locks -C /w/proj push --set-upstream origin HEAD:topic', 0, '');
+  TGitRepository.Create(R, 'git', '/w/proj').Push(Branch('topic', ''), False);
+  AssertEquals(Net + 'push --set-upstream origin HEAD:topic', R.Log[R.Log.Count - 1]);
+end;
+
+procedure TGitRepositoryTests.TestPushNeedsARemoteAndABranch;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Raised: string;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj remote', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  Raised := '';
+  try
+    G.Push(Branch('main', ''), False);
+  except
+    on E: EVcsError do
+      Raised := E.Message;
+  end;
+  AssertEquals('No remote to push to', Raised);
+  Raised := '';
+  try
+    G.Push(Branch('', ''), False);
+  except
+    on E: EVcsError do
+      Raised := E.Message;
+  end;
+  AssertEquals('HEAD is detached: check out a branch to push it', Raised);
+end;
+
+procedure TGitRepositoryTests.TestOutgoing;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj log --date=raw -n 100 ' + LogFormat + ' origin/main..HEAD --', 0, Rec);
+  R.Answer('--no-optional-locks -C /w/proj log --date=raw -n 100 ' + LogFormat + ' HEAD --not --remotes --', 0,
+    Rec + Rec);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  AssertEquals(1, G.Outgoing(Branch('main', 'origin/main'), 100).Count);
+  AssertEquals('Subject', G.Outgoing(Branch('main', 'origin/main'), 100)[0].Subject);
+  AssertEquals('no upstream: on no remote', 2, G.Outgoing(Branch('topic', ''), 100).Count);
 end;
 
 initialization

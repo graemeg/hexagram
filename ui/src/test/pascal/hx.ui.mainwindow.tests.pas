@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.commit, hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.core.pixels, bui.core.bytes, bui.graphics.png;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, hx.ui.push, bui.core.pixels, bui.core.bytes, bui.graphics.png;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -201,6 +201,17 @@ type
       change: one cleared leaves it out, and the commit takes the file's
       other changes alone (from a temporary index). }
     procedure TestCommitPartOfAFile;
+    { Push… (Ctrl+Shift+K): the commits the upstream lacks, then git push
+      on a worker thread; what was pushed in the status bar. }
+    procedure TestPush;
+    { git's words in a dialog, when a push fails. }
+    procedure TestPushFailure;
+    { Update Project (Ctrl+T): the editors saved, git pull --ff-only, and
+      the editors show what it wrote. }
+    procedure TestUpdateProject;
+    procedure TestFetch;
+    { Commit and Push…: the commit, then the Push dialog. }
+    procedure TestCommitAndPush;
     { git's refusal (a hook, no identity) shows in the window; the message
       stays. }
     procedure TestCommitFailureKeepsTheMessage;
@@ -3981,6 +3992,117 @@ begin
   AssertTrue('one chosen in a file left out: that one alone', P.IsChecked(App));
   AssertEquals(1, P.Excluded(App).Count);
   AssertFalse(V.View.BlockIncluded(0));
+end;
+
+const
+  OneCommit = 'cccc' + #31 + 'aaaa' + #31 + 'Ann' + #31 + 'a@x' + #31 + '100 +0000' + #31 + 'Ann' + #31 + 'a@x' + #31 +
+    '100 +0000' + #31 + 'HEAD -> main' + #31 + 'Use app.util' + #31 + '' + #30 + #10;
+  Outgoing = '--no-optional-locks -C /w/app log --date=raw -n 100 ' + LogFormat + ' github/main..HEAD --';
+  PushArgs = 'GIT_TERMINAL_PROMPT=0 --no-optional-locks -C /w/app push github HEAD:main';
+
+function PushRunner(R: TScriptedRunner): TScriptedRunner;
+begin
+  R.Answer('--no-optional-locks -C /w/app remote', 0, 'github' + #10);
+  R.Answer(Outgoing, 0, OneCommit);
+  R.Answer('--no-optional-locks -C /w/app push github HEAD:main', 0, '');
+  Result := R;
+end;
+
+procedure TMainWindowTests.TestPush;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  Dlg: TPushDialog;
+begin
+  D := Driver();
+  R := PushRunner(GitRunner());
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  AssertTrue(FWin.RunAction('vcs.push'));
+  Dlg := TPushDialog(FWin.TopPopup());
+  AssertTrue('the Push dialog', Dlg <> nil);
+  AssertEquals('main → github : main', Dlg.TargetText());
+  AssertEquals(1, Dlg.CommitCount());
+  AssertEquals('Use app.util  —  Ann, cccc', Dlg.CommitText(0));
+  D.Click(srButton, 'Push');
+  WaitForVcs();
+  AssertTrue('git push ran', R.Ran(PushArgs));
+  AssertEquals('Pushed 1 commit to github/main', FWin.StatusText(0));
+end;
+
+procedure TMainWindowTests.TestPushFailure;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+begin
+  D := Driver();
+  R := PushRunner(GitRunner());
+  R.AnswerError('--no-optional-locks -C /w/app push github HEAD:main', 1,
+    ' ! [rejected]        main -> main (fetch first)' + #10);
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.push');
+  D.Click(srButton, 'Push');
+  WaitForVcs();
+  AssertEquals('Push failed', FWin.StatusText(0));
+  AssertEquals('a dialog says why', 1, FWin.PopupCount());
+  AssertTrue(D.Find(srLabel, '! [rejected]        main -> main (fetch first)') <> nil);
+  D.Click(srButton, 'OK');
+  AssertEquals(0, FWin.PopupCount());
+end;
+
+procedure TMainWindowTests.TestUpdateProject;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app pull --ff-only', 0, 'Fast-forward' + #10);
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  { What git pull will have written. }
+  FFs.WriteText('/w/app/src/main/pascal/App.pas', 'program App;' + #10 + 'begin' + #10 + 'end.');
+  AssertTrue(FWin.RunAction('vcs.update'));
+  WaitForVcs();
+  AssertTrue(R.Ran('GIT_TERMINAL_PROMPT=0 --no-optional-locks -C /w/app pull --ff-only'));
+  AssertEquals('Project updated', FWin.StatusText(0));
+  AssertEquals('the editor shows it', 'program App;' + #10 + 'begin' + #10 + 'end.', FWin.Editors.Active().Editor.Text);
+end;
+
+procedure TMainWindowTests.TestFetch;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+begin
+  D := Driver();
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app fetch --all --prune', 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  AssertTrue(FWin.RunAction('vcs.fetch'));
+  WaitForVcs();
+  AssertTrue(R.Ran('GIT_TERMINAL_PROMPT=0 --no-optional-locks -C /w/app fetch --all --prune'));
+  AssertEquals('Fetched from the remotes', FWin.StatusText(0));
+end;
+
+procedure TMainWindowTests.TestCommitAndPush;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+begin
+  D := Driver();
+  R := PushRunner(GitRunner());
+  R.Answer(CommitApp, 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.commit');
+  FWin.CommitPanel.SetMessage('Use app.util');
+  AssertTrue(FWin.RunAction('vcs.commitAndPush'));
+  WaitForVcs();
+  AssertTrue(R.Ran(CommitApp));
+  AssertTrue('then the Push dialog', FWin.TopPopup() is TPushDialog);
 end;
 
 procedure TMainWindowTests.TestCommitFailureKeepsTheMessage;

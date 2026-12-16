@@ -13,7 +13,8 @@
 # Last, hexagram-cli commit and rollback write to a third: a commit takes
 # only the files chosen, as they are on disk, leaving what else is staged
 # or changed; an amend; a rollback to HEAD; part of a file committed
-# through a temporary index.
+# through a temporary index; and push, pull and fetch through a bare
+# repository as the remote.
 #
 # Usage: scripts/ci/vcs-e2e.sh   (from the repository root, after a build)
 
@@ -209,5 +210,38 @@ staged.pas
 removed
 X
 expect part
+
+# The remotes: push a new branch to a bare repository (it becomes the
+# upstream), a second clone pulls it, and fetch sees a later push.
+BARE=$(mktemp -d)
+CLONE=$(mktemp -d)
+trap 'rm -rf "$REPO" "$OUT" "$HIST" "$WORK" "$BARE" "$CLONE"' EXIT
+git init -q --bare -b main "$BARE"
+git remote add origin "$BARE"
+"$CLI" push . > "$OUT"
+git rev-parse --abbrev-ref '@{upstream}' >> "$OUT"
+git clone -q "$BARE" "$CLONE/b"
+printf 'remote\n' > remote.pas
+git add remote.pas && git commit -q -m 'Remote change' remote.pas
+"$CLI" push . >> "$OUT"
+(cd "$CLONE/b" && git config user.name 'Hexagram CI' && git config user.email 'ci@example.invalid' &&
+  "$CLI" pull . && cat remote.pas) >> "$OUT"
+cat > "$WORK.expected" <<'X'
+push Part
+push Part base
+push Second, amended
+push First
+origin/main
+push Remote change
+remote
+X
+# Every commit of the branch goes the first time; only the new one next.
+expect remotes
+printf 'more\n' > remote.pas
+git commit -q -am 'More'
+git push -q origin HEAD:main
+(cd "$CLONE/b" && "$CLI" fetch . && git rev-list --count HEAD..origin/main) > "$OUT"
+printf '1\n' > "$WORK.expected"
+expect fetch
 rm -f "$WORK.expected"
 echo 'vcs-e2e: OK'
