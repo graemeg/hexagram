@@ -367,7 +367,8 @@ Branch widget in the main toolbar; changed-line gutter markers with
 tabs; Commit tool window with partial (hunk) staging and commit message
 history; side-by-side and unified diff viewer; three-way merge; log with
 graph, filters and per-file history; annotate (blame) in the gutter;
-shelve/stash; pull/push/fetch; changelists (P3).
+shelve/stash; pull/push/fetch; worktrees (list, create, open in a new
+window, remove); changelists (P3).
 
 == Architecture [[architecture]]
 
@@ -1186,7 +1187,8 @@ artefact.
 
 Scope: branch widget, status colours, gutter change markers with diff and
 rollback, Commit tool window with hunk staging, diff viewer, log and file
-history, blame, pull/push/fetch, stash, conflict list and three-way merge.
+history, blame, pull/push/fetch, stash, worktrees, conflict list and
+three-way merge.
 
 === Phase 7: other file types
 

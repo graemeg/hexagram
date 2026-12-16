@@ -35,6 +35,10 @@ type
     { Runs AExecutable (a path, or a name looked up on PATH) with AArgs to
       completion.  Raises EProcessError when it cannot be started. }
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    { As Run, with AInput written to its stdin, which is then closed (a
+      commit message for git commit -F -).  Meant for small inputs: all
+      of it is written before any output is read. }
+    function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
   end;
 
   TProcessSpec = record

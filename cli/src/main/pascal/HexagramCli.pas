@@ -98,6 +98,8 @@ begin
   WriteLn(StdErr, '       hexagram-cli vcs <directory> [file...]');
   WriteLn(StdErr, '       hexagram-cli blame <file>');
   WriteLn(StdErr, '       hexagram-cli log <directory> [-n <count>] [--files]');
+  WriteLn(StdErr, '       hexagram-cli commit <directory> -m <message> [--amend] [file...]');
+  WriteLn(StdErr, '       hexagram-cli rollback <directory> <file>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
 
@@ -2056,6 +2058,108 @@ begin
   Result := 0;
 end;
 
+{ The repository-relative path of file argument AIndex (relative to the
+  current directory); '' when it is outside ARepo, having said so. }
+function RepoPathArg(ARepo: TGitRepository; AIndex: Int): string;
+begin
+  Result := ARepo.RelativePath(AbsoluteArg(AIndex));
+  if Result = '' then
+    WriteLn(StdErr, 'hexagram-cli: not in the working tree: ', ParamStr(AIndex));
+end;
+
+{ Commit the files named, as the Commit tool window does: only those,
+  as they are on disk (git commit --only), adding untracked ones. }
+function RunCommit(): Int;
+var
+  Repo: TGitRepository;
+  Paths: TList<string>;
+  Msg, Rel: string;
+  HasMsg, Amend: Boolean;
+  I: Int;
+begin
+  if ParamCount() < 2 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  if not OpenRepository(AbsoluteArg(2), Repo) then
+    Exit(1);
+  Paths := TList<string>.Create();
+  Msg := '';
+  HasMsg := False;
+  Amend := False;
+  I := 3;
+  while I <= ParamCount() do
+  begin
+    if (ParamStr(I) = '-m') and (I < ParamCount()) then
+    begin
+      Msg := ParamStr(I + 1);
+      HasMsg := True;
+      I := I + 1;
+    end
+    else if ParamStr(I) = '--amend' then
+      Amend := True
+    else
+    begin
+      Rel := RepoPathArg(Repo, I);
+      if Rel = '' then
+        Exit(1);
+      Paths.Add(Rel);
+    end;
+    I := I + 1;
+  end;
+  if not HasMsg then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  try
+    Repo.Commit(Msg, Paths, Amend);
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  Result := 0;
+end;
+
+{ Give the files named back as HEAD has them, as Rollback does. }
+function RunRollback(): Int;
+var
+  Repo: TGitRepository;
+  Paths: TList<string>;
+  Rel: string;
+  I: Int;
+begin
+  if ParamCount() < 3 then
+  begin
+    Usage();
+    Exit(2);
+  end;
+  if not OpenRepository(AbsoluteArg(2), Repo) then
+    Exit(1);
+  Paths := TList<string>.Create();
+  for I := 3 to ParamCount() do
+  begin
+    Rel := RepoPathArg(Repo, I);
+    if Rel = '' then
+      Exit(1);
+    Paths.Add(Rel);
+  end;
+  try
+    Repo.Rollback(Paths);
+  except
+    on E: EVcsError do
+    begin
+      WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+      Exit(1);
+    end;
+  end;
+  Result := 0;
+end;
+
 begin
   if ParamCount() < 1 then
   begin
@@ -2095,6 +2199,10 @@ begin
     Halt(RunBlame());
   if ParamStr(1) = 'log' then
     Halt(RunLog());
+  if ParamStr(1) = 'commit' then
+    Halt(RunCommit());
+  if ParamStr(1) = 'rollback' then
+    Halt(RunRollback());
   Usage();
   Halt(2);
 end.

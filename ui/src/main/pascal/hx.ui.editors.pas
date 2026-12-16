@@ -113,6 +113,10 @@ type
     function Doc(AIndex: Int): TEditorDoc;
     function Save(ADoc: TEditorDoc): Boolean;
     procedure SaveAll();
+    { Show the disk's text of APath in its editor, if it is open, dropping
+      unsaved changes (Local History keeps them); after git wrote the
+      file (a rollback). }
+    procedure ReloadFromDisk(const APath: string);
     { Close tab AIndex; a modified file asks (Save, Don't Save, Cancel). }
     procedure CloseDoc(AIndex: Int);
     { Close without asking. }
@@ -501,6 +505,24 @@ begin
   for I := 0 to FPages.Count - 1 do
     if (Doc(I) <> nil) and Doc(I).Modified then
       Save(Doc(I));
+end;
+
+procedure TEditorArea.ReloadFromDisk(const APath: string);
+var
+  D: TEditorDoc;
+  Text: string;
+begin
+  D := DocOf(APath);
+  if (D = nil) or not FFs.Exists(APath) then
+    Exit;
+  try
+    Text := FFs.ReadText(APath);
+  except
+    on E: EFileError do
+      Exit;
+  end;
+  if (Text <> D.Editor.Text) or D.Modified then
+    Reload(D, Text);
 end;
 
 procedure TEditorArea.Discard(AIndex: Int);

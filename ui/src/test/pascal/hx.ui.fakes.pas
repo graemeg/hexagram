@@ -125,11 +125,19 @@ type
     FLock: TCriticalSection;
     FAnswers: TDictionary<string, TProcessResult>;
     FCalls: Int;
+    FCommands: TList<string>;
+    FInputs: TList<string>;
   public
     constructor Create();
     procedure Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
+    procedure AnswerError(const AArgs: string; AExitCode: Int; const AError: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
     function Calls(): Int;
+    { Whether a command line (arguments joined by spaces) ran. }
+    function Ran(const AArgs: string): Boolean;
+    { What RunInput was last given; '' when it never ran. }
+    function LastInput(): string;
   end;
 
   TFakeLauncher = class(IProcessLauncher)
@@ -593,6 +601,57 @@ constructor TScriptedRunner.Create();
 begin
   FLock := TCriticalSection.Create();
   FAnswers := TDictionary<string, TProcessResult>.Create();
+  FCommands := TList<string>.Create();
+  FInputs := TList<string>.Create();
+end;
+
+procedure TScriptedRunner.AnswerError(const AArgs: string; AExitCode: Int; const AError: string);
+var
+  R: TProcessResult;
+begin
+  R.ExitCode := AExitCode;
+  R.Output := '';
+  R.Error := AError;
+  FLock.Enter();
+  try
+    FAnswers[AArgs] := R;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TScriptedRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+begin
+  FLock.Enter();
+  try
+    FInputs.Add(AInput);
+  finally
+    FLock.Leave();
+  end;
+  Result := Run(AExecutable, AArgs);
+end;
+
+function TScriptedRunner.Ran(const AArgs: string): Boolean;
+begin
+  FLock.Enter();
+  try
+    Result := FCommands.IndexOf(AArgs) >= 0;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TScriptedRunner.LastInput(): string;
+begin
+  FLock.Enter();
+  try
+    if FInputs.Count = 0 then
+      Result := ''
+    else
+      Result := FInputs[FInputs.Count - 1];
+  finally
+    FLock.Leave();
+  end;
 end;
 
 procedure TScriptedRunner.Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
@@ -618,6 +677,7 @@ begin
   FLock.Enter();
   try
     FCalls := FCalls + 1;
+    FCommands.Add(Line);
     if FAnswers.ContainsKey(Line) then
       Result := FAnswers[Line]
     else

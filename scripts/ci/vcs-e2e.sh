@@ -10,6 +10,9 @@
 # against real git output on each CI host.  Then hexagram-cli blame and
 # log read a second repository, with a branch merged back, through the
 # blame --porcelain, log and name-status parsers and the log's graph.
+# Last, hexagram-cli commit and rollback write to a third: a commit takes
+# only the files chosen, as they are on disk, leaving what else is staged
+# or changed; an amend; a rollback to HEAD.
 #
 # Usage: scripts/ci/vcs-e2e.sh   (from the repository root, after a build)
 
@@ -116,4 +119,69 @@ if ! diff -u "$HIST.expected" "$OUT"; then
   exit 1
 fi
 rm -f "$HIST.expected"
+
+# Commit and rollback.
+WORK=$(mktemp -d)
+trap 'rm -rf "$REPO" "$OUT" "$HIST" "$WORK"' EXIT
+cd "$WORK"
+git init -q -b main .
+git config user.name 'Hexagram CI'
+git config user.email 'ci@example.invalid'
+printf 'a\n' > a.pas
+printf 'keep\n' > keep.pas
+printf 'old\n' > old.pas
+printf 'gone\n' > gone.pas
+printf 'staged\n' > staged.pas
+git add . && git commit -q -m 'First'
+printf 'A\n' > a.pas
+printf 'KEEP\n' > keep.pas
+git mv old.pas 'new name.pas'
+rm gone.pas
+printf 'new\n' > new.pas
+printf 'STAGED\n' > staged.pas
+git add staged.pas
+
+expect() {
+  if ! diff -u "$WORK.expected" "$OUT"; then
+    rm -f "$WORK.expected"
+    echo "vcs-e2e: $1 FAILED"
+    exit 1
+  fi
+}
+
+"$CLI" commit . -m "$(printf 'Second\n\nWith a body.')" a.pas 'new name.pas' gone.pas new.pas
+{ git log -1 --format=%B; git diff-tree --no-commit-id --name-status -r -M HEAD; "$CLI" vcs "$WORK"; } > "$OUT"
+cat "$OUT"
+cat > "$WORK.expected" <<'X'
+Second
+
+With a body.
+
+M	a.pas
+D	gone.pas
+R100	old.pas	new name.pas
+A	new.pas
+branch main
+modified keep.pas
+modified staged.pas
+X
+expect commit
+
+"$CLI" commit . --amend -m 'Second, amended'
+{ git log -1 --format=%s; git rev-list --count HEAD; } > "$OUT"
+printf 'Second, amended\n2\n' > "$WORK.expected"
+expect amend
+
+printf 'added\n' > added.pas
+git add added.pas
+"$CLI" rollback . keep.pas staged.pas added.pas
+{ cat keep.pas staged.pas; "$CLI" vcs "$WORK"; } > "$OUT"
+cat > "$WORK.expected" <<'X'
+keep
+staged
+branch main
+untracked added.pas
+X
+expect rollback
+rm -f "$WORK.expected"
 echo 'vcs-e2e: OK'

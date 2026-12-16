@@ -17,7 +17,7 @@ uses
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
   bui.widgets.codeedit, bui.widgets.containers,
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
-  hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
+  hx.ui.commit, hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
   hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.core.pixels, bui.core.bytes, bui.graphics.png;
 
@@ -147,6 +147,7 @@ type
     procedure TestBreakpointsAndWatchesSaveAtOnce;
     procedure TestSessionRestoresTheWindowFrame;
     procedure TestSessionRestoresTheBottomHeight;
+    procedure TestSessionRestoresTheCommitMessageHeight;
     { A closed window is freed, with its project, index and editors:
       Open Project in this window opens a new window and closes this one,
       and the old project stayed in memory. }
@@ -185,6 +186,20 @@ type
       editor's, in a tab of its own; a file HEAD does not have says so. }
     procedure TestShowDiff;
     procedure TestShowDiffOfAFileNotInHead;
+    { Commit (Ctrl+K): the Commit tool window lists the changes; Commit
+      saves the editors, then commits the ticked files with the message. }
+    procedure TestCommitToolWindow;
+    { git's refusal (a hook, no identity) shows in the window; the message
+      stays. }
+    procedure TestCommitFailureKeepsTheMessage;
+    { Amend: HEAD's message to edit, and git commit --amend. }
+    procedure TestAmendCommit;
+    { Rollback… asks, then gives the ticked files back as HEAD has them,
+      their editors too. }
+    procedure TestRollbackFromTheCommitWindow;
+    { A double click on a change shows its diff; HEAD's side is empty for
+      a new file. }
+    procedure TestDiffFromTheCommitWindow;
     { Ctrl+D duplicates the line in the editor and shows the diff of the
       file chosen in the Project tree. }
     procedure TestCtrlDByFocus;
@@ -2891,6 +2906,26 @@ begin
   AssertEquals(333, Round(W2.BottomHeight));
 end;
 
+procedure TMainWindowTests.TestSessionRestoresTheCommitMessageHeight;
+var
+  D: TTestDriver;
+  W2: THexagramWindow;
+  D2: TTestDriver;
+begin
+  D := Driver();
+  FWin.RunAction('toolwindow.commit');
+  D.RunFrames(1);
+  FWin.CommitPanel.MessageHeight := 220;
+  D.RunFrames(1);
+  FWin.StoreSession();
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  D2 := TTestDriver.Create(W2, FPlatform);
+  D2.Show();
+  W2.RunAction('toolwindow.commit');
+  D2.RunFrames(1);
+  AssertEquals(220, Round(W2.CommitPanel.MessageHeight));
+end;
+
 procedure TMainWindowTests.TestClosedWindow_IsFreed;
 var
   D: TTestDriver;
@@ -3742,6 +3777,168 @@ begin
   FWin.RunAction('vcs.showDiff');
   AssertTrue('no diff', FWin.Editors.ActiveDiff() = nil);
   AssertTrue(FWin.StatusText(0), Pos('app.tests.pas is not in HEAD', FWin.StatusText(0)) >= 0);
+end;
+
+const
+  CommitApp = '--no-optional-locks -C /w/app commit --only -F - -- src/main/pascal/App.pas';
+
+procedure TMainWindowTests.TestCommitToolWindow;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  R := GitRunner();
+  R.Answer(CommitApp, 0, '[main 1a2b3c4] Use app.util' + #10);
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  AssertFalse(FWin.CommitVisible());
+  { Alt+0 shows it (the golden without the message's focus ring, which
+    meets the divider). }
+  FWin.RunAction('toolwindow.commit');
+  P := FWin.CommitPanel;
+  AssertTrue('the Commit tool window shows', FWin.CommitVisible());
+  AssertEquals(2, P.Paths().Count);
+  AssertEquals('src/main/pascal/App.pas', P.Paths()[0]);
+  AssertEquals('notes.txt', P.Paths()[1]);
+  AssertTrue(P.IsChecked('src/main/pascal/App.pas'));
+  AssertFalse('an unversioned file is not ticked', P.IsChecked('notes.txt'));
+  D.RunFrames(2);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'commit-tool-window', Msg);
+  AssertTrue(Msg, Ok);
+  { Commit… focuses the message. }
+  AssertTrue(FWin.RunAction('vcs.commit'));
+  AssertTrue('still shown', FWin.CommitVisible());
+  AssertTrue('its message has the focus', P.MessageEdit.HasFocus());
+  { An unsaved change goes in: the editors are saved first. }
+  FWin.Editors.Active().Editor.SetCaret(3, 4);
+  FWin.Editors.Active().Editor.InsertText(' { done }');
+  D.TypeText('Use app.util');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertTrue('git commit ran', R.Ran(CommitApp));
+  AssertEquals('the message', 'Use app.util', R.LastInput());
+  AssertFalse('the editor was saved', FWin.Editors.Active().Modified);
+  AssertEquals('program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end. { done }',
+    FFs.ReadText('/w/app/src/main/pascal/App.pas'));
+  AssertEquals('the message is cleared', '', P.Message());
+  AssertTrue(FWin.StatusText(0), Pos('1 file committed: Use app.util', FWin.StatusText(0)) >= 0);
+  { Alt+0 hides it again. }
+  FWin.RunAction('toolwindow.commit');
+  AssertFalse(FWin.CommitVisible());
+  FWin.RunAction('toolwindow.commit');
+  AssertTrue(FWin.CommitVisible());
+end;
+
+procedure TMainWindowTests.TestCommitFailureKeepsTheMessage;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+begin
+  D := Driver();
+  R := GitRunner();
+  R.AnswerError(CommitApp, 128, 'Author identity unknown' + #10 + '*** Please tell me who you are.' + #10);
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.commit');
+  P := FWin.CommitPanel;
+  P.SetMessage('Use app.util');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertTrue(R.Ran(CommitApp));
+  AssertTrue(P.Note(), Pos('Author identity unknown', P.Note()) >= 0);
+  AssertEquals('the message stays', 'Use app.util', P.Message());
+  AssertTrue('Commit can be pressed again', P.CanCommit());
+end;
+
+procedure TMainWindowTests.TestAmendCommit;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  F: string;
+begin
+  D := Driver();
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app log -1 --format=%B HEAD --', 0, 'Use SysUtils' + #10 + #10);
+  R.Answer('--no-optional-locks -C /w/app commit --only -F - --amend --', 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.commit');
+  P := FWin.CommitPanel;
+  for F in P.Paths() do
+    P.SetChecked(F, False);
+  P.SetAmend(True);
+  AssertEquals('HEAD''s message', 'Use SysUtils', P.Message());
+  P.SetMessage('Use SysUtils and app.util');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertTrue(R.Ran('--no-optional-locks -C /w/app commit --only -F - --amend --'));
+  AssertEquals('Use SysUtils and app.util', R.LastInput());
+  AssertFalse('Amend is off again', P.Amend());
+end;
+
+procedure TMainWindowTests.TestRollbackFromTheCommitWindow;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  E: TCodeEditor;
+const
+  Restore = '--no-optional-locks -C /w/app restore --source=HEAD --staged --worktree -- src/main/pascal/App.pas';
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  R := GitRunner();
+  R.Answer(Restore, 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('toolwindow.commit');
+  P := FWin.CommitPanel;
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(3, 4);
+  E.InsertText(' { unsaved }');
+  D.Click(srButton, 'Rollback…');
+  AssertEquals('asked first', 1, FWin.PopupCount());
+  D.Click(srButton, 'Cancel');
+  AssertFalse('nothing rolled back', R.Ran(Restore));
+  D.Click(srButton, 'Rollback…');
+  D.Click(srButton, 'Rollback');
+  WaitForVcs();
+  AssertTrue('git restore ran', R.Ran(Restore));
+  { git wrote the file (here it is unchanged): the editor shows the disk's
+    text, its unsaved change gone. }
+  AssertEquals('end.', E.Line(3));
+  AssertFalse(FWin.Editors.Active().Modified);
+end;
+
+procedure TMainWindowTests.TestDiffFromTheCommitWindow;
+var
+  D: TTestDriver;
+  P: TCommitPanel;
+  V: TDiffViewer;
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/notes.txt', 'remember' + #10);
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  FWin.RunAction('toolwindow.commit');
+  P := FWin.CommitPanel;
+  P.List.Activated.Emit(0);
+  V := FWin.Editors.ActiveDiff();
+  AssertTrue('a diff', V <> nil);
+  AssertEquals('program App;' + #10 + 'uses SysUtils;' + #10 + 'begin' + #10 + 'end.', V.View.Left.Text);
+  AssertEquals('program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.', V.View.Right.Text);
+  P.List.Activated.Emit(1);
+  V := FWin.Editors.ActiveDiff();
+  AssertTrue('a new file''s diff', V <> nil);
+  AssertEquals('', V.View.Left.Text);
+  AssertEquals('remember' + #10, V.View.Right.Text);
 end;
 
 procedure TMainWindowTests.TestCtrlDByFocus;

@@ -24,6 +24,7 @@ type
     Calls: Int;
     constructor Create(AExitCode: Int; const AOutput: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
   end;
 
 implementation
@@ -40,6 +41,11 @@ begin
   LastArgs := JoinArgs(AArgs);
   Calls := Calls + 1;
   Result := Self.Result;
+end;
+
+function TFakeProcessRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+begin
+  Result := Run(AExecutable, AArgs);
 end;
 
 end.

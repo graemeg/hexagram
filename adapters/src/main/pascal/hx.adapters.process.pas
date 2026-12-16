@@ -22,6 +22,7 @@ type
   TLocalProcessRunner = class(IProcessRunner)
   public
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
   end;
 
   TLocalRunningProcess = class(IRunningProcess)
@@ -46,6 +47,11 @@ type
 implementation
 
 function TLocalProcessRunner.Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+begin
+  Result := RunInput(AExecutable, AArgs, '');
+end;
+
+function TLocalProcessRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
 var
   P: TSubprocess;
   I: Int;
@@ -61,6 +67,8 @@ begin
     on X: EProcessStartError do
       raise EProcessError.Create(X.Message);
   end;
+  if AInput <> '' then
+    P.WriteInput(AInput);
   P.CloseInput();
   P.ReadToEnd(O, E);
   Result.Output := O;

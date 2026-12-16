@@ -19,9 +19,13 @@ type
   public
     Answers: TDictionary<string, TProcessResult>;
     Log: TList<string>;
+    { What each RunInput was given, in order. }
+    Inputs: TList<string>;
     constructor Create();
     procedure Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
+    procedure AnswerError(const AArgs: string; AExitCode: Int; const AOutput, AError: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
+    function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
   end;
 
   TGitRepositoryTests = class(TTestCase)
@@ -42,6 +46,19 @@ type
     procedure TestCommits;
     procedure TestCommitFiles;
     procedure TestCommitFilesOfARootCommit;
+    { Only the chosen files are committed, as they are on disk, whatever
+      the index holds (--only); an untracked one is added first, a renamed
+      one takes its original path along; the message goes in on stdin. }
+    procedure TestCommitTheChosenFiles;
+    procedure TestAmendTheMessageAlone;
+    procedure TestNothingToCommitRaises;
+    { A hook's refusal, a missing identity: git's own words. }
+    procedure TestCommitFailureSaysWhatGitSaid;
+    procedure TestHeadMessage;
+    { Files go back to HEAD in the index and on disk; an added file leaves
+      the index and stays on disk; an untracked one is left alone. }
+    procedure TestRollback;
+    procedure TestRollbackFailureRaises;
   end;
 
 implementation
@@ -50,6 +67,23 @@ constructor TScriptedRunner.Create();
 begin
   Answers := TDictionary<string, TProcessResult>.Create();
   Log := TList<string>.Create();
+  Inputs := TList<string>.Create();
+end;
+
+procedure TScriptedRunner.AnswerError(const AArgs: string; AExitCode: Int; const AOutput, AError: string);
+var
+  R: TProcessResult;
+begin
+  R.ExitCode := AExitCode;
+  R.Output := AOutput;
+  R.Error := AError;
+  Answers[AArgs] := R;
+end;
+
+function TScriptedRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+begin
+  Inputs.Add(AInput);
+  Result := Run(AExecutable, AArgs);
 end;
 
 procedure TScriptedRunner.Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
@@ -288,6 +322,148 @@ begin
   F := TGitRepository.Create(R, 'git', '/w/proj').CommitFiles('aaaa', '');
   AssertEquals(1, F.Count);
   AssertTrue(F[0].Kind = cfAdded);
+end;
+
+const
+  GitStatusArgs = '--no-optional-locks -C /w/proj status --porcelain=v2 -z --branch --untracked-files=all';
+  Changed =
+    '# branch.head main' + #0 +
+    '1 .M N... 100644 100644 100644 aaa aaa src/a.pas' + #0 +
+    '1 .D N... 100644 100644 000000 aaa aaa src/e.pas' + #0 +
+    '1 A. N... 000000 100644 100644 000 bbb src/c.pas' + #0 +
+    '2 R. N... 100644 100644 100644 aaa aaa R100 src/new name.pas' + #0 + 'src/old.pas' + #0 +
+    '? notes/n.txt' + #0;
+
+function PathList(const A: array of string): TList<string>;
+var
+  S: string;
+begin
+  Result := TList<string>.Create();
+  for S in A do
+    Result.Add(S);
+end;
+
+procedure TGitRepositoryTests.TestCommitTheChosenFiles;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(GitStatusArgs, 0, Changed);
+  R.Answer('--no-optional-locks -C /w/proj add -- notes/n.txt', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj commit --only -F - -- src/a.pas notes/n.txt src/new name.pas src/old.pas',
+    0, '[main 1a2b3c4] Fix it' + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Commit('Fix it' + #10 + #10 + 'Because.' + #10, PathList(['src/a.pas', 'notes/n.txt', 'src/new name.pas']), False);
+  AssertEquals(3, R.Log.Count);
+  AssertEquals('git ' + GitStatusArgs, R.Log[0]);
+  AssertEquals('git --no-optional-locks -C /w/proj add -- notes/n.txt', R.Log[1]);
+  AssertEquals(1, R.Inputs.Count);
+  AssertEquals('the message on stdin', 'Fix it' + #10 + #10 + 'Because.' + #10, R.Inputs[0]);
+end;
+
+procedure TGitRepositoryTests.TestAmendTheMessageAlone;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(GitStatusArgs, 0, Changed);
+  R.Answer('--no-optional-locks -C /w/proj commit --only -F - --amend --', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Commit('Better words', TList<string>.Create(), True);
+  AssertEquals('git --no-optional-locks -C /w/proj commit --only -F - --amend --', R.Log[R.Log.Count - 1]);
+  AssertEquals('Better words', R.Inputs[0]);
+end;
+
+procedure TGitRepositoryTests.TestNothingToCommitRaises;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Raised: Boolean;
+begin
+  R := TScriptedRunner.Create();
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  Raised := False;
+  try
+    G.Commit('Nothing', TList<string>.Create(), False);
+  except
+    on EVcsError do
+      Raised := True;
+  end;
+  AssertTrue(Raised);
+  AssertEquals('git is not asked', 0, R.Inputs.Count);
+end;
+
+procedure TGitRepositoryTests.TestCommitFailureSaysWhatGitSaid;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Msg: string;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(GitStatusArgs, 0, Changed);
+  R.AnswerError('--no-optional-locks -C /w/proj commit --only -F - -- src/a.pas', 1,
+    'Checking style...' + #10, 'pre-commit: trailing whitespace in src/a.pas' + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  Msg := '';
+  try
+    G.Commit('Fix it', PathList(['src/a.pas']), False);
+  except
+    on E: EVcsError do
+      Msg := E.Message;
+  end;
+  AssertTrue(Msg, Pos('pre-commit: trailing whitespace in src/a.pas', Msg) >= 0);
+  AssertTrue(Msg, Pos('Checking style...', Msg) >= 0);
+end;
+
+procedure TGitRepositoryTests.TestHeadMessage;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj log -1 --format=%B HEAD --', 0, 'Fix it' + #10 + #10 + 'Because.' + #10 + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  AssertEquals('Fix it' + #10 + #10 + 'Because.', G.HeadMessage());
+  AssertEquals('none before the first commit', '', TGitRepository.Create(TScriptedRunner.Create(), 'git', '/w/proj').HeadMessage());
+end;
+
+procedure TGitRepositoryTests.TestRollback;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(GitStatusArgs, 0, Changed);
+  R.Answer('--no-optional-locks -C /w/proj restore --source=HEAD --staged --worktree -- src/a.pas src/e.pas src/old.pas', 0, '');
+  R.Answer('--no-optional-locks -C /w/proj rm --cached --force --quiet -- src/c.pas src/new name.pas', 0, '');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Rollback(PathList(['src/a.pas', 'src/e.pas', 'src/c.pas', 'src/new name.pas', 'notes/n.txt']));
+  AssertEquals(3, R.Log.Count);
+  AssertEquals('git --no-optional-locks -C /w/proj restore --source=HEAD --staged --worktree -- src/a.pas src/e.pas src/old.pas', R.Log[1]);
+  AssertEquals('git --no-optional-locks -C /w/proj rm --cached --force --quiet -- src/c.pas src/new name.pas', R.Log[2]);
+end;
+
+procedure TGitRepositoryTests.TestRollbackFailureRaises;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Msg: string;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer(GitStatusArgs, 0, Changed);
+  R.AnswerError('--no-optional-locks -C /w/proj restore --source=HEAD --staged --worktree -- src/a.pas', 128, '',
+    'fatal: Unable to create index.lock: File exists' + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  Msg := '';
+  try
+    G.Rollback(PathList(['src/a.pas']));
+  except
+    on E: EVcsError do
+      Msg := E.Message;
+  end;
+  AssertTrue(Msg, Pos('index.lock', Msg) >= 0);
 end;
 
 initialization

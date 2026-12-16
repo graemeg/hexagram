@@ -46,6 +46,8 @@ type
     BottomPage: Int;
     { The bottom tool windows' height; 0 for the default. }
     BottomHeight: Float32;
+    { The Commit tool window's message height; 0 for the default. }
+    CommitMessageHeight: Float32;
     { The window's frame when last normal (not maximised): its top-left
       from the primary screen's, and its size; WindowWidth 0 for none. }
     WindowX, WindowY, WindowWidth, WindowHeight: Float32;
@@ -215,6 +217,7 @@ begin
   Result.SideWidth := Num(Root, 'sideWidth', 0);
   Result.BottomPage := Num(Root, 'bottomPage', -1);
   Result.BottomHeight := Num(Root, 'bottomHeight', 0);
+  Result.CommitMessageHeight := Num(Root, 'commitMessageHeight', 0);
   D := Root.Find('window');
   if (D <> nil) and (D.JSONType = jtObject) then
   begin
@@ -272,6 +275,8 @@ begin
   Root.Add('bottomPage', Int64(ASession.BottomPage));
   if ASession.BottomHeight > 0 then
     Root.Add('bottomHeight', Int64(Round(ASession.BottomHeight)));
+  if ASession.CommitMessageHeight > 0 then
+    Root.Add('commitMessageHeight', Int64(Round(ASession.CommitMessageHeight)));
   if ASession.HasWindowFrame() then
   begin
     F := TJSONObject.Create();

@@ -5,9 +5,9 @@
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
-{ A Git working tree, read through the git command line (docs/plan.adoc,
-  "Hexagonal structure": the git CLI, porcelain v2 with -z).  Git runs
-  through IProcessRunner, so tests script its answers.
+{ A Git working tree, read and written through the git command line
+  (docs/plan.adoc, "Hexagonal structure": the git CLI, porcelain v2 with
+  -z).  Git runs through IProcessRunner, so tests script its answers.
 
   Every command but Discover passes --no-optional-locks: the IDE reads
   status in the background, and must not take the index lock a commit in
@@ -29,6 +29,10 @@ type
     FGit: string;
     FRoot: string;
     function Git(const AArgs: array of string): TProcessResult;
+    function GitArgs(const AArgs: array of string): TArgs;
+    { git with APaths after the fixed AArgs (which end in '--'); raises
+      EVcsError, naming AWhat, when it fails. }
+    procedure GitPaths(const AWhat: string; const AArgs: array of string; APaths: TList<string>);
   public
     { AGit: the git executable, a path or a name looked up on PATH. }
     constructor Create(ARunner: IProcessRunner; const AGit, ARoot: string);
@@ -55,6 +59,23 @@ type
     { The files commit AHash changed against its first parent AParent ('':
       a root commit, every file added). }
     function CommitFiles(const AHash, AParent: string): TList<TCommitFile>;
+    { Commit AMessage with the changes of APaths (repository-relative) as
+      their files are now in the working tree, leaving whatever the index
+      holds for other files (git commit --only, IntelliJ IDEA's way).  An
+      untracked path is added first; a renamed file's original path goes
+      along with it.  AAmend replaces HEAD's commit, and APaths may then be
+      empty (the message alone).  The message goes in on stdin.  Raises
+      EVcsError with what git and its hooks said. }
+    procedure Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean);
+    { HEAD's whole message, without trailing blank lines; '' before the
+      first commit. }
+    function HeadMessage(): string;
+    { Give APaths (repository-relative) back as HEAD has them, in the index
+      and the working tree.  A file HEAD does not have (added) leaves the
+      index and stays on disk, unversioned; a renamed one's original comes
+      back and the new one is left unversioned; an untracked one is left
+      alone.  Raises EVcsError when git fails. }
+    procedure Rollback(APaths: TList<string>);
     { APath relative to the root, with '/' separators; '' when outside. }
     function RelativePath(const APath: string): string;
     function AbsolutePath(const ARelPath: string): string;
@@ -73,18 +94,45 @@ begin
   FRoot := ARoot;
 end;
 
-function TGitRepository.Git(const AArgs: array of string): TProcessResult;
+function TGitRepository.GitArgs(const AArgs: array of string): TArgs;
 var
-  A: TArgs;
   I: Int;
 begin
-  SetLength(A, Length(AArgs) + 3);
-  A[0] := '--no-optional-locks';
-  A[1] := '-C';
-  A[2] := FRoot;
+  SetLength(Result, Length(AArgs) + 3);
+  Result[0] := '--no-optional-locks';
+  Result[1] := '-C';
+  Result[2] := FRoot;
   for I := 0 to Length(AArgs) - 1 do
-    A[I + 3] := AArgs[I];
-  Result := FRunner.Run(FGit, A);
+    Result[I + 3] := AArgs[I];
+end;
+
+function TGitRepository.Git(const AArgs: array of string): TProcessResult;
+begin
+  Result := FRunner.Run(FGit, GitArgs(AArgs));
+end;
+
+{ AArgs followed by APaths. }
+function WithPaths(const AArgs: TArgs; APaths: TList<string>): TArgs;
+var
+  I, N: Int;
+begin
+  N := Length(AArgs);
+  SetLength(Result, N + APaths.Count);
+  for I := 0 to N - 1 do
+    Result[I] := AArgs[I];
+  for I := 0 to APaths.Count - 1 do
+    Result[N + I] := APaths[I];
+end;
+
+procedure TGitRepository.GitPaths(const AWhat: string; const AArgs: array of string; APaths: TList<string>);
+var
+  R: TProcessResult;
+begin
+  if APaths.Count = 0 then
+    Exit;
+  R := FRunner.Run(FGit, WithPaths(GitArgs(AArgs), APaths));
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create(AWhat + ' failed: ' + Trim(AllOutput(R)));
 end;
 
 { The index of the last '/' in S; 0 when there is none. }
@@ -216,6 +264,79 @@ begin
   if R.ExitCode <> 0 then
     raise EVcsError.Create('git diff failed: ' + Trim(AllOutput(R)));
   Result := ParseNameStatus(R.Output);
+end;
+
+procedure TGitRepository.Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean);
+var
+  S: TVcsStatus;
+  Added, Paths: TList<string>;
+  P, Original: string;
+  A: TArgs;
+  R: TProcessResult;
+begin
+  if (APaths.Count = 0) and not AAmend then
+    raise EVcsError.Create('No files chosen to commit');
+  S := Status();
+  Added := TList<string>.Create();
+  Paths := TList<string>.Create();
+  for P in APaths do
+  begin
+    if S.StateOf(P) = vfsUntracked then
+      Added.Add(P);
+    Paths.Add(P);
+  end;
+  for P in APaths do
+  begin
+    Original := S.OriginalPath(P);
+    if (Original <> '') and (Paths.IndexOf(Original) < 0) then
+      Paths.Add(Original);
+  end;
+  GitPaths('git add', ['add', '--'], Added);
+  if AAmend then
+    A := GitArgs(['commit', '--only', '-F', '-', '--amend', '--'])
+  else
+    A := GitArgs(['commit', '--only', '-F', '-', '--']);
+  R := FRunner.RunInput(FGit, WithPaths(A, Paths), AMessage);
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create(Trim(AllOutput(R)));
+end;
+
+function TGitRepository.HeadMessage(): string;
+var
+  R: TProcessResult;
+begin
+  R := Git(['log', '-1', '--format=%B', 'HEAD', '--']);
+  if R.ExitCode <> 0 then
+    Exit('');
+  Result := TrimRight(R.Output);
+end;
+
+procedure TGitRepository.Rollback(APaths: TList<string>);
+var
+  S: TVcsStatus;
+  Restore, Unstage: TList<string>;
+  P, Original: string;
+begin
+  S := Status();
+  Restore := TList<string>.Create();
+  Unstage := TList<string>.Create();
+  for P in APaths do
+    case S.StateOf(P) of
+      vfsUntracked, vfsIgnored, vfsUnmodified: ;
+      vfsAdded:
+        Unstage.Add(P);
+      vfsRenamed:
+        begin
+          Unstage.Add(P);
+          Original := S.OriginalPath(P);
+          if Original <> '' then
+            Restore.Add(Original);
+        end;
+    else
+      Restore.Add(P);
+    end;
+  GitPaths('git restore', ['restore', '--source=HEAD', '--staged', '--worktree', '--'], Restore);
+  GitPaths('git rm', ['rm', '--cached', '--force', '--quiet', '--'], Unstage);
 end;
 
 function TGitRepository.RelativePath(const APath: string): string;

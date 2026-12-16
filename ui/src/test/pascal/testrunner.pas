@@ -16,6 +16,7 @@ uses
   hx.ui.projecttree.tests,
   hx.ui.vcs.tests,
   hx.ui.git.tests,
+  hx.ui.commit.tests,
   hx.ui.imageviewer.tests,
   hx.ui.diffviewer.tests,
   hx.ui.editors.tests,

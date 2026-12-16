@@ -26,7 +26,7 @@ uses
   hx.lang.tree, hx.lang.parser, hx.lang.incremental, hx.lang.outline, hx.lang.queries, hx.lang.resolve, hx.lang.lexer, hx.lang.syntax, hx.lang.runmarkers, hx.ui.runconfigdialog,
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
-  hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, bui.core.colour,
+  hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, hx.ui.commit, bui.core.colour,
   hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer;
 
 const
@@ -116,6 +116,7 @@ type
     FStatus: TStatusBar;
     FProjectButton, FFindButton, FBuildButton, FRunButton, FDebugButton, FTestsButton, FProblemsButton: TToolButton;
     FGitButton: TToolButton;
+    FCommitButton: TToolButton;
     FBottom: TTabControl;
     FBuild: TBuildPanel;
     FBuildTool: IBuildTool;
@@ -195,6 +196,11 @@ type
     { The Git tool window's log; HEAD when it was read; a commit to select
       once it is read. }
     FGitLog: TGitLogPanel;
+    { The Commit tool window, beside Project and Structure; a commit is
+      running. }
+    FCommitPage: TVBox;
+    FCommit: TCommitPanel;
+    FCommitting: Boolean;
     FLogHead: string;
     FLogLoading: Boolean;
     FLogWanted: string;
@@ -222,6 +228,17 @@ type
     procedure LogLoaded(AResult: TLogResult);
     procedure LoadCommitFiles(C: TCommit);
     procedure ToggleGitLog();
+    procedure ToggleCommit();
+    { The Commit tool window, its message focused (Commit…). }
+    procedure ShowCommit();
+    procedure DoCommit();
+    procedure CommitDone(AResult: TCommitResult);
+    procedure AskRollback();
+    procedure DoRollback(APaths: TList<string>);
+    { HEAD's text of repository-relative ARelPath (its original's, when
+      renamed; none for a new file) beside the editor's or the disk's
+      (none for a deleted file). }
+    procedure ShowChangeDiff(const ARelPath: string);
     procedure ShowChangePopup(const APath: string; AIndex: Int);
     procedure CloseChangePopup();
     procedure ChangeCommand(const APath: string; ACommand: TChangeCommand);
@@ -578,6 +595,8 @@ type
       (the log read first when it has not been). }
     procedure ShowCommitInLog(const AHash: string);
     property GitLog: TGitLogPanel read FGitLog;
+    property CommitPanel: TCommitPanel read FCommit;
+    function CommitVisible(): Boolean;
     property FindPanel: TFindPanel read FFind;
     property Hierarchy: THierarchyPanel read FHierarchy;
     property ProblemsPanel: TProblemsPanel read FProblemsPanel;
@@ -748,6 +767,10 @@ begin
   FStructureButton.Icon := Icon('structure');
   FStructureButton.IconOnly := True;
   FStructureButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleStructure(); end);
+  FCommitButton := TToolButton.Create(Stripe, 'Commit');
+  FCommitButton.Icon := Icon('commit');
+  FCommitButton.IconOnly := True;
+  FCommitButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ToggleCommit(); end);
   Spacer := TWidget.Create(Stripe);
   Spacer.Layout.Stretch := 1;
   FFindButton := TToolButton.Create(Stripe, 'Find');
@@ -816,6 +839,39 @@ begin
       It := Self.FStructure.ItemAt(ARow);
       if (It <> nil) and (It.Data is TStructureEntry) then
         Self.JumpToOffset(TStructureEntry(It.Data).Offset);
+    end);
+
+  FCommitPage := TVBox.Create(Left);
+  FCommitPage.Layout.Stretch := 1;
+  FCommitPage.Visible := False;
+  Head := TLabel.Create(FCommitPage, 'Commit');
+  Head.TextStyle := tsBodyStrong;
+  Head.Layout.HAlign := alStart;
+  FCommit := TCommitPanel.Create(FCommitPage);
+  FCommit.Layout.Stretch := 1;
+  FCommit.ShowNote('The project is not in a Git working tree');
+  FCommit.AmendMessage := function [Weak Self] (): string
+    begin
+      if (Self = nil) or (Self.FVcs = nil) then
+        Result := ''
+      else
+        Result := Self.FVcs.HeadMessage();
+    end;
+  FCommit.CommitRequested.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.DoCommit();
+    end);
+  FCommit.RollbackRequested.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.AskRollback();
+    end);
+  FCommit.RefreshRequested.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.RefreshVcs();
+    end);
+  FCommit.DiffRequested.Connect(procedure [Weak Self] (ARelPath: string)
+    begin
+      if Self <> nil then Self.ShowChangeDiff(ARelPath);
     end);
 
   FWork := TSplitter.Create(FSide, orVertical);
@@ -4316,6 +4372,7 @@ procedure THexagramWindow.UpdateToolButtons();
 begin
   FProjectButton.Checked := (FSide.Collapsed = scNone) and FProjectPage.Visible;
   FStructureButton.Checked := (FSide.Collapsed = scNone) and FStructurePage.Visible;
+  FCommitButton.Checked := CommitVisible();
   FFindButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 0);
   FBuildButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 1);
   FRunButton.Checked := (FWork.Collapsed = scNone) and (FBottom.Current = 2);
@@ -4329,6 +4386,7 @@ procedure THexagramWindow.ShowSidePage(APage: Int);
 begin
   FProjectPage.Visible := APage = 0;
   FStructurePage.Visible := APage = 1;
+  FCommitPage.Visible := APage = 2;
   FSide.Collapsed := scNone;
   if APage = 1 then
     RefreshStructure();
@@ -4354,6 +4412,33 @@ begin
   else
     ShowSidePage(1);
   UpdateToolButtons();
+end;
+
+function THexagramWindow.CommitVisible(): Boolean;
+begin
+  Result := (FSide.Collapsed = scNone) and FCommitPage.Visible;
+end;
+
+procedure THexagramWindow.ToggleCommit();
+begin
+  if CommitVisible() then
+    FSide.Collapsed := scFirst
+  else
+  begin
+    ShowSidePage(2);
+    RefreshVcs();
+  end;
+  UpdateToolButtons();
+end;
+
+procedure THexagramWindow.ShowCommit();
+begin
+  if not CommitVisible() then
+  begin
+    ShowSidePage(2);
+    RefreshVcs();
+  end;
+  FocusWidget(FCommit.MessageEdit, True);
 end;
 
 function THexagramWindow.StructureVisible(): Boolean;
@@ -6089,6 +6174,14 @@ begin
     begin
       if Self <> nil then Self.ToggleAnnotations();
     end);
+  FActions.Add('toolwindow.commit', 'Commit Tool Window', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ToggleCommit();
+    end);
+  FActions.Add('vcs.commit', 'Commit…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowCommit();
+    end);
   FActions.Add('toolwindow.git', 'Git Tool Window', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ToggleGitLog();
@@ -6619,6 +6712,7 @@ begin
   Sub := M.AddSubMenu('Tool Windows');
   MenuAction(Sub, 'toolwindow.project');
   MenuAction(Sub, 'toolwindow.structure');
+  MenuAction(Sub, 'toolwindow.commit');
   MenuAction(Sub, 'toolwindow.find');
   MenuAction(Sub, 'toolwindow.build');
   MenuAction(Sub, 'toolwindow.run');
@@ -6723,6 +6817,8 @@ begin
   FCatchItem.Checkable := True;
   FCatchItem.Checked := True;
   M := ABar.AddMenu('&Git');
+  MenuAction(M, 'vcs.commit');
+  M.AddSeparator();
   MenuAction(M, 'vcs.annotate');
   MenuAction(M, 'vcs.showDiff');
   MenuAction(M, 'toolwindow.git');
@@ -6881,6 +6977,7 @@ begin
   S.SideWidth := FSide.Position;
   S.BottomPage := BottomToolWindow();
   S.BottomHeight := FWork.SecondPaneSize;
+  S.CommitMessageHeight := FCommit.MessageHeight;
   { The frame: as it is when normal, else as it was. }
   State := Self.PlatformWindow.State();
   if State = wsNormal then
@@ -6962,6 +7059,8 @@ begin
   { Applied at the first layout, when the window's size is known. }
   if S.BottomHeight > 0 then
     FWork.SecondPaneSize := S.BottomHeight;
+  if S.CommitMessageHeight > 0 then
+    FCommit.MessageHeight := S.CommitMessageHeight;
   if (S.BottomPage >= 0) and (S.BottomPage < FBottom.TabCount()) then
     ShowBottom(S.BottomPage);
   for I := 0 to S.Files.Count - 1 do
@@ -6993,7 +7092,15 @@ begin
   FVcsHeads := TDictionary<string, string>.Create();
   Root := TGitRepository.Discover(ARunner, AGit, FProject.ProjectDir);
   if Root <> '' then
+  begin
     FVcs := TGitRepository.Create(ARunner, AGit, Root);
+    FCommit.ShowNote('');
+  end
+  else
+  begin
+    FCommit.SetStatus(nil);
+    FCommit.ShowNote('The project is not in a Git working tree');
+  end;
   RefreshVcs();
 end;
 
@@ -7080,6 +7187,7 @@ begin
   FBranchButton.Text := BranchText(FVcsStatus);
   FBranchButton.Tooltip := BranchTooltip(FVcsStatus);
   FBranchButton.Visible := True;
+  FCommit.SetStatus(FVcsStatus);
   FTree.Recolor();
   for I := 0 to FEditors.TabCount() - 1 do
   begin
@@ -7596,6 +7704,147 @@ begin
     W := W.Parent;
   end;
   CloseBlamePopup();
+end;
+
+{ The Commit tool window (docs/plan.adoc, "Git"): the ticked files are
+  committed as they are on disk, the editors saved first, on a worker
+  thread (hooks may take a while); HEAD moves, so the status, blame and
+  the log are read again. }
+
+procedure THexagramWindow.DoCommit();
+var
+  Repo: TGitRepository;
+  Msg: string;
+  Paths: TList<string>;
+  Amend: Boolean;
+begin
+  if (FVcs = nil) or FCommitting or not FCommit.CanCommit() then
+    Exit;
+  FEditors.SaveAll();
+  Repo := FVcs;
+  Msg := FCommit.Message();
+  Paths := FCommit.CheckedPaths();
+  Amend := FCommit.Amend();
+  FCommitting := True;
+  FCommit.SetBusy(True);
+  FCommit.ShowNote('');
+  FStatus.SetField(0, 'Committing…');
+  RunGit(function [Weak Self] (): TObject
+    begin
+      Result := CommitChanges(Repo, Msg, Paths, Amend);
+    end,
+    procedure [Weak Self] (AResult: TObject)
+    begin
+      if Self <> nil then
+        Self.CommitDone(TCommitResult(AResult));
+    end);
+end;
+
+procedure THexagramWindow.CommitDone(AResult: TCommitResult);
+begin
+  FCommitting := False;
+  FCommit.SetBusy(False);
+  if (AResult = nil) or (AResult.Error <> '') then
+  begin
+    if AResult = nil then
+      FCommit.ShowNote('git commit failed')
+    else
+      FCommit.ShowNote(AResult.Error);
+    FStatus.SetField(0, 'Commit failed');
+  end
+  else
+  begin
+    FCommit.Committed();
+    FStatus.SetField(0, CommittedText(AResult));
+  end;
+  RefreshVcs();
+end;
+
+{ Rollback… asks first, as IntelliJ IDEA does: the changes are lost. }
+procedure THexagramWindow.AskRollback();
+var
+  Paths: TList<string>;
+  Dlg: TDialog;
+  L: TLabel;
+  What: string;
+begin
+  Paths := FCommit.CheckedPaths();
+  if (FVcs = nil) or (Paths.Count = 0) then
+    Exit;
+  if Paths.Count = 1 then
+    What := BaseName(Paths[0])
+  else
+    What := IntToStr(Paths.Count) + ' files';
+  Dlg := TDialog.Create('Rollback Changes');
+  L := TLabel.Create(Dlg.Content(), 'Roll back ' + What + ' to HEAD?' + #10 +
+    'Their changes, saved or not, are lost; added files become unversioned.');
+  L.Layout.HAlign := alStart;
+  Dlg.AddButton('Cancel', drCancel);
+  Dlg.AddButton('Rollback', drYes, True);
+  Dlg.OnResult := procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if (Self <> nil) and (AResult = drYes) then
+        Self.DoRollback(Paths);
+    end;
+  Dlg.ShowIn(Self);
+end;
+
+{ git writes the files; their editors show the disk's text again (Local
+  History keeps what they had unsaved). }
+procedure THexagramWindow.DoRollback(APaths: TList<string>);
+var
+  P: string;
+begin
+  if FVcs = nil then
+    Exit;
+  try
+    FVcs.Rollback(APaths);
+  except
+    on E: EVcsError do
+    begin
+      FCommit.ShowNote(E.Message);
+      FStatus.SetField(0, 'Rollback failed');
+      RefreshVcs();
+      Exit;
+    end;
+  end;
+  for P in APaths do
+    FEditors.ReloadFromDisk(FVcs.AbsolutePath(P));
+  FCommit.ShowNote('');
+  if APaths.Count = 1 then
+    FStatus.SetField(0, BaseName(APaths[0]) + ' rolled back')
+  else
+    FStatus.SetField(0, IntToStr(APaths.Count) + ' files rolled back');
+  RefreshVcs();
+end;
+
+procedure THexagramWindow.ShowChangeDiff(const ARelPath: string);
+var
+  Path, HeadRel, Head, Current: string;
+  D: TEditorDoc;
+begin
+  if FVcs = nil then
+    Exit;
+  Path := FVcs.AbsolutePath(ARelPath);
+  HeadRel := ARelPath;
+  if (FVcsStatus <> nil) and (FVcsStatus.OriginalPath(ARelPath) <> '') then
+    HeadRel := FVcsStatus.OriginalPath(ARelPath);
+  if not FVcs.FileAt('HEAD', HeadRel, Head) then
+    Head := '';
+  Current := '';
+  D := FEditors.DocOf(Path);
+  if D <> nil then
+    Current := D.Editor.Text
+  else if FFs.Exists(Path) then
+  begin
+    try
+      Current := FFs.ReadText(Path);
+    except
+      on E: EFileError do
+        Current := '';
+    end;
+  end;
+  FEditors.OpenDiff('HEAD:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
 end;
 
 procedure THexagramWindow.ToggleGitLog();
