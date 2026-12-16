@@ -1219,6 +1219,39 @@ rollback, Commit tool window with hunk staging, diff viewer, log and file
 history, blame, pull/push/fetch, stash, worktrees, conflict list and
 three-way merge.
 
+What is done is in `docs/progress.adoc`.  Still to do, in no fixed order:
+
+* Branch widget: the drop-down arrow the project selector has, to show
+  that the branch on the toolbar opens a popup.
+* Show History of a file or folder: the Git log of that path only
+  (`git log --follow -- <path>`).  It opens from the Project tree, the
+  editor tab and the Git menu.
+* Delete a remote branch from the Branches popup
+  (`git push <remote> --delete <branch>`).
+* Tags:
+** create one, lightweight or annotated, at HEAD or at a commit chosen in
+   the log;
+** push one tag (`git push <remote> <tag>`) or all of them
+   (`git push <remote> --tags`).
+* Clone: a new project from a repository.  The dialog asks for the remote
+  URL and the local directory, and offers a shallow clone of the last N
+  commits (`--depth N`).  The clone then opens as a project.
+* Worktrees: list, create (on a new or an existing branch), open in a new
+  window, remove.
+* Merge a branch into the current one, with the conflict list and
+  three-way merge.  Update Project can then offer merge and rebase as well
+  as `--ff-only`.
+* Rebase the current branch onto another.  Conflicts are handled as for a
+  merge; an interactive rebase comes later.
+* Patches:
+** Create Patch from changes (`git diff`) or from commits
+   (`git format-patch`);
+** Apply Patch from a file (`git apply`, `git am`).
+* Stash:
+** stash the changes, with a message, and the untracked files if asked;
+** list the stashes;
+** pop, apply or drop one.
+
 === Phase 7: other file types
 
 Scope: file-type registry entries for XML (with `project.xml` awareness),
