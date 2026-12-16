@@ -275,6 +275,7 @@ type
     procedure ChangeTexts(const ARelPath: string; out AHead, ACurrent: string);
     procedure ShowChangeBoxes(V: TDiffViewer; const ARelPath, AHead, ACurrent: string);
     procedure RefreshChangeDiffs();
+    procedure RetickChangeDiffs();
     procedure ChangeBoxToggled(const ARelPath: string; AKeys: TList<string>; AView: TDiffView; AIndex: Int);
     procedure ShowChangePopup(const APath: string; AIndex: Int);
     procedure CloseChangePopup();
@@ -7896,6 +7897,7 @@ begin
   else
   begin
     FCommit.Committed();
+    RetickChangeDiffs();
     FStatus.SetField(0, CommittedText(AResult));
     if FSettings.CommitMessageHistory then
     begin
@@ -8417,6 +8419,28 @@ begin
     ChangeTexts(Rel, Head, Current);
     V.ShowTexts(V.Path, 'HEAD', Head, 'Your version', Current);
     ShowChangeBoxes(V, Rel, Head, Current);
+  end;
+end;
+
+{ The Commit tool window's choices changed (a commit took them): the
+  diffs opened from it tick their changes as it now says.  A refresh may
+  already show the new HEAD, read before the commit reported. }
+procedure THexagramWindow.RetickChangeDiffs();
+var
+  I: Int;
+  V: TDiffViewer;
+  Rel: string;
+begin
+  if FVcs = nil then
+    Exit;
+  for I := 0 to FEditors.TabCount() - 1 do
+  begin
+    V := FEditors.DiffAt(I);
+    if (V = nil) or (Pos('commit:', V.Key) <> 0) then
+      continue;
+    Rel := FVcs.RelativePath(V.Path);
+    if Rel <> '' then
+      ShowChangeBoxes(V, Rel, V.View.Left.Text, V.View.Right.Text);
   end;
 end;
 

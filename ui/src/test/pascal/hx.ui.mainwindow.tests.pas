@@ -205,6 +205,9 @@ type
       the new HEAD: the change committed is gone, those left are ticked
       again, and the tab in front stays in front. }
     procedure TestCommitDiffFollowsTheCommit;
+    { The status refresh can see the new HEAD before the commit's own
+      result arrives: the diff is ticked again all the same. }
+    procedure TestCommitDiffTicksAgainWhenHeadMovesFirst;
     { Push… (Ctrl+Shift+K): the commits the upstream lacks, then git push
       on a worker thread; what was pushed in the status bar. }
     procedure TestPush;
@@ -4062,6 +4065,50 @@ begin
   AssertEquals('the change left', 1, V.View.BlockCount());
   AssertTrue('ticked again', V.View.BlockIncluded(0));
   AssertTrue('the file goes in again', P.IsChecked(App));
+end;
+
+procedure TMainWindowTests.TestCommitDiffTicksAgainWhenHeadMovesFirst;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  V: TDiffViewer;
+const
+  App = 'src/main/pascal/App.pas';
+  Committed = 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + 'end.';
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/App.pas',
+    'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + '  Run();' + #10 + 'end.');
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app rev-parse --absolute-git-dir', 0, '/w/app/.git' + #10);
+  R.Answer('--no-optional-locks -C /w/app read-tree HEAD', 0, '');
+  R.Answer('--no-optional-locks -C /w/app hash-object -w --stdin --path=' + App, 0, 'cccc' + #10);
+  R.Answer('--no-optional-locks -C /w/app ls-files -s -- ' + App, 0, '100644 a 0' + #9 + App + #10);
+  R.Answer('--no-optional-locks -C /w/app update-index --add --cacheinfo 100644,cccc,' + App, 0, '');
+  R.Answer('--no-optional-locks -C /w/app commit -F -', 0, '');
+  R.Answer('--no-optional-locks -C /w/app reset -q -- ' + App, 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('toolwindow.commit');
+  P := FWin.CommitPanel;
+  P.List.Activated.Emit(0);
+  V := FWin.Editors.ActiveDiff();
+  V.View.ToggleBlock(1);
+  { A refresh reads the new HEAD while the commit has yet to report. }
+  R.Answer('--no-optional-locks -C /w/app show HEAD:' + App, 0, Committed);
+  R.Answer('--no-optional-locks -C /w/app status --porcelain=v2 -z --branch --untracked-files=all', 0,
+    '# branch.oid 6e34483bb0' + #0 + '# branch.head main' + #0 + '# branch.upstream github/main' + #0 +
+    '# branch.ab +2 -0' + #0 + '1 .M N... 100644 100644 100644 a a ' + App + #0);
+  FWin.CommitPanel.RefreshRequested.Emit();
+  WaitForVcs();
+  AssertEquals('the new HEAD', Committed, V.View.Left.Text);
+  P.SetMessage('Use app.util');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertTrue(P.Note(), R.Ran('GIT_INDEX_FILE=/w/app/.git/hexagram-commit-index --no-optional-locks -C /w/app commit -F -'));
+  AssertEquals('the change left', 1, V.View.BlockCount());
+  AssertTrue('ticked again', V.View.BlockIncluded(0));
 end;
 
 const
