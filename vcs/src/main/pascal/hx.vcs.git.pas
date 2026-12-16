@@ -40,6 +40,9 @@ type
     { The text of the file at repository-relative ARelPath in HEAD; False
       (and '') when HEAD has no such file. }
     function HeadContent(const ARelPath: string; out AText: string): Boolean;
+    { The text of the file at repository-relative ARelPath in revision ARev
+      (a hash, a ref); False (and '') when ARev has no such file. }
+    function FileAt(const ARev, ARelPath: string; out AText: string): Boolean;
     { Who last changed each line of the file at repository-relative
       ARelPath as HEAD has it.  Raises EVcsError when git fails (HEAD has
       no such file). }
@@ -144,11 +147,16 @@ begin
 end;
 
 function TGitRepository.HeadContent(const ARelPath: string; out AText: string): Boolean;
+begin
+  Result := FileAt('HEAD', ARelPath, AText);
+end;
+
+function TGitRepository.FileAt(const ARev, ARelPath: string; out AText: string): Boolean;
 var
   R: TProcessResult;
 begin
   AText := '';
-  R := Git(['show', 'HEAD:' + ARelPath]);
+  R := Git(['show', ARev + ':' + ARelPath]);
   Result := R.ExitCode = 0;
   if Result then
     AText := R.Output;

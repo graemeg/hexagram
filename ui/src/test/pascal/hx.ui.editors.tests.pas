@@ -59,6 +59,10 @@ type
     procedure TestAnImageOpensInAViewer;
     procedure TestImageTabsAmongEditors;
     procedure TestAnImageReloadsWhenChangedOnDisk;
+    { A comparison opens in a tab of its own, one a key: opening it again
+      shows the new texts in the same tab; the file itself opens in an
+      editor beside it. }
+    procedure TestADiffOpensInATab;
   end;
 
 implementation
@@ -540,6 +544,35 @@ begin
   AssertTrue('read again', FArea.ActiveImage().Problem() <> '');
   FArea.CloseDoc(0);
   AssertTrue('closing stops watching', WatchedSoon('/p/res/grid.hvif', False));
+end;
+
+procedure TEditorAreaTests.TestADiffOpensInATab;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FArea.OpenDiff('HEAD:/p/a.pas', 'a.pas (HEAD)', '/p/a.pas', 'HEAD', 'unit a;' + #10, 'Your version', 'unit b;' + #10);
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srTab, 'a.pas (HEAD)'));
+  AssertEquals(1, FArea.TabCount());
+  AssertTrue('no text editor', FArea.Active() = nil);
+  AssertTrue('no picture', FArea.ActiveImage() = nil);
+  AssertTrue(FArea.ActiveDiff() <> nil);
+  AssertEquals('no file of its own', '', FArea.TabPath(0));
+  AssertEquals('unit a;' + #10, FArea.ActiveDiff().View.Left.Text);
+  AssertEquals('1 difference', FArea.ActiveDiff().Summary());
+  AssertTrue(D.Exists(srButton, 'Next Difference'));
+  FArea.OpenDiff('HEAD:/p/a.pas', 'a.pas (HEAD)', '/p/a.pas', 'HEAD', 'unit a;' + #10, 'Your version', 'unit a;' + #10);
+  AssertEquals('the same tab', 1, FArea.TabCount());
+  AssertEquals('No differences', FArea.ActiveDiff().Summary());
+  AssertTrue(FArea.Open('/p/a.pas'));
+  AssertEquals('the file beside it', 2, FArea.TabCount());
+  AssertTrue(FArea.Active() <> nil);
+  FArea.Tabs.Current := 0;
+  AssertTrue(FArea.ActiveDiff() <> nil);
+  FArea.CloseDoc(0);
+  AssertEquals(1, FArea.TabCount());
+  AssertEquals('/p/a.pas', FArea.TabPath(0));
 end;
 
 initialization

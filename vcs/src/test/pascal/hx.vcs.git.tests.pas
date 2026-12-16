@@ -33,6 +33,8 @@ type
     procedure TestStatusFailureRaises;
     procedure TestHeadContent;
     procedure TestHeadContentOfANewFile;
+    { A file's text in any revision (a commit's, its parent's). }
+    procedure TestFileAt;
     procedure TestRelativePath;
     procedure TestBlame;
     procedure TestBlameFailureRaises;
@@ -166,6 +168,22 @@ begin
   G := TGitRepository.Create(R, 'git', '/w/proj');
   Text := 'stale';
   AssertFalse(G.HeadContent('src/new.pas', Text));
+  AssertEquals('', Text);
+end;
+
+procedure TGitRepositoryTests.TestFileAt;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Text: string;
+begin
+  R := TScriptedRunner.Create();
+  R.Answer('--no-optional-locks -C /w/proj show 3f2a9c1:src/a.pas', 0, 'then' + #10);
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  AssertTrue(G.FileAt('3f2a9c1', 'src/a.pas', Text));
+  AssertEquals('then' + #10, Text);
+  Text := 'stale';
+  AssertFalse('not in that revision', G.FileAt('3f2a9c1', 'src/b.pas', Text));
   AssertEquals('', Text);
 end;
 

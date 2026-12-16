@@ -17,6 +17,7 @@ uses
   hx.ui.vcs.tests,
   hx.ui.git.tests,
   hx.ui.imageviewer.tests,
+  hx.ui.diffviewer.tests,
   hx.ui.editors.tests,
   hx.ui.mainwindow.tests,
   hx.ui.findbar.tests,

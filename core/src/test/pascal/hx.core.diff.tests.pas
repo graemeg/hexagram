@@ -27,6 +27,14 @@ type
     procedure TestRandomScriptsRebuildAndAreMinimal;
     procedure TestWords;
     procedure TestUnified;
+    { Side by side: runs of deleted and inserted lines joined into one
+      hunk, each a change, an insertion or a deletion. }
+    procedure TestSideBySideHunks;
+    procedure TestSideBySideOfEqualTexts;
+    { Within a changed hunk, the words that differ on each side, by line
+      and column; none for an insertion or a deletion. }
+    procedure TestSideBySideWords;
+    procedure TestSideBySideWordsAcrossLines;
   end;
 
 implementation
@@ -235,6 +243,74 @@ begin
     ' line 11' + #10 + ' line 12' + #10 + ' line 13' + #10 + '-line 14' + #10 + '+also' + #10 + ' line 15' + #10,
     UnifiedDiff('a', 'b', Old, New_, 3));
   AssertEquals('no changes, no output', '', UnifiedDiff('a', 'b', Old, Old, 3));
+end;
+
+procedure TDiffTests.TestSideBySideHunks;
+var
+  S: TSideBySide;
+begin
+  S := SideBySide('a' + #10 + 'b' + #10 + 'c' + #10 + 'd' + #10 + 'e' + #10 + 'f' + #10,
+    'a' + #10 + 'B' + #10 + 'c' + #10 + 'x' + #10 + 'y' + #10 + 'd' + #10 + 'f' + #10);
+  AssertEquals('hunks', 3, S.Hunks.Count);
+  AssertEquals('changed old', 1, S.Hunks[0].OldLine);
+  AssertEquals('changed old count', 1, S.Hunks[0].OldCount);
+  AssertEquals('changed new', 1, S.Hunks[0].NewLine);
+  AssertEquals('changed new count', 1, S.Hunks[0].NewCount);
+  AssertEquals('inserted at', 3, S.Hunks[1].OldLine);
+  AssertEquals('inserted none old', 0, S.Hunks[1].OldCount);
+  AssertEquals('inserted new', 3, S.Hunks[1].NewLine);
+  AssertEquals('inserted two', 2, S.Hunks[1].NewCount);
+  AssertEquals('deleted old', 4, S.Hunks[2].OldLine);
+  AssertEquals('deleted one', 1, S.Hunks[2].OldCount);
+  AssertEquals('deleted before', 6, S.Hunks[2].NewLine);
+  AssertEquals('deleted none new', 0, S.Hunks[2].NewCount);
+  AssertEquals('b to B', 1, S.OldWords.Count);
+  AssertEquals('no words of an insertion or deletion', 1, S.NewWords.Count);
+end;
+
+procedure TDiffTests.TestSideBySideOfEqualTexts;
+var
+  S: TSideBySide;
+begin
+  S := SideBySide('a' + #10 + 'b', 'a' + #10 + 'b');
+  AssertEquals(0, S.Hunks.Count);
+  AssertEquals(0, S.OldWords.Count);
+  S := SideBySide('', 'a' + #10);
+  AssertEquals('all inserted', 1, S.Hunks.Count);
+  AssertEquals(0, S.Hunks[0].OldCount);
+  AssertEquals(1, S.Hunks[0].NewCount);
+end;
+
+procedure TDiffTests.TestSideBySideWords;
+var
+  S: TSideBySide;
+begin
+  S := SideBySide('begin' + #10 + '  x := Foo(1);' + #10 + 'end.', 'begin' + #10 + '  x := Bar(1, 2);' + #10 + 'end.');
+  AssertEquals(1, S.Hunks.Count);
+  AssertEquals('old words', 1, S.OldWords.Count);
+  AssertEquals(1, S.OldWords[0].Line);
+  AssertEquals(7, S.OldWords[0].Col);
+  AssertEquals(3, S.OldWords[0].Length);
+  AssertEquals('new words: Bar and the second argument', 2, S.NewWords.Count);
+  AssertEquals(7, S.NewWords[0].Col);
+  AssertEquals(3, S.NewWords[0].Length);
+  AssertEquals(12, S.NewWords[1].Col);
+  AssertEquals(3, S.NewWords[1].Length);
+end;
+
+procedure TDiffTests.TestSideBySideWordsAcrossLines;
+var
+  S: TSideBySide;
+begin
+  S := SideBySide('a b' + #10 + 'c d' + #10, 'a B' + #10 + 'c D' + #10);
+  AssertEquals(1, S.Hunks.Count);
+  AssertEquals(2, S.OldWords.Count);
+  AssertEquals(0, S.OldWords[0].Line);
+  AssertEquals(2, S.OldWords[0].Col);
+  AssertEquals(1, S.OldWords[1].Line);
+  AssertEquals(2, S.OldWords[1].Col);
+  AssertEquals(1, S.NewWords[1].Line);
+  AssertEquals(1, S.NewWords[1].Length);
 end;
 
 initialization

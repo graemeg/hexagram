@@ -24,7 +24,7 @@ uses
   bui.core.signals, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.containers, bui.widgets.codeedit,
   bui.widgets.dialogs,
-  hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner, hx.ui.imageviewer;
+  hx.core.files, hx.ui.findbar, hx.ui.diskwatch, hx.ui.banner, hx.ui.imageviewer, hx.ui.diffviewer;
 
 type
   TEditorDoc = class
@@ -49,7 +49,7 @@ type
   TEditorArea = class(TVBox)
   private
     FTabs: TTabControl;
-    { One a tab: a TEditorDoc or a TImageViewer. }
+    { One a tab: a TEditorDoc, a TImageViewer or a TDiffViewer. }
     FPages: TList<TObject>;
     FFs: IFileSystem;
     FReadOnly: TReadOnlyQuery;
@@ -96,9 +96,14 @@ type
     function Active(): TEditorDoc;
     { The current tab's image viewer, or nil. }
     function ActiveImage(): TImageViewer;
+    { The current tab's comparison, or nil. }
+    function ActiveDiff(): TDiffViewer;
+    { Show AOldText beside ANewText (versions of APath) in a tab titled
+      ATitle, the one already showing AKey's comparison or a new one. }
+    function OpenDiff(const AKey, ATitle, APath, AOldTitle, AOldText, ANewTitle, ANewText: string): TDiffViewer;
     function ActiveIndex(): Int;
     function TabCount(): Int;
-    { The file tab AIndex shows. }
+    { The file tab AIndex shows; '' for a comparison's tab. }
     function TabPath(AIndex: Int): string;
     { Tab AIndex's editor; nil for a picture's tab. }
     function Doc(AIndex: Int): TEditorDoc;
@@ -397,6 +402,41 @@ begin
   Result := TImageViewer(FPages[I]);
 end;
 
+function TEditorArea.ActiveDiff(): TDiffViewer;
+var
+  I: Int;
+begin
+  I := FTabs.Current;
+  if (I < 0) or (I >= FPages.Count) or not (FPages[I] is TDiffViewer) then
+    Exit(nil);
+  Result := TDiffViewer(FPages[I]);
+end;
+
+function TEditorArea.OpenDiff(const AKey, ATitle, APath, AOldTitle, AOldText, ANewTitle, ANewText: string): TDiffViewer;
+var
+  I: Int;
+begin
+  Result := nil;
+  for I := 0 to FPages.Count - 1 do
+    if (FPages[I] is TDiffViewer) and (TDiffViewer(FPages[I]).Key = AKey) then
+    begin
+      Result := TDiffViewer(FPages[I]);
+      FTabs.Current := I;
+      Break;
+    end;
+  if Result = nil then
+  begin
+    Result := TDiffViewer.Create(nil, AKey);
+    FPages.Add(Result);
+    FTabs.AddTab(ATitle, Result);
+    FTabs.Current := FPages.Count - 1;
+  end;
+  Result.ShowTexts(APath, AOldTitle, AOldText, ANewTitle, ANewText);
+  ActiveChanged.Emit();
+  if Window() <> nil then
+    Window().FocusWidget(Result.View.Right, False);
+end;
+
 function TEditorArea.ActiveIndex(): Int;
 begin
   Result := FTabs.Current;
@@ -411,8 +451,10 @@ function TEditorArea.TabPath(AIndex: Int): string;
 begin
   if FPages[AIndex] is TEditorDoc then
     Result := TEditorDoc(FPages[AIndex]).Path
+  else if FPages[AIndex] is TImageViewer then
+    Result := TImageViewer(FPages[AIndex]).Path
   else
-    Result := TImageViewer(FPages[AIndex]).Path;
+    Result := '';
 end;
 
 function TEditorArea.Doc(AIndex: Int): TEditorDoc;

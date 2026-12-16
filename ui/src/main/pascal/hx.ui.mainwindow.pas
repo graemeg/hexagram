@@ -27,7 +27,7 @@ uses
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
   hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, bui.core.colour,
-  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog;
+  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer;
 
 const
   { The Git tool window's page among the bottom tool windows. }
@@ -200,6 +200,16 @@ type
     FLogWanted: string;
     procedure RunGit(AWork: TGitWork; ADone: TGitResultProc);
     procedure ToggleAnnotations();
+    { What the commit selected in the Git log changed in ARelPath: its
+      parent's text beside its own. }
+    procedure ShowCommitDiff(const ARelPath: string);
+    { HEAD's text of the file chosen in the Project tree (when it has the
+      focus) or the active editor's, beside the editor's or the disk's. }
+    procedure ShowDiff();
+    { The diff viewer with the focus, or nil. }
+    function FocusedDiff(): TDiffViewer;
+    { A document's editor has the focus. }
+    function DocEditorFocused(): Boolean;
     procedure Annotate(const APath: string);
     procedure AnnotationsDone(const APath: string; AResult: TBlameResult);
     procedure ApplyAnnotations(const APath: string);
@@ -903,16 +913,9 @@ begin
       if (Self <> nil) and (C <> nil) then Self.LoadCommitFiles(C);
     end);
   FGitLog.FileActivated.Connect(procedure [Weak Self] (ARelPath: string)
-    var
-      P: string;
     begin
-      if (Self = nil) or (Self.FVcs = nil) then
-        Exit;
-      P := Self.FVcs.AbsolutePath(ARelPath);
-      if Self.FFs.Exists(P) then
-        Self.Jump(P, -1, 0)
-      else
-        Self.FStatus.SetField(0, ARelPath + ' is not in the working tree');
+      if Self <> nil then
+        Self.ShowCommitDiff(ARelPath);
     end);
   FProblemsPanel.ProblemActivated.Connect(procedure [Weak Self] (AProblem: TDiagnostic)
     begin
@@ -6015,10 +6018,14 @@ begin
     begin
       if Self <> nil then Self.CommentBlock();
     end);
+  { Ctrl+D: in the editor, as here; elsewhere Show Diff. }
   FActions.Add('code.duplicateLine', 'Duplicate Line or Selection', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.EditLines(0);
-    end);
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and Self.DocEditorFocused();
+    end;
   FActions.Add('code.deleteLine', 'Delete Line', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.EditLines(1);
@@ -6059,6 +6066,25 @@ begin
     begin
       if Self <> nil then Self.GoToChange(False);
     end);
+  FActions.Add('vcs.showDiff', 'Show Diff', procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.ShowDiff();
+    end);
+  { F7 and Shift+F7 in a diff; Step Into and Smart Step Into elsewhere. }
+  FActions.Add('diff.nextDifference', 'Next Difference', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FocusedDiff() <> nil) then Self.FocusedDiff().NextDifference();
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and (Self.FocusedDiff() <> nil);
+    end;
+  FActions.Add('diff.prevDifference', 'Previous Difference', procedure [Weak Self] ()
+    begin
+      if (Self <> nil) and (Self.FocusedDiff() <> nil) then Self.FocusedDiff().PreviousDifference();
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and (Self.FocusedDiff() <> nil);
+    end;
   FActions.Add('vcs.annotate', 'Annotate with Git Blame', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ToggleAnnotations();
@@ -6443,7 +6469,10 @@ begin
   FActions.Add('debug.stepInto', 'Step Into', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FDebug.StepIn();
-    end);
+    end).Applies := function [Weak Self] (): Boolean
+    begin
+      Result := (Self <> nil) and (Self.FocusedDiff() = nil);
+    end;
   FActions.Add('debug.stepOut', 'Step Out', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.FDebug.StepOut();
@@ -6695,6 +6724,7 @@ begin
   FCatchItem.Checked := True;
   M := ABar.AddMenu('&Git');
   MenuAction(M, 'vcs.annotate');
+  MenuAction(M, 'vcs.showDiff');
   MenuAction(M, 'toolwindow.git');
   M.AddSeparator();
   MenuAction(M, 'vcs.rollback');
@@ -6817,7 +6847,7 @@ end;
 procedure THexagramWindow.StoreSession();
 var
   S: TSession;
-  I, L: Int;
+  I, L, Kept: Int;
   D: TEditorDoc;
   P: string;
   State: TWindowState;
@@ -6825,9 +6855,17 @@ begin
   S := TSession.Create();
   S.Keymap := FKeymapId;
   S.RunConfig := FLastRun;
-  S.Active := FEditors.ActiveIndex();
+  { A comparison's tab is not kept: the active tab is counted among the
+    files' tabs. }
+  S.Active := -1;
+  Kept := 0;
   for I := 0 to FEditors.TabCount() - 1 do
   begin
+    if FEditors.TabPath(I) = '' then
+      Continue;
+    if I = FEditors.ActiveIndex() then
+      S.Active := Kept;
+    Kept := Kept + 1;
     D := FEditors.Doc(I);
     if D <> nil then
       S.AddFile(D.Path, D.Editor.Caret.Line, D.Editor.Caret.Col)
@@ -6984,7 +7022,8 @@ begin
   FVcsAgain := False;
   Paths := TList<string>.Create();
   for I := 0 to FEditors.TabCount() - 1 do
-    Paths.Add(FEditors.TabPath(I));
+    if FEditors.TabPath(I) <> '' then
+      Paths.Add(FEditors.TabPath(I));
   FVcsJob := TVcsJob.Create(FVcs, Paths, Backend(),
     procedure [Weak Self] (ASnapshot: TVcsSnapshot)
     begin
@@ -7229,6 +7268,97 @@ end;
 
 { Annotate with Git Blame (docs/plan.adoc, "Git"): on, the active file's
   lines get their commit's date and author in the gutter; off again. }
+function THexagramWindow.FocusedDiff(): TDiffViewer;
+var
+  W: TWidget;
+begin
+  W := Focus;
+  while W <> nil do
+  begin
+    if W is TDiffViewer then
+      Exit(TDiffViewer(W));
+    W := W.Parent;
+  end;
+  Result := nil;
+end;
+
+function THexagramWindow.DocEditorFocused(): Boolean;
+var
+  D: TEditorDoc;
+begin
+  D := FEditors.Active();
+  Result := (D <> nil) and D.Editor.HasFocus();
+end;
+
+procedure THexagramWindow.ShowCommitDiff(const ARelPath: string);
+var
+  C: TCommit;
+  Parent, OldText, NewText, OldTitle: string;
+  HasOld, HasNew: Boolean;
+begin
+  C := FGitLog.Selected();
+  if (FVcs = nil) or (C = nil) then
+    Exit;
+  Parent := '';
+  if C.Parents.Count > 0 then
+    Parent := C.Parents[0];
+  OldText := '';
+  HasOld := (Parent <> '') and FVcs.FileAt(Parent, ARelPath, OldText);
+  HasNew := FVcs.FileAt(C.Hash, ARelPath, NewText);
+  if not HasOld and not HasNew then
+  begin
+    FStatus.SetField(0, ARelPath + ' could not be read from Git');
+    Exit;
+  end;
+  if Parent <> '' then
+    OldTitle := Copy(Parent, 0, 8)
+  else
+    OldTitle := '';
+  FEditors.OpenDiff(C.Hash + ':' + ARelPath, BaseName(ARelPath) + ' (' + C.ShortHash() + ')',
+    FVcs.AbsolutePath(ARelPath), OldTitle, OldText, C.ShortHash(), NewText);
+end;
+
+procedure THexagramWindow.ShowDiff();
+var
+  D: TEditorDoc;
+  Path, Rel, Head, Current: string;
+begin
+  Path := '';
+  if FTree.HasFocus() then
+    Path := FTree.PathOfRow(FTree.CurrentRow())
+  else if FEditors.Active() <> nil then
+    Path := FEditors.Active().Path;
+  if Path = '' then
+    Exit;
+  if FVcs = nil then
+  begin
+    FStatus.SetField(0, 'The project is not in a Git working tree');
+    Exit;
+  end;
+  Rel := FVcs.RelativePath(Path);
+  if (Rel = '') or not FVcs.FileAt('HEAD', Rel, Head) then
+  begin
+    FStatus.SetField(0, BaseName(Path) + ' is not in HEAD');
+    Exit;
+  end;
+  D := FEditors.DocOf(Path);
+  if D <> nil then
+    Current := D.Editor.Text
+  else
+  begin
+    try
+      Current := FFs.ReadText(Path);
+    except
+      on E: EFileError do
+      begin
+        FStatus.SetField(0, BaseName(Path) + ' cannot be read');
+        Exit;
+      end;
+    end;
+  end;
+  FEditors.OpenDiff('HEAD:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
+end;
+
 procedure THexagramWindow.ToggleAnnotations();
 var
   D: TEditorDoc;

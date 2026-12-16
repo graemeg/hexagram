@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, bui.core.pixels, bui.core.bytes, bui.graphics.png;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.core.pixels, bui.core.bytes, bui.graphics.png;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -180,6 +180,15 @@ type
     procedure TestBlamePopupOpensTheCommitInTheLog;
     procedure TestAnnotateAFileGitCannotBlame;
     procedure TestGitToolWindow;
+    { Git > Show Diff (Ctrl+D outside the editor): HEAD's text beside the
+      editor's, in a tab of its own; a file HEAD does not have says so. }
+    procedure TestShowDiff;
+    procedure TestShowDiffOfAFileNotInHead;
+    { Ctrl+D duplicates the line in the editor and shows the diff of the
+      file chosen in the Project tree. }
+    procedure TestCtrlDByFocus;
+    { F7 and Shift+F7 in a diff go to its next and previous difference. }
+    procedure TestF7InADiff;
   end;
 
 implementation
@@ -3349,6 +3358,10 @@ begin
     GitShaA + ' ' + GitShaB + ' --', 0, LogRecordA() + LogRecordB());
   Result.Answer('--no-optional-locks -C /w/app log --date-order --date=raw -n 2000 ' + LogFormat +
     ' --branches --remotes --tags HEAD --', 0, LogRecordA() + LogRecordB());
+  Result.Answer('--no-optional-locks -C /w/app show ' + GitShaB + ':src/main/pascal/App.pas', 0,
+    'program App;' + #10 + 'begin' + #10 + 'end.');
+  Result.Answer('--no-optional-locks -C /w/app show ' + GitShaA + ':src/main/pascal/App.pas', 0,
+    'program App;' + #10 + 'uses SysUtils;' + #10 + 'begin' + #10 + 'end.');
   Result.Answer('--no-optional-locks -C /w/app diff --name-status -z -M ' + GitShaB + ' ' + GitShaA + ' --', 0,
     'M' + #0 + 'src/main/pascal/App.pas' + #0);
   Result.Answer('--no-optional-locks -C /w/app diff-tree --root -r --no-commit-id --name-status -z -M ' + GitShaB +
@@ -3612,19 +3625,108 @@ begin
   FWin.GitLog.List.SelectRow(1);
   WaitForVcs();
   AssertEquals(2, FWin.GitLog.Files.Count());
-  { A file opens; one no longer in the working tree says so. }
+  { A file activated shows what the commit changed in it: a root commit's
+    against nothing. }
   FWin.GitLog.Files.Activated.Emit(0);
-  AssertEquals('/w/app/src/main/pascal/App.pas', FWin.Editors.Active().Path);
-  FWin.GitLog.Files.Activated.Emit(1);
-  AssertTrue(FWin.StatusText(0), Pos('gone.pas is not in the working tree', FWin.StatusText(0)) >= 0);
+  AssertTrue('a diff', FWin.Editors.ActiveDiff() <> nil);
+  AssertEquals('App.pas (b2b2b2b2)', FWin.Editors.Tabs.Title(FWin.Editors.ActiveIndex()));
+  AssertEquals('nothing before a root commit', '', FWin.Editors.ActiveDiff().View.Left.Text);
+  AssertEquals('program App;' + #10 + 'begin' + #10 + 'end.', FWin.Editors.ActiveDiff().View.Right.Text);
+  AssertEquals('b2b2b2b2', FWin.Editors.ActiveDiff().View.RightTitle);
+  { A commit with a parent: the parent's text beside the commit's. }
   FWin.GitLog.List.SelectRow(0);
   WaitForVcs();
+  FWin.GitLog.Files.Activated.Emit(0);
+  AssertEquals('b2b2b2b2', FWin.Editors.ActiveDiff().View.LeftTitle);
+  AssertEquals('a1a1a1a1', FWin.Editors.ActiveDiff().View.RightTitle);
+  AssertEquals('program App;' + #10 + 'begin' + #10 + 'end.', FWin.Editors.ActiveDiff().View.Left.Text);
+  AssertEquals(1, FWin.Editors.ActiveDiff().View.BlockCount());
+  AssertEquals('a tab a commit', 2, FWin.Editors.TabCount());
   D.RunFrames(2);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'git-tool-window', Msg);
   AssertTrue(Msg, Ok);
   { Again: hidden. }
   FWin.RunAction('toolwindow.git');
   AssertFalse(ssChecked in D.Find(srButton, 'Git').States);
+end;
+
+procedure TMainWindowTests.TestShowDiff;
+var
+  D: TTestDriver;
+  V: TDiffViewer;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  FWin.Editors.Active().Editor.SetCaret(3, 4);
+  FWin.Editors.Active().Editor.InsertText(' { done }');
+  FWin.RunAction('vcs.showDiff');
+  V := FWin.Editors.ActiveDiff();
+  AssertTrue('a diff', V <> nil);
+  AssertEquals('App.pas (HEAD)', FWin.Editors.Tabs.Title(FWin.Editors.ActiveIndex()));
+  AssertEquals('HEAD', V.View.LeftTitle);
+  AssertEquals('Your version', V.View.RightTitle);
+  AssertEquals('program App;' + #10 + 'uses SysUtils;' + #10 + 'begin' + #10 + 'end.', V.View.Left.Text);
+  AssertEquals('the editor''s text, unsaved', 'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 +
+    'end. { done }', V.View.Right.Text);
+  AssertEquals('2 differences', V.Summary());
+end;
+
+procedure TMainWindowTests.TestShowDiffOfAFileNotInHead;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/test/pascal/app.tests.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.showDiff');
+  AssertTrue('no diff', FWin.Editors.ActiveDiff() = nil);
+  AssertTrue(FWin.StatusText(0), Pos('app.tests.pas is not in HEAD', FWin.StatusText(0)) >= 0);
+end;
+
+procedure TMainWindowTests.TestCtrlDByFocus;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(0, 0);
+  D.PressChar('d', [mdControl]);
+  AssertEquals('duplicated in the editor', 5, E.LineCount());
+  AssertTrue('no diff', FWin.Editors.ActiveDiff() = nil);
+  E.Undo();
+  AssertTrue(FWin.Tree.Reveal('/w/app/src/main/pascal/app.util.pas'));
+  FWin.Tree.SetFocus();
+  D.PressChar('d', [mdControl]);
+  AssertTrue('a diff', FWin.Editors.ActiveDiff() <> nil);
+  AssertEquals('of the file chosen in the tree', '/w/app/src/main/pascal/app.util.pas', FWin.Editors.ActiveDiff().Path);
+  AssertEquals('App.pas untouched', 4, E.LineCount());
+end;
+
+procedure TMainWindowTests.TestF7InADiff;
+var
+  D: TTestDriver;
+  V: TDiffViewer;
+begin
+  D := Driver();
+  FWin.Editors.OpenDiff('k', 'App.pas (HEAD)', '/w/app/src/main/pascal/App.pas', 'HEAD',
+    'a' + #10 + 'b' + #10 + 'c' + #10 + 'd' + #10 + 'e' + #10, 'Your version',
+    'a' + #10 + 'B' + #10 + 'c' + #10 + 'd' + #10 + 'E' + #10);
+  V := FWin.Editors.ActiveDiff();
+  D.RunFrames(1);
+  AssertTrue('the right side has the focus', V.View.Right.HasFocus());
+  D.PressKey(kcF7, []);
+  AssertEquals('F7', 1, V.View.Right.Caret.Line);
+  D.PressKey(kcF7, []);
+  AssertEquals('F7 again', 4, V.View.Right.Caret.Line);
+  D.PressKey(kcF7, [mdShift]);
+  AssertEquals('Shift+F7', 1, V.View.Right.Caret.Line);
 end;
 
 initialization

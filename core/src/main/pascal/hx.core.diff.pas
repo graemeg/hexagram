@@ -33,6 +33,29 @@ type
     NewStart, NewCount: Int;
   end;
 
+  { OldCount lines from OldLine (0-based) replaced by NewCount lines from
+    NewLine; a count of 0 is the place, before that line, where the other
+    side's lines are (an insertion or a deletion). }
+  TDiffHunk = record
+    OldLine, OldCount: Int;
+    NewLine, NewCount: Int;
+  end;
+
+  { Length bytes from Col on Line (0-based). }
+  TLineRange = record
+    Line, Col, Length: Int;
+  end;
+
+  { Two texts compared for showing side by side: the hunks of lines that
+    differ, and within changed hunks the words that differ on each side. }
+  TSideBySide = class
+  public
+    Hunks: TList<TDiffHunk>;
+    OldWords: TList<TLineRange>;
+    NewWords: TList<TLineRange>;
+    constructor Create();
+  end;
+
 { The lines of AText without their terminators (LF or CR LF); a final line
   break ends the last line rather than starting an empty one. }
 function SplitLines(const AText: string): TList<string>;
@@ -43,6 +66,13 @@ function DiffWords(const AOld, ANew: string): TList<TDiffRun>;
 { A unified diff (as `diff -u`) with AContext lines around each change;
   '' when the sequences are equal. }
 function UnifiedDiff(const AOldName, ANewName: string; AOld, ANew: TList<string>; AContext: Int): string;
+{ AOld and ANew compared line by line, deleted and inserted lines next to
+  each other making one hunk; the words of changed hunks up to
+  MaxWordDiffLines lines a side. }
+function SideBySide(const AOld, ANew: string): TSideBySide;
+
+const
+  MaxWordDiffLines = 200;
 
 implementation
 
@@ -416,6 +446,112 @@ begin
       ' +' + IntToStr(NewFrom + 1) + ',' + IntToStr(NewTo - NewFrom) + ' @@' + #10 + Body;
     I := Last + 1;
   end;
+end;
+
+constructor TSideBySide.Create();
+begin
+  Hunks := TList<TDiffHunk>.Create();
+  OldWords := TList<TLineRange>.Create();
+  NewWords := TList<TLineRange>.Create();
+end;
+
+{ Lines AFirst to AFirst + ACount - 1 of ALines joined by line feeds. }
+function JoinLines(ALines: TList<string>; AFirst, ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := AFirst to AFirst + ACount - 1 do
+  begin
+    if I > AFirst then
+      Result := Result + #10;
+    Result := Result + ALines[I];
+  end;
+end;
+
+{ Bytes AStart to AStart + ACount - 1 of the lines AFirst.. of ALines,
+  joined by line feeds, added to ARanges a range a line. }
+procedure AddRanges(ALines: TList<string>; AFirst, ACount, AStart, ALength: Int; ARanges: TList<TLineRange>);
+var
+  K, LineStart, A, B: Int;
+  R: TLineRange;
+begin
+  LineStart := 0;
+  for K := AFirst to AFirst + ACount - 1 do
+  begin
+    A := AStart;
+    if LineStart > A then
+      A := LineStart;
+    B := AStart + ALength;
+    if LineStart + Length(ALines[K]) < B then
+      B := LineStart + Length(ALines[K]);
+    if B > A then
+    begin
+      R.Line := K;
+      R.Col := A - LineStart;
+      R.Length := B - A;
+      ARanges.Add(R);
+    end;
+    LineStart := LineStart + Length(ALines[K]) + 1;
+  end;
+end;
+
+procedure AddWords(S: TSideBySide; AOld, ANew: TList<string>; const H: TDiffHunk);
+var
+  Runs: TList<TDiffRun>;
+  R: TDiffRun;
+begin
+  Runs := DiffWords(JoinLines(AOld, H.OldLine, H.OldCount), JoinLines(ANew, H.NewLine, H.NewCount));
+  for R in Runs do
+    if (R.Kind = dkDelete) and (R.OldCount > 0) then
+      AddRanges(AOld, H.OldLine, H.OldCount, R.OldStart, R.OldCount, S.OldWords)
+    else if (R.Kind = dkInsert) and (R.NewCount > 0) then
+      AddRanges(ANew, H.NewLine, H.NewCount, R.NewStart, R.NewCount, S.NewWords);
+end;
+
+procedure AddHunk(S: TSideBySide; AOld, ANew: TList<string>; const H: TDiffHunk);
+begin
+  S.Hunks.Add(H);
+  if (H.OldCount > 0) and (H.NewCount > 0) and (H.OldCount <= MaxWordDiffLines)
+    and (H.NewCount <= MaxWordDiffLines) then
+    AddWords(S, AOld, ANew, H);
+end;
+
+function SideBySide(const AOld, ANew: string): TSideBySide;
+var
+  OldLines, NewLines: TList<string>;
+  Runs: TList<TDiffRun>;
+  I: Int;
+  H: TDiffHunk;
+  Open: Boolean;
+begin
+  Result := TSideBySide.Create();
+  OldLines := SplitLines(AOld);
+  NewLines := SplitLines(ANew);
+  Runs := DiffLines(OldLines, NewLines);
+  Open := False;
+  for I := 0 to Runs.Count - 1 do
+  begin
+    if Runs[I].Kind = dkEqual then
+    begin
+      if Open then
+        AddHunk(Result, OldLines, NewLines, H);
+      Open := False;
+      Continue;
+    end;
+    if not Open then
+    begin
+      H.OldLine := Runs[I].OldStart;
+      H.OldCount := 0;
+      H.NewLine := Runs[I].NewStart;
+      H.NewCount := 0;
+      Open := True;
+    end;
+    H.OldCount := H.OldCount + Runs[I].OldCount;
+    H.NewCount := H.NewCount + Runs[I].NewCount;
+  end;
+  if Open then
+    AddHunk(Result, OldLines, NewLines, H);
 end;
 
 end.
