@@ -5372,6 +5372,7 @@ begin
   { The Git branch, shown once the project is found in a working tree. }
   FBranchButton := Bar.AddButton('');
   FBranchButton.Icon := Icon('vcs');
+  FBranchButton.DropDown := True;
   FBranchButton.Visible := False;
   FBranchButton.Clicked.Connect(procedure [Weak Self] () begin if Self <> nil then Self.ShowBranches(); end);
   Spacer := TWidget.Create(Bar);

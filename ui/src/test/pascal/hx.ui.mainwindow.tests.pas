@@ -3565,6 +3565,7 @@ begin
   { The branch in the main toolbar. }
   AssertTrue('the branch widget', D.Exists(srButton, 'main'));
   AssertTrue(D.Find(srButton, 'main').Description, Pos('github/main', D.Find(srButton, 'main').Description) >= 0);
+  AssertTrue('its arrow says it opens a popup', TToolButton(D.Find(srButton, 'main').Source).DropDown);
   { Status colours: the tree and the tabs. }
   AssertTrue('App.pas in the tree', FWin.Tree.Reveal('/w/app/src/main/pascal/App.pas'));
   AssertTrue('a modified file is blue in the tree',

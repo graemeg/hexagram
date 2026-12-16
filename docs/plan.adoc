@@ -1221,8 +1221,6 @@ three-way merge.
 
 What is done is in `docs/progress.adoc`.  Still to do, in no fixed order:
 
-* Branch widget: the drop-down arrow the project selector has, to show
-  that the branch on the toolbar opens a popup.
 * Show History of a file or folder: the Git log of that path only
   (`git log --follow -- <path>`).  It opens from the Project tree, the
   editor tab and the Git menu.
