@@ -130,6 +130,10 @@ type
     procedure TestFindActionRunsTheAction;
     procedure TestToolWindowShortcut;
     procedure TestQuitShortcutClosesTheWindow;
+    { Quitting, or the window's close button, saves the modified editors
+      first, as IntelliJ IDEA does (PasBuild#49): nothing typed is lost. }
+    procedure TestQuitSavesModifiedEditors;
+    procedure TestCloseButtonSavesModifiedEditors;
     { Right-click in the Project tree: New, with the kinds offered there; the
       name is checked before the dialog closes, and the new file is
       opened and selected. }
@@ -2589,6 +2593,38 @@ begin
   D.PressChar('q', [mdControl]);
   FPlatform.ProcessPending();
   AssertTrue('Ctrl+Q closes it', Closed);
+end;
+
+procedure TMainWindowTests.TestQuitSavesModifiedEditors;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.Editors.Active().Editor.SetCaret(0, 0);
+  D.TypeText('{ x }');
+  FWin.Editors.Open('/w/app/src/main/pascal/app.util.pas');
+  FWin.Editors.Active().Editor.SetCaret(0, 0);
+  D.TypeText('{ y }');
+  D.PressChar('q', [mdControl]);
+  FPlatform.ProcessPending();
+  AssertTrue('closed', FWin.IsClosed);
+  AssertEquals('the inactive tab is saved', '{ x }program App;', Copy(FFs.ReadText('/w/app/src/main/pascal/App.pas'), 0, 17));
+  AssertEquals('the active tab is saved', '{ y }unit app.util;', Copy(FFs.ReadText('/w/app/src/main/pascal/app.util.pas'), 0, 19));
+end;
+
+procedure TMainWindowTests.TestCloseButtonSavesModifiedEditors;
+var
+  D: TTestDriver;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.Editors.Active().Editor.SetCaret(0, 0);
+  D.TypeText('{ x }');
+  FPlatform.Window(0).InjectCloseRequest();
+  FPlatform.ProcessPending();
+  AssertTrue('closed', FWin.IsClosed);
+  AssertEquals('{ x }program App;', Copy(FFs.ReadText('/w/app/src/main/pascal/App.pas'), 0, 17));
 end;
 
 procedure TMainWindowTests.TestNewUnitFromTheProjectTree;

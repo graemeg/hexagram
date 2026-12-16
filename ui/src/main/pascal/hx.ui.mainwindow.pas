@@ -1180,10 +1180,14 @@ begin
       Result := Preview(E);
     end;
   SetRoot(Root);
+  { Closing the window, by Exit, its shortcut or the close button, saves
+    the modified editors first, as IntelliJ IDEA does on exit: the files
+    are saved as they stand, with no question to answer (PasBuild#49). }
   Closed.Connect(procedure [Weak Self] ()
     begin
       if Self = nil then
         Exit;
+      Self.FEditors.SaveAll();
       Self.StoreSession();
       if Self.FDiskWatch <> nil then
         Self.FDiskWatch.Stop();
