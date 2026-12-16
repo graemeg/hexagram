@@ -272,6 +272,9 @@ type
     procedure ShowChangeDiff(const ARelPath: string);
     { A box in the Commit tool window's diff of ARelPath was toggled:
       AKeys are its changes (HunkKeys), in the view's order. }
+    procedure ChangeTexts(const ARelPath: string; out AHead, ACurrent: string);
+    procedure ShowChangeBoxes(V: TDiffViewer; const ARelPath, AHead, ACurrent: string);
+    procedure RefreshChangeDiffs();
     procedure ChangeBoxToggled(const ARelPath: string; AKeys: TList<string>; AView: TDiffView; AIndex: Int);
     procedure ShowChangePopup(const APath: string; AIndex: Int);
     procedure CloseChangePopup();
@@ -7251,6 +7254,7 @@ begin
     if Moved then
     begin
       Reannotate();
+      RefreshChangeDiffs();
       if FGitLog.HasCommits then
         LoadLog();
     end;
@@ -8380,38 +8384,78 @@ end;
 
 procedure THexagramWindow.ShowChangeDiff(const ARelPath: string);
 var
-  Path, HeadRel, Head, Current: string;
-  D: TEditorDoc;
+  Path, Head, Current: string;
   V: TDiffViewer;
+begin
+  if FVcs = nil then
+    Exit;
+  Path := FVcs.AbsolutePath(ARelPath);
+  ChangeTexts(ARelPath, Head, Current);
+  { Its own tab: a box for each change, saying whether it is committed. }
+  V := FEditors.OpenDiff('commit:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
+  ShowChangeBoxes(V, ARelPath, Head, Current);
+end;
+
+{ HEAD moved (a commit, a pull, a checkout): the diffs opened from the
+  Commit tool window compare the new HEAD, in their places. }
+procedure THexagramWindow.RefreshChangeDiffs();
+var
+  I: Int;
+  V: TDiffViewer;
+  Rel, Head, Current: string;
+begin
+  if FVcs = nil then
+    Exit;
+  for I := 0 to FEditors.TabCount() - 1 do
+  begin
+    V := FEditors.DiffAt(I);
+    if (V = nil) or (Pos('commit:', V.Key) <> 0) then
+      continue;
+    Rel := FVcs.RelativePath(V.Path);
+    if Rel = '' then
+      continue;
+    ChangeTexts(Rel, Head, Current);
+    V.ShowTexts(V.Path, 'HEAD', Head, 'Your version', Current);
+    ShowChangeBoxes(V, Rel, Head, Current);
+  end;
+end;
+
+{ HEAD's text of ARelPath (its original's, for a rename) and the
+  editor's, or the disk's. }
+procedure THexagramWindow.ChangeTexts(const ARelPath: string; out AHead, ACurrent: string);
+var
+  Path, HeadRel: string;
+  D: TEditorDoc;
+begin
+  Path := FVcs.AbsolutePath(ARelPath);
+  HeadRel := ARelPath;
+  if (FVcsStatus <> nil) and (FVcsStatus.OriginalPath(ARelPath) <> '') then
+    HeadRel := FVcsStatus.OriginalPath(ARelPath);
+  if not FVcs.FileAt('HEAD', HeadRel, AHead) then
+    AHead := '';
+  ACurrent := '';
+  D := FEditors.DocOf(Path);
+  if D <> nil then
+    ACurrent := D.Editor.Text
+  else if FFs.Exists(Path) then
+  begin
+    try
+      ACurrent := FFs.ReadText(Path);
+    except
+      on E: EFileError do
+        ACurrent := '';
+    end;
+  end;
+end;
+
+procedure THexagramWindow.ShowChangeBoxes(V: TDiffViewer; const ARelPath, AHead, ACurrent: string);
+var
   View: TDiffView;
   Keys, Excl: TList<string>;
   Checked: Boolean;
   I: Int;
 begin
-  if FVcs = nil then
-    Exit;
-  Path := FVcs.AbsolutePath(ARelPath);
-  HeadRel := ARelPath;
-  if (FVcsStatus <> nil) and (FVcsStatus.OriginalPath(ARelPath) <> '') then
-    HeadRel := FVcsStatus.OriginalPath(ARelPath);
-  if not FVcs.FileAt('HEAD', HeadRel, Head) then
-    Head := '';
-  Current := '';
-  D := FEditors.DocOf(Path);
-  if D <> nil then
-    Current := D.Editor.Text
-  else if FFs.Exists(Path) then
-  begin
-    try
-      Current := FFs.ReadText(Path);
-    except
-      on E: EFileError do
-        Current := '';
-    end;
-  end;
-  { Its own tab: a box for each change, saying whether it is committed. }
-  V := FEditors.OpenDiff('commit:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
-  Keys := HunkKeys(Head, Current);
+  Keys := HunkKeys(AHead, ACurrent);
   Excl := FCommit.Excluded(ARelPath);
   Checked := FCommit.IsChecked(ARelPath);
   V.View.IncludeBoxes := True;

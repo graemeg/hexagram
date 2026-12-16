@@ -102,6 +102,8 @@ type
     function ActiveImage(): TImageViewer;
     { The current tab's comparison, or nil. }
     function ActiveDiff(): TDiffViewer;
+    { The diff on tab AIndex; nil when that tab is not a diff. }
+    function DiffAt(AIndex: Int): TDiffViewer;
     { Show AOldText beside ANewText (versions of APath) in a tab titled
       ATitle, the one already showing AKey's comparison or a new one. }
     function OpenDiff(const AKey, ATitle, APath, AOldTitle, AOldText, ANewTitle, ANewText: string): TDiffViewer;
@@ -419,6 +421,13 @@ begin
   if (I < 0) or (I >= FPages.Count) or not (FPages[I] is TDiffViewer) then
     Exit(nil);
   Result := TDiffViewer(FPages[I]);
+end;
+
+function TEditorArea.DiffAt(AIndex: Int): TDiffViewer;
+begin
+  Result := nil;
+  if (AIndex >= 0) and (AIndex < FPages.Count) and (FPages[AIndex] is TDiffViewer) then
+    Result := TDiffViewer(FPages[AIndex]);
 end;
 
 function TEditorArea.OpenDiff(const AKey, ATitle, APath, AOldTitle, AOldText, ANewTitle, ANewText: string): TDiffViewer;
