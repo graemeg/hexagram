@@ -25,6 +25,8 @@ type
     constructor Create(AExitCode: Int; const AOutput: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
     function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+    function RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+      const AEnv: TArgs): TProcessResult;
   end;
 
 implementation
@@ -44,6 +46,12 @@ begin
 end;
 
 function TFakeProcessRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+begin
+  Result := Run(AExecutable, AArgs);
+end;
+
+function TFakeProcessRunner.RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+  const AEnv: TArgs): TProcessResult;
 begin
   Result := Run(AExecutable, AArgs);
 end;

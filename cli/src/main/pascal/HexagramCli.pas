@@ -98,7 +98,7 @@ begin
   WriteLn(StdErr, '       hexagram-cli vcs <directory> [file...]');
   WriteLn(StdErr, '       hexagram-cli blame <file>');
   WriteLn(StdErr, '       hexagram-cli log <directory> [-n <count>] [--files]');
-  WriteLn(StdErr, '       hexagram-cli commit <directory> -m <message> [--amend] [file...]');
+  WriteLn(StdErr, '       hexagram-cli commit <directory> -m <message> [--amend] [--part <file> <text-file>]... [file...]');
   WriteLn(StdErr, '       hexagram-cli rollback <directory> <file>...');
   WriteLn(StdErr, '       hexagram-cli --version');
 end;
@@ -2073,6 +2073,8 @@ function RunCommit(): Int;
 var
   Repo: TGitRepository;
   Paths: TList<string>;
+  Partial: TDictionary<string, string>;
+  Fs: IFileSystem;
   Msg, Rel: string;
   HasMsg, Amend: Boolean;
   I: Int;
@@ -2084,6 +2086,9 @@ begin
   end;
   if not OpenRepository(AbsoluteArg(2), Repo) then
     Exit(1);
+  Fs := TLocalFileSystem.Create();
+  Repo.Files := Fs;
+  Partial := TDictionary<string, string>.Create();
   Paths := TList<string>.Create();
   Msg := '';
   HasMsg := False;
@@ -2099,6 +2104,24 @@ begin
     end
     else if ParamStr(I) = '--amend' then
       Amend := True
+    { Part of a file, as the Commit tool window commits it: the text of
+      <file> to commit, read from <text-file>. }
+    else if (ParamStr(I) = '--part') and (I + 1 < ParamCount()) then
+    begin
+      Rel := RepoPathArg(Repo, I + 1);
+      if Rel = '' then
+        Exit(1);
+      try
+        Partial[Rel] := Fs.ReadText(ParamStr(I + 2));
+      except
+        on E: EFileError do
+        begin
+          WriteLn(StdErr, 'hexagram-cli: ', E.Message);
+          Exit(1);
+        end;
+      end;
+      I := I + 2;
+    end
     else
     begin
       Rel := RepoPathArg(Repo, I);
@@ -2114,7 +2137,7 @@ begin
     Exit(2);
   end;
   try
-    Repo.Commit(Msg, Paths, Amend);
+    Repo.Commit(Msg, Paths, Amend, Partial);
   except
     on E: EVcsError do
     begin

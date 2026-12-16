@@ -23,6 +23,8 @@ type
   public
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
     function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+    function RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+      const AEnv: TArgs): TProcessResult;
   end;
 
   TLocalRunningProcess = class(IRunningProcess)
@@ -52,15 +54,27 @@ begin
 end;
 
 function TLocalProcessRunner.RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+begin
+  Result := RunEnv(AExecutable, AArgs, AInput, nil);
+end;
+
+function TLocalProcessRunner.RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+  const AEnv: TArgs): TProcessResult;
 var
   P: TSubprocess;
-  I: Int;
+  I, Eq: Int;
   O, E: string;
 begin
   P := TSubprocess.Create(AExecutable);
   for I := 0 to Length(AArgs) - 1 do
     P.Args.Add(AArgs[I]);
   ApplyEnvironment(P);
+  for I := 0 to Length(AEnv) - 1 do
+  begin
+    Eq := Pos('=', AEnv[I]);
+    if Eq > 0 then
+      P.Environment[Copy(AEnv[I], 0, Eq)] := Copy(AEnv[I], Eq + 1, Length(AEnv[I]) - Eq - 1);
+  end;
   try
     P.Start();
   except

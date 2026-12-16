@@ -70,6 +70,14 @@ function UnifiedDiff(const AOldName, ANewName: string; AOld, ANew: TList<string>
   each other making one hunk; the words of changed hunks up to
   MaxWordDiffLines lines a side. }
 function SideBySide(const AOld, ANew: string): TSideBySide;
+{ The hunks of SideBySide(AOld, ANew), each as a key that stays the same
+  while its lines do (changes elsewhere move it, not change it): its old
+  lines, a NUL, its new lines. }
+function HunkKeys(const AOld, ANew: string): TList<string>;
+{ Committing part of a file: AOld with the hunks of SideBySide(AOld, ANew)
+  as ANew has them, except those whose keys (HunkKeys) are in AExcluded,
+  which stay as AOld has them.  Each line keeps its own line break. }
+function PartialText(const AOld, ANew: string; AExcluded: TList<string>): string;
 
 const
   MaxWordDiffLines = 200;
@@ -552,6 +560,89 @@ begin
   end;
   if Open then
     AddHunk(Result, OldLines, NewLines, H);
+end;
+
+function HunkKey(AOld, ANew: TList<string>; const H: TDiffHunk): string;
+begin
+  Result := JoinLines(AOld, H.OldLine, H.OldCount) + #0 + JoinLines(ANew, H.NewLine, H.NewCount);
+end;
+
+function HunkKeys(const AOld, ANew: string): TList<string>;
+var
+  S: TSideBySide;
+  OldLines, NewLines: TList<string>;
+  I: Int;
+begin
+  S := SideBySide(AOld, ANew);
+  OldLines := SplitLines(AOld);
+  NewLines := SplitLines(ANew);
+  Result := TList<string>.Create();
+  for I := 0 to S.Hunks.Count - 1 do
+    Result.Add(HunkKey(OldLines, NewLines, S.Hunks[I]));
+end;
+
+{ The lines of AText with their line breaks, split as SplitLines does. }
+function LinesWithBreaks(const AText: string): TList<string>;
+var
+  I, Start: Int;
+begin
+  Result := TList<string>.Create();
+  Start := 0;
+  for I := 0 to Length(AText) - 1 do
+    if AText[I] = 10 then
+    begin
+      Result.Add(Copy(AText, Start, I + 1 - Start));
+      Start := I + 1;
+    end;
+  if Start < Length(AText) then
+    Result.Add(Copy(AText, Start, Length(AText) - Start));
+end;
+
+{ Lines AFirst to AFirst + ACount - 1 of ALines (with their breaks) added
+  to AText; a line after a last one that had no break gets ABreak. }
+procedure AddLines(var AText: string; ALines: TList<string>; AFirst, ACount: Int; const ABreak: string);
+var
+  K: Int;
+begin
+  for K := AFirst to AFirst + ACount - 1 do
+  begin
+    if (AText <> '') and (AText[Length(AText) - 1] <> 10) then
+      AText := AText + ABreak;
+    AText := AText + ALines[K];
+  end;
+end;
+
+function PartialText(const AOld, ANew: string; AExcluded: TList<string>): string;
+var
+  S: TSideBySide;
+  OldLines, NewLines, OldFull, NewFull: TList<string>;
+  I, At: Int;
+  H: TDiffHunk;
+  Break_, Text: string;
+begin
+  S := SideBySide(AOld, ANew);
+  OldLines := SplitLines(AOld);
+  NewLines := SplitLines(ANew);
+  OldFull := LinesWithBreaks(AOld);
+  NewFull := LinesWithBreaks(ANew);
+  if Pos(#13#10, AOld) >= 0 then
+    Break_ := #13#10
+  else
+    Break_ := #10;
+  Text := '';
+  At := 0;
+  for I := 0 to S.Hunks.Count - 1 do
+  begin
+    H := S.Hunks[I];
+    AddLines(Text, OldFull, At, H.OldLine - At, Break_);
+    if AExcluded.IndexOf(HunkKey(OldLines, NewLines, H)) >= 0 then
+      AddLines(Text, OldFull, H.OldLine, H.OldCount, Break_)
+    else
+      AddLines(Text, NewFull, H.NewLine, H.NewCount, Break_);
+    At := H.OldLine + H.OldCount;
+  end;
+  AddLines(Text, OldFull, At, OldFull.Count - At, Break_);
+  Result := Text;
 end;
 
 end.

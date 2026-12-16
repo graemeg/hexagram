@@ -370,6 +370,24 @@ graph, filters and per-file history; annotate (blame) in the gutter;
 shelve/stash; pull/push/fetch; worktrees (list, create, open in a new
 window, remove); changelists (P3).
 
+*Decision (committing part of a file):* the changes chosen in the Commit
+tool window's diff are committed from a temporary index
+(`GIT_INDEX_FILE`): HEAD, the whole files chosen, and for each file partly
+chosen its text with only those changes (`git hash-object`,
+`git update-index --cacheinfo`); `git commit` runs on that index, and the
+committed files' entries in the real index then follow the new HEAD.
+
+*Alternatives rejected:* building a patch of the chosen hunks for
+`git apply --cached` (it depends on diff settings and context matching);
+staging in the real index and committing it (it would take whatever else
+the user had staged, and lose it on a failure); writing the partial text
+to the working tree for `git commit --only` (the user's other changes
+would sit outside the editor for the length of the commit).
+
+*Rationale:* it is how `git commit --only` works itself; hooks run and
+Amend keeps its author; the user's index and working tree are untouched
+but for the files committed.
+
 == Architecture [[architecture]]
 
 === Hexagonal structure

@@ -197,6 +197,10 @@ type
       Commit Message History (Ctrl+M); with the setting off it is not, and
       those kept are forgotten. }
     procedure TestCommitMessageHistory;
+    { The diff opened from the Commit tool window has a box for each
+      change: one cleared leaves it out, and the commit takes the file's
+      other changes alone (from a temporary index). }
+    procedure TestCommitPartOfAFile;
     { git's refusal (a hook, no identity) shows in the window; the message
       stays. }
     procedure TestCommitFailureKeepsTheMessage;
@@ -3919,6 +3923,64 @@ begin
   P.CommitButton.PerformAction(saPress);
   WaitForVcs();
   AssertFalse('not kept', Pos('Another', FFs.ReadText('/w/app/.ide/session.json')) >= 0);
+end;
+
+procedure TMainWindowTests.TestCommitPartOfAFile;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  V: TDiffViewer;
+const
+  App = 'src/main/pascal/App.pas';
+  InIdx = 'GIT_INDEX_FILE=/w/app/.git/hexagram-commit-index --no-optional-locks -C /w/app ';
+begin
+  D := Driver();
+  FFs.AddFile('/w/app/src/main/pascal/App.pas',
+    'program App;' + #10 + 'uses app.util;' + #10 + 'begin' + #10 + '  Run();' + #10 + 'end.');
+  R := GitRunner();
+  R.Answer('--no-optional-locks -C /w/app rev-parse --absolute-git-dir', 0, '/w/app/.git' + #10);
+  R.Answer('--no-optional-locks -C /w/app read-tree HEAD', 0, '');
+  R.Answer('--no-optional-locks -C /w/app hash-object -w --stdin --path=' + App, 0, 'cccc' + #10);
+  R.Answer('--no-optional-locks -C /w/app ls-files -s -- ' + App, 0, '100644 a 0' + #9 + App + #10);
+  R.Answer('--no-optional-locks -C /w/app update-index --add --cacheinfo 100644,cccc,' + App, 0, '');
+  R.Answer('--no-optional-locks -C /w/app commit -F -', 0, '');
+  R.Answer('--no-optional-locks -C /w/app reset -q -- ' + App, 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('toolwindow.commit');
+  P := FWin.CommitPanel;
+  P.List.Activated.Emit(0);
+  V := FWin.Editors.ActiveDiff();
+  AssertTrue(V <> nil);
+  AssertTrue('boxes in the commit''s diff', V.View.IncludeBoxes);
+  AssertEquals('two changes', 2, V.View.BlockCount());
+  V.View.ToggleBlock(1);
+  AssertEquals('one left out', 1, P.Excluded(App).Count);
+  AssertTrue('the file still goes in', P.IsChecked(App));
+  { Opened again, the diff shows what is left out. }
+  P.List.Activated.Emit(0);
+  AssertFalse(FWin.Editors.ActiveDiff().View.BlockIncluded(1));
+  AssertTrue(FWin.Editors.ActiveDiff().View.BlockIncluded(0));
+  P.SetMessage('Use app.util');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertTrue(P.Note(), R.Ran(InIdx + 'commit -F -'));
+  AssertTrue('the changes chosen', R.Ran(InIdx + 'update-index --add --cacheinfo 100644,cccc,' + App));
+  AssertTrue('the real index follows', R.Ran('--no-optional-locks -C /w/app reset -q -- ' + App));
+  AssertFalse('not the whole file', R.Ran(CommitApp));
+  AssertEquals('', P.Message());
+  { Clearing every box leaves the file out. }
+  P.List.Activated.Emit(0);
+  V := FWin.Editors.ActiveDiff();
+  V.View.ToggleBlock(0);
+  V.View.ToggleBlock(1);
+  AssertFalse('none chosen: the file is out', P.IsChecked(App));
+  AssertEquals(0, P.Excluded(App).Count);
+  V.View.ToggleBlock(1);
+  AssertTrue('one chosen in a file left out: that one alone', P.IsChecked(App));
+  AssertEquals(1, P.Excluded(App).Count);
+  AssertFalse(V.View.BlockIncluded(0));
 end;
 
 procedure TMainWindowTests.TestCommitFailureKeepsTheMessage;

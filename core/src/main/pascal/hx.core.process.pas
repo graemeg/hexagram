@@ -39,6 +39,10 @@ type
       commit message for git commit -F -).  Meant for small inputs: all
       of it is written before any output is read. }
     function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+    { As RunInput, with AEnv ('NAME=value' each) added to its environment
+      (git's GIT_INDEX_FILE, GIT_TERMINAL_PROMPT). }
+    function RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+      const AEnv: TArgs): TProcessResult;
   end;
 
   TProcessSpec = record

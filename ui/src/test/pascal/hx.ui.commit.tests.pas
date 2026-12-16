@@ -43,6 +43,10 @@ type
       one chosen becomes the message.  Off, there is no button and no
       menu. }
     procedure TestMessageHistory;
+    { Some of a file's changes left out: the file stays ticked and says
+      so; a refresh keeps them out; ticking or clearing its box puts the
+      whole file in or out again. }
+    procedure TestChangesLeftOut;
   end;
 
 implementation
@@ -278,6 +282,35 @@ begin
   AssertEquals('the whole message', 'Fix the build'#10#10'The body.', P.Message());
   P.SetMessageHistory(nil);
   AssertFalse('off again', P.HistoryButton.Visible);
+end;
+
+procedure TCommitPanelTests.TestChangesLeftOut;
+var
+  P: TCommitPanel;
+  K: TList<string>;
+const
+  App = 'src/main/pascal/app.pas';
+begin
+  PanelDriver(P);
+  P.SetStatus(Changes());
+  AssertEquals('none at first', 0, P.Excluded(App).Count);
+  K := TList<string>.Create();
+  K.Add('b'#0'B');
+  P.SetExcluded(App, K);
+  AssertEquals(1, P.Excluded(App).Count);
+  AssertTrue('still ticked', P.IsChecked(App));
+  AssertEquals('says so', 'src/main/pascal · some changes', P.List.Detail(2));
+  P.SetStatus(Changes());
+  AssertEquals('kept by a refresh', 1, P.Excluded(App).Count);
+  AssertEquals('src/main/pascal · some changes', P.List.Detail(2));
+  P.List.SelectRow(2);
+  P.List.Toggle(2);
+  AssertFalse(P.IsChecked(App));
+  AssertEquals('the box: all out', 0, P.Excluded(App).Count);
+  AssertEquals('src/main/pascal', P.List.Detail(2));
+  P.SetExcluded(App, K);
+  P.SetStatus(nil);
+  AssertEquals('gone with the file', 0, P.Excluded(App).Count);
 end;
 
 initialization

@@ -55,6 +55,10 @@ type
     FList: TCheckList;
     FSplit: TSplitter;
     FPaths: TList<string>;
+    FStatus: TVcsStatus;
+    { The changes left out of each partly ticked file: their hunk keys
+      (hx.core.diff HunkKeys). }
+    FExcluded: TDictionary<string, TList<string>>;
     FMessage: TCommitMessage;
     FAmend: TCheckBox;
     FCommit: TButton;
@@ -87,6 +91,11 @@ type
     function CheckedPaths(): TList<string>;
     function IsChecked(const APath: string): Boolean;
     procedure SetChecked(const APath: string; AChecked: Boolean);
+    { The changes of APath left out of the commit (keys from HunkKeys);
+      empty when the whole file goes in (or, unticked, none of it). }
+    function Excluded(const APath: string): TList<string>;
+    { Leave AKeys of APath's changes out; empty: the whole file again. }
+    procedure SetExcluded(const APath: string; AKeys: TList<string>);
     { The file of the current row; '' when there is none. }
     function SelectedPath(): string;
     { A line over the list (git's answer, an error); '' hides it. }
@@ -125,9 +134,10 @@ const
 { How a file shows in the list: its name, and its directory (with the
   path it was renamed from). }
 function ChangeDetail(const APath, AOriginal: string): string;
-{ Commit APaths with AMessage (TGitRepository.Commit); never raises. }
+{ Commit APaths, and APartial's texts of files partly committed, with
+  AMessage (TGitRepository.Commit); never raises. }
 function CommitChanges(ARepo: TGitRepository; const AMessage: string; APaths: TList<string>;
-  AAmend: Boolean): TCommitResult;
+  AAmend: Boolean; APartial: TDictionary<string, string> = nil): TCommitResult;
 { The status bar's line after a commit: "2 files committed: <subject>". }
 function CommittedText(AResult: TCommitResult): string;
 
@@ -182,16 +192,18 @@ begin
 end;
 
 function CommitChanges(ARepo: TGitRepository; const AMessage: string; APaths: TList<string>;
-  AAmend: Boolean): TCommitResult;
+  AAmend: Boolean; APartial: TDictionary<string, string> = nil): TCommitResult;
 begin
   Result := TCommitResult.Create();
   Result.Error := '';
   Result.Count := APaths.Count;
+  if APartial <> nil then
+    Result.Count := Result.Count + APartial.Count;
   Result.Amend := AAmend;
   Result.Subject := Subject(AMessage);
   Result.Message := AMessage;
   try
-    ARepo.Commit(AMessage, APaths, AAmend);
+    ARepo.Commit(AMessage, APaths, AAmend, APartial);
   except
     on E: Exception do
       Result.Error := E.Message;
@@ -255,6 +267,7 @@ begin
   RefreshRequested := TNotifySignal.Create();
   DiffRequested := TSignal<string>.Create();
   FPaths := TList<string>.Create();
+  FExcluded := TDictionary<string, TList<string>>.Create();
   FTyped := '';
   Bar := THBox.Create(Self);
   Bar.Spacing := 4;
@@ -314,8 +327,15 @@ begin
   FList.NameWidth := 160;
   FList.Toggled.Connect(procedure [Weak Self] (ARow: Int)
     begin
-      if Self <> nil then
-        Self.UpdateCommitButton();
+      if Self = nil then
+        Exit;
+      { The box puts the whole file in or out. }
+      if (ARow >= 0) and (ARow < Self.FPaths.Count) and Self.FExcluded.ContainsKey(Self.FPaths[ARow]) then
+      begin
+        Self.FExcluded.Remove(Self.FPaths[ARow]);
+        Self.SetStatus(Self.FStatus);
+      end;
+      Self.UpdateCommitButton();
     end);
   FList.Activated.Connect(procedure [Weak Self] (ARow: Int)
     begin
@@ -372,12 +392,13 @@ end;
 procedure TCommitPanel.SetStatus(AStatus: TVcsStatus);
 var
   Was: TDictionary<string, Boolean>;
-  Tracked, Untracked: TList<string>;
-  P, Selected: string;
+  Tracked, Untracked, Gone: TList<string>;
+  P, Selected, Detail: string;
   I, Row: Int;
   State: TVcsFileState;
   On: Boolean;
 begin
+  FStatus := AStatus;
   Was := TDictionary<string, Boolean>.Create();
   for I := 0 to FPaths.Count - 1 do
     Was[FPaths[I]] := FList.IsChecked(I);
@@ -405,14 +426,52 @@ begin
     State := AStatus.StateOf(P);
     if not Was.TryGetValue(P, On) then
       On := State <> vfsUntracked;
-    FList.AddItem(FileName(P), ChangeDetail(P, AStatus.OriginalPath(P)), On);
+    Detail := ChangeDetail(P, AStatus.OriginalPath(P));
+    if FExcluded.ContainsKey(P) then
+    begin
+      if Detail <> '' then
+        Detail := Detail + ' · ';
+      Detail := Detail + 'some changes';
+    end;
+    FList.AddItem(FileName(P), Detail, On);
     FList.SetColour(I, VcsStateColor(State, Theme().Dark));
     if P = Selected then
       Row := I;
   end;
   if Row >= 0 then
     FList.SelectRow(Row);
+  { A file no longer changed has nothing left out. }
+  Gone := TList<string>.Create();
+  for P in FExcluded.Keys() do
+    if FPaths.IndexOf(P) < 0 then
+      Gone.Add(P);
+  for P in Gone do
+    FExcluded.Remove(P);
   UpdateCommitButton();
+end;
+
+function TCommitPanel.Excluded(const APath: string): TList<string>;
+var
+  K: TList<string>;
+begin
+  Result := TList<string>.Create();
+  if FExcluded.TryGetValue(APath, K) then
+    Result.AddRange(K);
+end;
+
+procedure TCommitPanel.SetExcluded(const APath: string; AKeys: TList<string>);
+var
+  K: TList<string>;
+begin
+  if AKeys.Count = 0 then
+    FExcluded.Remove(APath)
+  else
+  begin
+    K := TList<string>.Create();
+    K.AddRange(AKeys);
+    FExcluded[APath] := K;
+  end;
+  SetStatus(FStatus);
 end;
 
 function TCommitPanel.Paths(): TList<string>;
@@ -475,6 +534,8 @@ end;
 
 procedure TCommitPanel.Committed();
 begin
+  { What was left out is a change of its own now, ticked as any other. }
+  FExcluded.Clear();
   FTyped := '';
   FAmend.Checked := False;
   FMessage.Text := '';

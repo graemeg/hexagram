@@ -18,7 +18,7 @@ unit hx.vcs.git;
 interface
 
 uses
-  SysUtils, Generics.Collections, hx.core.process, hx.vcs.status, hx.vcs.log, hx.vcs.blame;
+  SysUtils, Generics.Collections, hx.core.process, hx.core.files, hx.vcs.status, hx.vcs.log, hx.vcs.blame;
 
 type
   EVcsError = class(Exception);
@@ -28,7 +28,13 @@ type
     FRunner: IProcessRunner;
     FGit: string;
     FRoot: string;
+    FFiles: IFileSystem;
     function Git(const AArgs: array of string): TProcessResult;
+    { git with AEnv ('NAME=value' each) and AInput on stdin; raises
+      EVcsError, with what git said, when it fails. }
+    function GitEnv(const AArgs: TArgs; const AEnv: TArgs; const AInput: string = ''): TProcessResult;
+    procedure CommitPartly(const AMessage: string; APaths: TList<string>; AAmend, AHasHead: Boolean;
+      APartial: TDictionary<string, string>);
     function GitArgs(const AArgs: array of string): TArgs;
     { git with APaths after the fixed AArgs (which end in '--'); raises
       EVcsError, naming AWhat, when it fails. }
@@ -65,8 +71,16 @@ type
       untracked path is added first; a renamed file's original path goes
       along with it.  AAmend replaces HEAD's commit, and APaths may then be
       empty (the message alone).  The message goes in on stdin.  Raises
-      EVcsError with what git and its hooks said. }
-    procedure Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean);
+      EVcsError with what git and its hooks said.
+
+      APartial commits some of a file's changes: for each of its paths
+      (not in APaths) the text to commit, which need not be on disk.  Then
+      the commit is made from a temporary index (HEAD, the whole files and
+      those texts), the real index keeps what it held for other files, and
+      the committed files' entries follow the new HEAD.  The temporary
+      index is removed through Files when it is set. }
+    procedure Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean;
+      APartial: TDictionary<string, string> = nil);
     { HEAD's whole message, without trailing blank lines; '' before the
       first commit. }
     function HeadMessage(): string;
@@ -80,6 +94,8 @@ type
     function RelativePath(const APath: string): string;
     function AbsolutePath(const ARelPath: string): string;
     property Root: string read FRoot;
+    { The file system, to remove the temporary index of a partial commit. }
+    property Files: IFileSystem read FFiles write FFiles;
   end;
 
 implementation
@@ -266,7 +282,73 @@ begin
   Result := ParseNameStatus(R.Output);
 end;
 
-procedure TGitRepository.Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean);
+function TGitRepository.GitEnv(const AArgs: TArgs; const AEnv: TArgs; const AInput: string = ''): TProcessResult;
+begin
+  if Length(AEnv) = 0 then
+    Result := FRunner.RunInput(FGit, AArgs, AInput)
+  else
+    Result := FRunner.RunEnv(FGit, AArgs, AInput, AEnv);
+  if Result.ExitCode <> 0 then
+    raise EVcsError.Create(Trim(AllOutput(Result)));
+end;
+
+procedure TGitRepository.CommitPartly(const AMessage: string; APaths: TList<string>; AAmend, AHasHead: Boolean;
+  APartial: TDictionary<string, string>);
+var
+  Index, P, Sha, Mode, Line: string;
+  Env, None: TArgs;
+  All: TList<string>;
+  R: TProcessResult;
+  Tab: Int;
+begin
+  None := nil;
+  Index := Trim(GitEnv(GitArgs(['rev-parse', '--absolute-git-dir']), None).Output) + '/hexagram-commit-index';
+  Env := Args(['GIT_INDEX_FILE=' + Index]);
+  try
+    if AHasHead then
+      GitEnv(GitArgs(['read-tree', 'HEAD']), Env)
+    else
+      GitEnv(GitArgs(['read-tree', '--empty']), Env);
+    if APaths.Count > 0 then
+      GitEnv(WithPaths(GitArgs(['add', '-A', '--']), APaths), Env);
+    for P in APartial.Keys() do
+    begin
+      Sha := Trim(GitEnv(GitArgs(['hash-object', '-w', '--stdin', '--path=' + P]), None, APartial[P]).Output);
+      { The mode HEAD has (an executable stays one); a new file's is a
+        plain file's. }
+      Mode := '100644';
+      Line := GitEnv(GitArgs(['ls-files', '-s', '--', P]), Env).Output;
+      Tab := Pos(' ', Line);
+      if Tab > 0 then
+        Mode := Copy(Line, 0, Tab);
+      GitEnv(GitArgs(['update-index', '--add', '--cacheinfo', Mode + ',' + Sha + ',' + P]), Env);
+    end;
+    if AAmend then
+      GitEnv(GitArgs(['commit', '-F', '-', '--amend']), Env, AMessage)
+    else
+      GitEnv(GitArgs(['commit', '-F', '-']), Env, AMessage);
+  finally
+    if FFiles <> nil then
+    begin
+      try
+        if FFiles.Exists(Index) then
+          FFiles.RemoveFile(Index);
+      except
+        on E: EFileError do ;
+      end;
+    end;
+  end;
+  All := TList<string>.Create();
+  All.AddRange(APaths);
+  for P in APartial.Keys() do
+    All.Add(P);
+  R := FRunner.Run(FGit, WithPaths(GitArgs(['reset', '-q', '--']), All));
+  if R.ExitCode <> 0 then
+    raise EVcsError.Create('Committed, but git reset failed: ' + Trim(AllOutput(R)));
+end;
+
+procedure TGitRepository.Commit(const AMessage: string; APaths: TList<string>; AAmend: Boolean;
+  APartial: TDictionary<string, string> = nil);
 var
   S: TVcsStatus;
   Added, Paths: TList<string>;
@@ -274,7 +356,7 @@ var
   A: TArgs;
   R: TProcessResult;
 begin
-  if (APaths.Count = 0) and not AAmend then
+  if (APaths.Count = 0) and not AAmend and ((APartial = nil) or (APartial.Count = 0)) then
     raise EVcsError.Create('No files chosen to commit');
   S := Status();
   Added := TList<string>.Create();
@@ -290,6 +372,17 @@ begin
     Original := S.OriginalPath(P);
     if (Original <> '') and (Paths.IndexOf(Original) < 0) then
       Paths.Add(Original);
+  end;
+  if (APartial <> nil) and (APartial.Count > 0) then
+  begin
+    for P in APartial.Keys() do
+    begin
+      Original := S.OriginalPath(P);
+      if (Original <> '') and (Paths.IndexOf(Original) < 0) then
+        Paths.Add(Original);
+    end;
+    CommitPartly(AMessage, Paths, AAmend, S.Branch.Oid <> '', APartial);
+    Exit;
   end;
   GitPaths('git add', ['add', '--'], Added);
   if AAmend then

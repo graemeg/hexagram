@@ -133,6 +133,10 @@ type
     procedure AnswerError(const AArgs: string; AExitCode: Int; const AError: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
     function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+    { Logged twice: as the arguments alone, and with the variables first
+      as a shell would show them. }
+    function RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+      const AEnv: TArgs): TProcessResult;
     function Calls(): Int;
     { Whether a command line (arguments joined by spaces) ran. }
     function Ran(const AArgs: string): Boolean;
@@ -629,6 +633,18 @@ begin
     FLock.Leave();
   end;
   Result := Run(AExecutable, AArgs);
+end;
+
+function TScriptedRunner.RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+  const AEnv: TArgs): TProcessResult;
+begin
+  Result := RunInput(AExecutable, AArgs, AInput);
+  FLock.Enter();
+  try
+    FCommands.Add(JoinArgs(AEnv) + ' ' + JoinArgs(AArgs));
+  finally
+    FLock.Leave();
+  end;
 end;
 
 function TScriptedRunner.Ran(const AArgs: string): Boolean;

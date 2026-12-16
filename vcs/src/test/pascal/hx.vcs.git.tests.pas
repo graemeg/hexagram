@@ -10,7 +10,7 @@ unit hx.vcs.git.tests;
 interface
 
 uses
-  SysUtils, Generics.Collections, blaise.testing, hx.core.process, hx.vcs.status, hx.vcs.log, hx.vcs.blame, hx.vcs.git;
+  SysUtils, Generics.Collections, blaise.testing, hx.core.process, hx.core.memfs, hx.vcs.status, hx.vcs.log, hx.vcs.blame, hx.vcs.git;
 
 type
   { Answers each command line (arguments joined by spaces) with a scripted
@@ -26,6 +26,9 @@ type
     procedure AnswerError(const AArgs: string; AExitCode: Int; const AOutput, AError: string);
     function Run(const AExecutable: string; const AArgs: TArgs): TProcessResult;
     function RunInput(const AExecutable: string; const AArgs: TArgs; const AInput: string): TProcessResult;
+    { Logged with the variables first, as a shell would show them. }
+    function RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+      const AEnv: TArgs): TProcessResult;
   end;
 
   TGitRepositoryTests = class(TTestCase)
@@ -59,6 +62,12 @@ type
       the index and stays on disk; an untracked one is left alone. }
     procedure TestRollback;
     procedure TestRollbackFailureRaises;
+    { Some of a file's changes: its text to commit goes into a temporary
+      index made from HEAD, with the whole files; that index is committed,
+      the real one keeps whatever else it held (the committed files reset
+      to the new HEAD), and the temporary one is removed. }
+    procedure TestCommitPartOfAFile;
+    procedure TestPartialCommitFailureLeavesTheIndex;
   end;
 
 implementation
@@ -84,6 +93,14 @@ function TScriptedRunner.RunInput(const AExecutable: string; const AArgs: TArgs;
 begin
   Inputs.Add(AInput);
   Result := Run(AExecutable, AArgs);
+end;
+
+function TScriptedRunner.RunEnv(const AExecutable: string; const AArgs: TArgs; const AInput: string;
+  const AEnv: TArgs): TProcessResult;
+begin
+  Inputs.Add(AInput);
+  Result := Run(AExecutable, AArgs);
+  Log[Log.Count - 1] := JoinArgs(AEnv) + ' ' + Log[Log.Count - 1];
 end;
 
 procedure TScriptedRunner.Answer(const AArgs: string; AExitCode: Int; const AOutput: string);
@@ -464,6 +481,80 @@ begin
       Msg := E.Message;
   end;
   AssertTrue(Msg, Pos('index.lock', Msg) >= 0);
+end;
+
+const
+  Idx = '/w/proj/.git/hexagram-commit-index';
+  InIdx = 'GIT_INDEX_FILE=' + Idx + ' git --no-optional-locks -C /w/proj ';
+
+function PartialRunner(): TScriptedRunner;
+begin
+  Result := TScriptedRunner.Create();
+  Result.Answer(GitStatusArgs, 0, '# branch.oid ' + Sha + #0 + Changed);
+  Result.Answer('--no-optional-locks -C /w/proj rev-parse --absolute-git-dir', 0, '/w/proj/.git' + #10);
+  Result.Answer('--no-optional-locks -C /w/proj read-tree HEAD', 0, '');
+  Result.Answer('--no-optional-locks -C /w/proj add -A -- notes/n.txt src/new name.pas src/old.pas', 0, '');
+  Result.Answer('--no-optional-locks -C /w/proj hash-object -w --stdin --path=src/a.pas', 0, 'cccc' + #10);
+  Result.Answer('--no-optional-locks -C /w/proj ls-files -s -- src/a.pas', 0, '100755 aaa 0' + #9 + 'src/a.pas' + #10);
+  Result.Answer('--no-optional-locks -C /w/proj update-index --add --cacheinfo 100755,cccc,src/a.pas', 0, '');
+  Result.Answer('--no-optional-locks -C /w/proj reset -q -- notes/n.txt src/new name.pas src/old.pas src/a.pas', 0, '');
+end;
+
+procedure TGitRepositoryTests.TestCommitPartOfAFile;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Fs: TMemoryFileSystem;
+  Partial: TDictionary<string, string>;
+begin
+  R := PartialRunner();
+  R.Answer('--no-optional-locks -C /w/proj commit -F -', 0, '');
+  Fs := TMemoryFileSystem.Create();
+  Fs.AddFile(Idx, 'index');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Files := Fs;
+  Partial := TDictionary<string, string>.Create();
+  Partial['src/a.pas'] := 'part of it';
+  G.Commit('Part', PathList(['notes/n.txt', 'src/new name.pas']), False, Partial);
+  AssertTrue('HEAD in a temporary index', R.Log.IndexOf(InIdx + 'read-tree HEAD') >= 0);
+  AssertTrue('the whole files', R.Log.IndexOf(InIdx + 'add -A -- notes/n.txt src/new name.pas src/old.pas') >= 0);
+  AssertTrue('the text to commit',
+    R.Log.IndexOf('git --no-optional-locks -C /w/proj hash-object -w --stdin --path=src/a.pas') >= 0);
+  AssertTrue('on stdin', R.Inputs.IndexOf('part of it') >= 0);
+  AssertTrue('with its mode', R.Log.IndexOf(InIdx + 'update-index --add --cacheinfo 100755,cccc,src/a.pas') >= 0);
+  AssertTrue('committed', R.Log.IndexOf(InIdx + 'commit -F -') >= 0);
+  AssertEquals('the message', 'Part', R.Inputs[R.Inputs.Count - 1]);
+  AssertEquals('the real index follows', 'git --no-optional-locks -C /w/proj reset -q -- notes/n.txt src/new name.pas src/old.pas src/a.pas',
+    R.Log[R.Log.Count - 1]);
+  AssertFalse('the temporary index removed', Fs.Exists(Idx));
+end;
+
+procedure TGitRepositoryTests.TestPartialCommitFailureLeavesTheIndex;
+var
+  R: TScriptedRunner;
+  G: TGitRepository;
+  Fs: TMemoryFileSystem;
+  Partial: TDictionary<string, string>;
+  Raised: string;
+begin
+  R := PartialRunner();
+  R.AnswerError('--no-optional-locks -C /w/proj commit -F -', 1, '', 'pre-commit hook said no' + #10);
+  Fs := TMemoryFileSystem.Create();
+  Fs.AddFile(Idx, 'index');
+  G := TGitRepository.Create(R, 'git', '/w/proj');
+  G.Files := Fs;
+  Partial := TDictionary<string, string>.Create();
+  Partial['src/a.pas'] := 'part of it';
+  Raised := '';
+  try
+    G.Commit('Part', PathList(['notes/n.txt', 'src/new name.pas']), False, Partial);
+  except
+    on E: EVcsError do
+      Raised := E.Message;
+  end;
+  AssertEquals('git''s words', 'pre-commit hook said no', Raised);
+  AssertTrue('the real index untouched', Pos('reset', R.Log[R.Log.Count - 1]) < 0);
+  AssertFalse('the temporary index removed', Fs.Exists(Idx));
 end;
 
 initialization

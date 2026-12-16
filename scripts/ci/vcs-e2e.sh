@@ -12,7 +12,8 @@
 # blame --porcelain, log and name-status parsers and the log's graph.
 # Last, hexagram-cli commit and rollback write to a third: a commit takes
 # only the files chosen, as they are on disk, leaving what else is staged
-# or changed; an amend; a rollback to HEAD.
+# or changed; an amend; a rollback to HEAD; part of a file committed
+# through a temporary index.
 #
 # Usage: scripts/ci/vcs-e2e.sh   (from the repository root, after a build)
 
@@ -183,5 +184,30 @@ branch main
 untracked added.pas
 X
 expect rollback
+
+# Part of a file: its first change committed, its second left on disk;
+# the file staged alone stays staged, and the temporary index is gone.
+printf 'one\ntwo\nthree\nfour\nfive\n' > part.pas
+git add part.pas && git commit -q -m 'Part base' part.pas
+printf 'ONE\ntwo\nthree\nfour\nFIVE\n' > part.pas
+printf 'ONE\ntwo\nthree\nfour\nfive\n' > "$WORK.part"
+printf 'S2\n' > staged.pas
+git add staged.pas
+"$CLI" commit . -m 'Part' --part part.pas "$WORK.part"
+rm -f "$WORK.part"
+{ git show HEAD:part.pas; git diff --name-only; echo '--'; git diff --cached --name-only;
+  if [ -e .git/hexagram-commit-index ]; then echo left; else echo removed; fi; } > "$OUT"
+cat > "$WORK.expected" <<'X'
+ONE
+two
+three
+four
+five
+part.pas
+--
+staged.pas
+removed
+X
+expect part
 rm -f "$WORK.expected"
 echo 'vcs-e2e: OK'

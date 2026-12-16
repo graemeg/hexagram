@@ -27,7 +27,7 @@ uses
   hx.core.settings, hx.ui.settingsdialog, bui.widgets.codeedit, bui.core.signals, hx.index.code, hx.index.store, hx.index.usages, hx.index.refresh, hx.core.fuzzy,
   hx.project.newfile, hx.ui.newelement, hx.index.rename, hx.ui.renamedialog, hx.lang.generate, hx.core.templates,
   hx.core.localhistory, hx.ui.historydialog, hx.vcs.status, hx.vcs.changes, hx.vcs.git, hx.ui.vcs, hx.ui.commit, bui.core.colour,
-  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer;
+  hx.vcs.log, hx.vcs.blame, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, bui.widgets.diffview;
 
 const
   { The Git tool window's page among the bottom tool windows. }
@@ -235,6 +235,7 @@ type
     { The Commit tool window, its message focused (Commit…). }
     procedure ShowCommit();
     procedure DoCommit();
+    function PartialTexts(APaths: TList<string>): TDictionary<string, string>;
     procedure CommitDone(AResult: TCommitResult);
     { The Commit tool window offers the messages kept, or (the setting
       off) none, forgetting them; True when some were forgotten. }
@@ -245,6 +246,9 @@ type
       renamed; none for a new file) beside the editor's or the disk's
       (none for a deleted file). }
     procedure ShowChangeDiff(const ARelPath: string);
+    { A box in the Commit tool window's diff of ARelPath was toggled:
+      AKeys are its changes (HunkKeys), in the view's order. }
+    procedure ChangeBoxToggled(const ARelPath: string; AKeys: TList<string>; AView: TDiffView; AIndex: Int);
     procedure ShowChangePopup(const APath: string; AIndex: Int);
     procedure CloseChangePopup();
     procedure ChangeCommand(const APath: string; ACommand: TChangeCommand);
@@ -630,7 +634,7 @@ uses
   StrUtils, SysUtils,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast,
   DateUtils,
-  hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard,
+  hx.core.paths, hx.core.keys, hx.core.text, hx.core.comments, hx.ui.icons, hx.ui.keyboard, hx.core.diff,
   bui.widgets.about, hx.ui.aboutdialog, hx.core.version;
 
 type
@@ -7120,6 +7124,7 @@ begin
   if Root <> '' then
   begin
     FVcs := TGitRepository.Create(ARunner, AGit, Root);
+    FVcs.Files := FFs;
     FCommit.ShowNote('');
   end
   else
@@ -7737,11 +7742,50 @@ end;
   thread (hooks may take a while); HEAD moves, so the status, blame and
   the log are read again. }
 
+{ The files of APaths with some changes left out: each one's text to
+  commit (HEAD's with the changes chosen), taken out of APaths.  The
+  editors have been saved, so the disk has the text. }
+function THexagramWindow.PartialTexts(APaths: TList<string>): TDictionary<string, string>;
+var
+  P, HeadRel, Head, Current, Text: string;
+  Excl, Whole: TList<string>;
+begin
+  Result := TDictionary<string, string>.Create();
+  Whole := TList<string>.Create();
+  for P in APaths do
+  begin
+    Excl := FCommit.Excluded(P);
+    if Excl.Count > 0 then
+    begin
+      HeadRel := P;
+      if (FVcsStatus <> nil) and (FVcsStatus.OriginalPath(P) <> '') then
+        HeadRel := FVcsStatus.OriginalPath(P);
+      if not FVcs.FileAt('HEAD', HeadRel, Head) then
+        Head := '';
+      try
+        Current := FFs.ReadText(FVcs.AbsolutePath(P));
+        Text := PartialText(Head, Current, Excl);
+        if Text <> Current then
+        begin
+          Result[P] := Text;
+          Continue;
+        end;
+      except
+        on E: EFileError do ;
+      end;
+    end;
+    Whole.Add(P);
+  end;
+  APaths.Clear();
+  APaths.AddRange(Whole);
+end;
+
 procedure THexagramWindow.DoCommit();
 var
   Repo: TGitRepository;
   Msg: string;
   Paths: TList<string>;
+  Partial: TDictionary<string, string>;
   Amend: Boolean;
 begin
   if (FVcs = nil) or FCommitting or not FCommit.CanCommit() then
@@ -7750,6 +7794,7 @@ begin
   Repo := FVcs;
   Msg := FCommit.Message();
   Paths := FCommit.CheckedPaths();
+  Partial := PartialTexts(Paths);
   Amend := FCommit.Amend();
   FCommitting := True;
   FCommit.SetBusy(True);
@@ -7757,7 +7802,7 @@ begin
   FStatus.SetField(0, 'Committing…');
   RunGit(function [Weak Self] (): TObject
     begin
-      Result := CommitChanges(Repo, Msg, Paths, Amend);
+      Result := CommitChanges(Repo, Msg, Paths, Amend, Partial);
     end,
     procedure [Weak Self] (AResult: TObject)
     begin
@@ -7869,6 +7914,11 @@ procedure THexagramWindow.ShowChangeDiff(const ARelPath: string);
 var
   Path, HeadRel, Head, Current: string;
   D: TEditorDoc;
+  V: TDiffViewer;
+  View: TDiffView;
+  Keys, Excl: TList<string>;
+  Checked: Boolean;
+  I: Int;
 begin
   if FVcs = nil then
     Exit;
@@ -7891,7 +7941,58 @@ begin
         Current := '';
     end;
   end;
-  FEditors.OpenDiff('HEAD:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
+  { Its own tab: a box for each change, saying whether it is committed. }
+  V := FEditors.OpenDiff('commit:' + Path, BaseName(Path) + ' (HEAD)', Path, 'HEAD', Head, 'Your version', Current);
+  Keys := HunkKeys(Head, Current);
+  Excl := FCommit.Excluded(ARelPath);
+  Checked := FCommit.IsChecked(ARelPath);
+  V.View.IncludeBoxes := True;
+  for I := 0 to V.View.BlockCount() - 1 do
+    V.View.SetBlockIncluded(I, Checked and (I < Keys.Count) and (Excl.IndexOf(Keys[I]) < 0));
+  View := V.View;
+  View.BlockToggled.DisconnectAll();
+  View.BlockToggled.Connect(procedure [Weak Self] (AIndex: Int)
+    begin
+      if Self <> nil then
+        Self.ChangeBoxToggled(ARelPath, Keys, View, AIndex);
+    end);
+end;
+
+procedure THexagramWindow.ChangeBoxToggled(const ARelPath: string; AKeys: TList<string>; AView: TDiffView;
+  AIndex: Int);
+var
+  Excl: TList<string>;
+  I: Int;
+begin
+  if (AIndex < 0) or (AIndex >= AKeys.Count) then
+    Exit;
+  Excl := FCommit.Excluded(ARelPath);
+  if not FCommit.IsChecked(ARelPath) then
+  begin
+    { A file left out, one change ticked: that change alone goes in. }
+    Excl.Clear();
+    for I := 0 to AKeys.Count - 1 do
+      if I <> AIndex then
+        Excl.Add(AKeys[I]);
+    FCommit.SetChecked(ARelPath, True);
+  end
+  else if AView.BlockIncluded(AIndex) then
+  begin
+    while Excl.IndexOf(AKeys[AIndex]) >= 0 do
+      Excl.Delete(Excl.IndexOf(AKeys[AIndex]));
+  end
+  else if Excl.IndexOf(AKeys[AIndex]) < 0 then
+    Excl.Add(AKeys[AIndex]);
+  { Every change cleared: the file is left out. }
+  I := 0;
+  while (I < AKeys.Count) and (Excl.IndexOf(AKeys[I]) >= 0) do
+    I := I + 1;
+  if I = AKeys.Count then
+  begin
+    Excl.Clear();
+    FCommit.SetChecked(ARelPath, False);
+  end;
+  FCommit.SetExcluded(ARelPath, Excl);
 end;
 
 procedure THexagramWindow.ToggleGitLog();

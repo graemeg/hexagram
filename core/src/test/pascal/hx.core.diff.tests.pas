@@ -35,6 +35,12 @@ type
       and column; none for an insertion or a deletion. }
     procedure TestSideBySideWords;
     procedure TestSideBySideWordsAcrossLines;
+    { Committing part of a file: the old text with the chosen hunks as the
+      new text has them, the others as they were. }
+    procedure TestPartialText;
+    { A hunk's key is its lines, so it survives changes elsewhere. }
+    procedure TestHunkKeys;
+    procedure TestPartialTextKeepsLineEnds;
   end;
 
 implementation
@@ -311,6 +317,54 @@ begin
   AssertEquals(2, S.OldWords[1].Col);
   AssertEquals(1, S.NewWords[1].Line);
   AssertEquals(1, S.NewWords[1].Length);
+end;
+
+const
+  POld = 'a'#10'b'#10'c'#10'd'#10'e'#10'f'#10;
+  PNew = 'a'#10'B'#10'c'#10'x'#10'y'#10'd'#10'f'#10;
+
+function Keys(const A: array of string): TList<string>;
+var
+  I: Int;
+begin
+  Result := TList<string>.Create();
+  for I := 0 to Length(A) - 1 do
+    Result.Add(A[I]);
+end;
+
+procedure TDiffTests.TestPartialText;
+var
+  K: TList<string>;
+begin
+  K := HunkKeys(POld, PNew);
+  AssertEquals('three hunks', 3, K.Count);
+  AssertEquals('none left out: the new text', PNew, PartialText(POld, PNew, Keys([])));
+  AssertEquals('all left out: the old text', POld, PartialText(POld, PNew, K));
+  AssertEquals('without the insertion', 'a'#10'B'#10'c'#10'd'#10'f'#10, PartialText(POld, PNew, Keys([K[1]])));
+  AssertEquals('without the change', 'a'#10'b'#10'c'#10'x'#10'y'#10'd'#10'f'#10,
+    PartialText(POld, PNew, Keys([K[0]])));
+  AssertEquals('without the deletion', 'a'#10'B'#10'c'#10'x'#10'y'#10'd'#10'e'#10'f'#10,
+    PartialText(POld, PNew, Keys([K[2]])));
+end;
+
+procedure TDiffTests.TestHunkKeys;
+var
+  K, K2: TList<string>;
+begin
+  K := HunkKeys(POld, PNew);
+  K2 := HunkKeys(POld, 'a'#10'B'#10'c'#10'x'#10'y'#10'd'#10'e'#10'f'#10'g'#10);
+  AssertEquals('the same change, the same key', K[0], K2[0]);
+  AssertEquals('the same insertion', K[1], K2[1]);
+  AssertTrue('a different hunk', K[2] <> K2[2]);
+end;
+
+procedure TDiffTests.TestPartialTextKeepsLineEnds;
+begin
+  AssertEquals('CR LF kept', 'a'#13#10'B'#13#10'c'#13#10,
+    PartialText('a'#13#10'b'#13#10'c'#13#10, 'a'#13#10'B'#13#10'c'#13#10'd'#13#10,
+      Keys([HunkKeys('a'#13#10'b'#13#10'c'#13#10, 'a'#13#10'B'#13#10'c'#13#10'd'#13#10)[1]])));
+  AssertEquals('a line after a last one without a break', 'a'#10'b',
+    PartialText('a', 'a'#10'b', Keys([])));
 end;
 
 initialization
