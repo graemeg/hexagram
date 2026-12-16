@@ -7,8 +7,8 @@
 }
 { The IDE's own settings, the same for every project (docs/plan.adoc:
   ~/.config/<ide>/): the appearance and accent colour, how another
-  project is opened, what
-  opens at start, and the projects opened recently.  A file that is missing or unreadable gives the
+  project is opened, what opens at start, whether commit messages are
+  remembered, and the projects opened recently.  A file that is missing or unreadable gives the
   defaults. }
 
 unit hx.core.settings;
@@ -41,6 +41,9 @@ type
     { The PasBuild to run, a path or a name looked for on the PATH; '' to
       look for one (hx.adapters.toolchain, PasBuildFrom). }
     PasBuild: string;
+    { The Commit tool window remembers the messages committed (each
+      project's in its session) for Commit Message History. }
+    CommitMessageHistory: Boolean;
     { Project files, most recent first. }
     RecentProjects: TList<string>;
     constructor Create();
@@ -80,6 +83,7 @@ begin
   OpenProject := opSameWindow;
   Appearance := apSystem;
   ParameterHints := True;
+  CommitMessageHistory := True;
   RecentProjects := TList<string>.Create();
 end;
 
@@ -91,6 +95,7 @@ begin
   AccentColour := ASource.AccentColour;
   ParameterHints := ASource.ParameterHints;
   PasBuild := ASource.PasBuild;
+  CommitMessageHistory := ASource.CommitMessageHistory;
   RecentProjects.Clear();
   RecentProjects.AddRange(ASource.RecentProjects);
 end;
@@ -163,6 +168,9 @@ begin
   V := Root.Find('pasbuild');
   if (V <> nil) and (V.JSONType = jtString) then
     Result.PasBuild := V.AsString;
+  V := Root.Find('commitMessageHistory');
+  if (V <> nil) and (V.JSONType = jtBoolean) then
+    Result.CommitMessageHistory := V.AsBoolean;
   V := Root.Find('recentProjects');
   if (V <> nil) and (V.JSONType = jtArray) then
   begin
@@ -188,6 +196,7 @@ begin
   Root.Add('parameterHints', ASettings.ParameterHints);
   if ASettings.PasBuild <> '' then
     Root.Add('pasbuild', ASettings.PasBuild);
+  Root.Add('commitMessageHistory', ASettings.CommitMessageHistory);
   L := TJSONArray.Create();
   for I := 0 to ASettings.RecentProjects.Count - 1 do
     L.Add(ASettings.RecentProjects[I]);

@@ -35,6 +35,7 @@ type
     procedure TestCancelChangesNothing;
     procedure TestParameterHints;
     procedure TestPasBuild;
+    procedure TestCommitMessageHistory;
   end;
 
 implementation
@@ -64,12 +65,13 @@ var
   Dlg: TSettingsDialog;
 begin
   Dlg := Driver(TIdeSettings.Create());
-  AssertEquals(5, Dlg.PageCount());
+  AssertEquals(6, Dlg.PageCount());
   AssertEquals('Appearance', Dlg.PageTitle(0));
   AssertEquals('System Settings', Dlg.PageTitle(1));
   AssertEquals('Keymap', Dlg.PageTitle(2));
   AssertEquals('Editor', Dlg.PageTitle(3));
   AssertEquals('Build Tools', Dlg.PageTitle(4));
+  AssertEquals('Version Control', Dlg.PageTitle(5));
   AssertTrue('the first page shown', Dlg.LightTheme.IsEffectivelyVisible());
   AssertFalse('the others hidden', Dlg.SameWindow.IsEffectivelyVisible());
 end;
@@ -197,6 +199,21 @@ begin
   Dlg.Done(drCancel);
   AssertTrue(FApplied = nil);
   AssertTrue(S.OpenProject = opSameWindow);
+end;
+
+procedure TSettingsDialogTests.TestCommitMessageHistory;
+var
+  Dlg: TSettingsDialog;
+begin
+  Dlg := Driver(TIdeSettings.Create());
+  AssertTrue('on by default', Dlg.CommitMessageHistory.Checked);
+  Dlg.ShowPage(5);
+  AssertTrue('on the Version Control page', Dlg.CommitMessageHistory.IsEffectivelyVisible());
+  Dlg.CommitMessageHistory.Checked := False;
+  Dlg.Done(drOK);
+  AssertFalse(FApplied.CommitMessageHistory);
+  Dlg := Driver(FApplied);
+  AssertFalse('shown when opened again', Dlg.CommitMessageHistory.Checked);
 end;
 
 initialization

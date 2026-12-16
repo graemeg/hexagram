@@ -10,7 +10,7 @@ unit hx.core.history.tests;
 interface
 
 uses
-  SysUtils, blaise.testing, hx.core.history;
+  SysUtils, Generics.Collections, blaise.testing, hx.core.history;
 
 type
   THistoryTests = class(TTestCase)
@@ -25,6 +25,7 @@ type
     procedure TestRecentLocationsFollowEdits;
     procedure TestRecentLocationsCapacity;
     procedure TestLastEditLocation;
+    procedure TestRememberMessage;
   end;
 
 implementation
@@ -193,6 +194,29 @@ begin
   AssertEquals(10, T.Line);
   R.Visit(Location('/a', 10, 0));
   AssertFalse('the first edit', R.EditBefore(Location('/a', 10, 0), T));
+end;
+
+{ Commit Message History: the latest first, once each, blank ones not
+  kept, at most the capacity. }
+procedure THistoryTests.TestRememberMessage;
+var
+  M: TList<string>;
+begin
+  M := TList<string>.Create();
+  RememberMessage(M, 'Fix the build'#10, 3);
+  AssertEquals(1, M.Count);
+  AssertEquals('trailing blank lines dropped', 'Fix the build', M[0]);
+  RememberMessage(M, 'Add a test', 3);
+  AssertEquals('the latest first', 'Add a test', M[0]);
+  RememberMessage(M, 'Fix the build', 3);
+  AssertEquals('once each', 2, M.Count);
+  AssertEquals('used again: moved to the front', 'Fix the build', M[0]);
+  RememberMessage(M, '  '#10, 3);
+  AssertEquals('a blank message is not kept', 2, M.Count);
+  RememberMessage(M, 'Third', 3);
+  RememberMessage(M, 'Fourth', 3);
+  AssertEquals('at most the capacity', 3, M.Count);
+  AssertEquals('the oldest dropped', 'Fix the build', M[2]);
 end;
 
 initialization

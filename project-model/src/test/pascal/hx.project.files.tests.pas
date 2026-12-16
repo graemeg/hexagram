@@ -153,6 +153,7 @@ begin
   AssertEquals('no bottom tool window', -1, R.BottomPage);
   AssertEquals('the default bottom height', 0, Round(R.BottomHeight));
   AssertEquals('the default commit message height', 0, Round(R.CommitMessageHeight));
+  AssertEquals('no commit messages', 0, R.CommitMessages.Count);
 end;
 
 { The debugger's state (breakpoints with their conditions, watches, stop
@@ -173,6 +174,8 @@ begin
   S.BottomPage := 3;
   S.BottomHeight := 244;
   S.CommitMessageHeight := 180;
+  S.CommitMessages.Add('Second'#10#10'With a body');
+  S.CommitMessages.Add('First');
   SaveSession(F, '/w/app', S);
   R := LoadSession(F, '/w/app');
   AssertEquals(2, R.Breakpoints.Count);
@@ -186,6 +189,9 @@ begin
   AssertEquals(3, R.BottomPage);
   AssertEquals(244, Round(R.BottomHeight));
   AssertEquals(180, Round(R.CommitMessageHeight));
+  AssertEquals('the commit messages, in order', 2, R.CommitMessages.Count);
+  AssertEquals('Second'#10#10'With a body', R.CommitMessages[0]);
+  AssertEquals('First', R.CommitMessages[1]);
 end;
 
 { Paths inside the project are stored relative to it, so the session

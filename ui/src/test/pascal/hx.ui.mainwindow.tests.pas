@@ -193,6 +193,10 @@ type
     { Commit (Ctrl+K): the Commit tool window lists the changes; Commit
       saves the editors, then commits the ticked files with the message. }
     procedure TestCommitToolWindow;
+    { A message committed is remembered in the session and offered by
+      Commit Message History (Ctrl+M); with the setting off it is not, and
+      those kept are forgotten. }
+    procedure TestCommitMessageHistory;
     { git's refusal (a hook, no identity) shows in the window; the message
       stays. }
     procedure TestCommitFailureKeepsTheMessage;
@@ -3868,6 +3872,53 @@ begin
   AssertFalse(FWin.CommitVisible());
   FWin.RunAction('toolwindow.commit');
   AssertTrue(FWin.CommitVisible());
+end;
+
+procedure TMainWindowTests.TestCommitMessageHistory;
+var
+  D: TTestDriver;
+  R: TScriptedRunner;
+  P: TCommitPanel;
+  Popup: TMenuPopup;
+  Dlg: TSettingsDialog;
+  W2: THexagramWindow;
+begin
+  D := Driver();
+  FWin.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  R := GitRunner();
+  R.Answer(CommitApp, 0, '');
+  FWin.StartVcs(R, 'git');
+  WaitForVcs();
+  FWin.RunAction('vcs.commit');
+  P := FWin.CommitPanel;
+  AssertTrue('on by default', P.HistoryButton.Visible);
+  P.SetMessage('Use app.util'#10#10'The body.');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertEquals('', P.Message());
+  AssertTrue('kept in the session',
+    Pos('Use app.util', FFs.ReadText('/w/app/.ide/session.json')) >= 0);
+  AssertTrue(FWin.RunAction('vcs.showMessageHistory'));
+  Popup := TMenuPopup(FWin.TopPopup());
+  AssertTrue('the menu', Popup <> nil);
+  AssertEquals('Use app.util', Popup.Menu.Item(0).Text());
+  Popup.Menu.Item(0).Activate();
+  AssertEquals('Use app.util'#10#10'The body.', P.Message());
+  { Another window on the project has them from the session. }
+  W2 := THexagramWindow.Create(FApp, Project(), FFs, FTool, FLauncher, 'pdr-dap', 'hexagram-windows');
+  W2.UseSettings(FWin.Settings, '/home/u/.config/hexagram/settings.json');
+  AssertTrue(W2.CommitPanel.ShowMessageHistory() <> nil);
+  W2.Close();
+  { Off: no button, and the session forgets them. }
+  Dlg := FWin.ShowSettings();
+  Dlg.CommitMessageHistory.Checked := False;
+  Dlg.Done(drOK);
+  AssertFalse(P.HistoryButton.Visible);
+  AssertFalse('forgotten', Pos('Use app.util', FFs.ReadText('/w/app/.ide/session.json')) >= 0);
+  P.SetMessage('Another');
+  P.CommitButton.PerformAction(saPress);
+  WaitForVcs();
+  AssertFalse('not kept', Pos('Another', FFs.ReadText('/w/app/.ide/session.json')) >= 0);
 end;
 
 procedure TMainWindowTests.TestCommitFailureKeepsTheMessage;

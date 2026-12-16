@@ -8,7 +8,8 @@
 { Per-project session state in <project>/.ide/session.json (as in
   Maximus): the open editors with their caret positions, the active one,
   the keymap, the run configuration selected, the debugger's breakpoints
-  (with their conditions), watches and Stop on Exceptions, and the layout
+  (with their conditions), watches and Stop on Exceptions, the commit
+  messages remembered, and the layout
   (the side pane's width, the bottom tool window shown, the window's
   frame).  Paths inside the
   project are stored relative to it, so the session follows a moved
@@ -48,6 +49,9 @@ type
     BottomHeight: Float32;
     { The Commit tool window's message height; 0 for the default. }
     CommitMessageHeight: Float32;
+    { Commit Message History: the messages committed, the latest first
+      (none when the setting is off). }
+    CommitMessages: TList<string>;
     { The window's frame when last normal (not maximised): its top-left
       from the primary screen's, and its size; WindowWidth 0 for none. }
     WindowX, WindowY, WindowWidth, WindowHeight: Float32;
@@ -78,6 +82,7 @@ begin
   Files := TList<TSessionFile>.Create();
   Breakpoints := TList<TSessionBreakpoint>.Create();
   Watches := TList<string>.Create();
+  CommitMessages := TList<string>.Create();
   CatchExceptions := True;
   Active := -1;
   BottomPage := -1;
@@ -218,6 +223,14 @@ begin
   Result.BottomPage := Num(Root, 'bottomPage', -1);
   Result.BottomHeight := Num(Root, 'bottomHeight', 0);
   Result.CommitMessageHeight := Num(Root, 'commitMessageHeight', 0);
+  D := Root.Find('commitMessages');
+  if (D <> nil) and (D.JSONType = jtArray) then
+  begin
+    Arr := TJSONArray(D);
+    for I := 0 to Arr.Count - 1 do
+      if Arr[I].JSONType = jtString then
+        Result.CommitMessages.Add(Arr[I].AsString);
+  end;
   D := Root.Find('window');
   if (D <> nil) and (D.JSONType = jtObject) then
   begin
@@ -277,6 +290,13 @@ begin
     Root.Add('bottomHeight', Int64(Round(ASession.BottomHeight)));
   if ASession.CommitMessageHeight > 0 then
     Root.Add('commitMessageHeight', Int64(Round(ASession.CommitMessageHeight)));
+  if ASession.CommitMessages.Count > 0 then
+  begin
+    Arr := TJSONArray.Create();
+    for I := 0 to ASession.CommitMessages.Count - 1 do
+      Arr.Add(ASession.CommitMessages[I]);
+    Root.Add('commitMessages', Arr);
+  end;
   if ASession.HasWindowFrame() then
   begin
     F := TJSONObject.Create();

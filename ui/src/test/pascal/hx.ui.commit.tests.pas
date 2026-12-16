@@ -13,7 +13,7 @@ uses
   SysUtils, Generics.Collections, blaise.testing, bui.core.geometry,
   bui.platform.events, bui.platform.headless, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.theme,
   bui.toolkit.types, bui.graphics.golden,
-  bui.widgets.views, bui.widgets.checklist, hx.vcs.status, hx.ui.vcs, hx.ui.commit;
+  bui.widgets.views, bui.widgets.checklist, bui.widgets.menus, hx.vcs.status, hx.ui.vcs, hx.ui.commit;
 
 type
   TCommitPanelTests = class(TTestCase)
@@ -39,6 +39,10 @@ type
     { A divider over the message: dragged, the message grows; it keeps its
       height when the window does not. }
     procedure TestMessageHeightByDragging;
+    { Commit Message History: a menu of the messages kept, by subject;
+      one chosen becomes the message.  Off, there is no button and no
+      menu. }
+    procedure TestMessageHistory;
   end;
 
 implementation
@@ -246,6 +250,34 @@ begin
   P.MessageHeight := 150;
   D.RunFrames(1);
   AssertEquals(Float64(150), Float64(P.MessageEdit.Bounds.Height), 1);
+end;
+
+procedure TCommitPanelTests.TestMessageHistory;
+var
+  P: TCommitPanel;
+  M: TList<string>;
+  Popup: TMenuPopup;
+begin
+  PanelDriver(P);
+  AssertFalse('off until messages are given', P.HistoryButton.Visible);
+  AssertTrue('no menu when off', P.ShowMessageHistory() = nil);
+  M := TList<string>.Create();
+  P.SetMessageHistory(M);
+  AssertTrue('on', P.HistoryButton.Visible);
+  AssertTrue('no menu with nothing kept', P.ShowMessageHistory() = nil);
+  AssertEquals('says so', 'No commit messages yet', P.Note());
+  M.Add('Fix the build'#10#10'The body.');
+  M.Add('Add a test');
+  P.SetMessageHistory(M);
+  Popup := P.ShowMessageHistory();
+  AssertTrue(Popup <> nil);
+  AssertEquals('by subject, the latest first', 2, Popup.Menu.Count());
+  AssertEquals('Fix the build', Popup.Menu.Item(0).Text());
+  AssertEquals('Add a test', Popup.Menu.Item(1).Text());
+  Popup.Menu.Item(0).Activate();
+  AssertEquals('the whole message', 'Fix the build'#10#10'The body.', P.Message());
+  P.SetMessageHistory(nil);
+  AssertFalse('off again', P.HistoryButton.Visible);
 end;
 
 initialization

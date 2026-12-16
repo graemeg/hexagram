@@ -19,9 +19,9 @@ unit hx.ui.commit;
 interface
 
 uses
-  SysUtils, Generics.Collections, bui.core.signals, bui.platform.events,
+  SysUtils, Generics.Collections, bui.core.signals, bui.platform, bui.platform.events,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.theme,
-  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.checklist,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.containers, bui.widgets.checklist, bui.widgets.menus,
   hx.vcs.status, hx.vcs.git;
 
 type
@@ -32,6 +32,8 @@ type
     Error: string;
     Count: Int;
     Subject: string;
+    { The whole message. }
+    Message: string;
     Amend: Boolean;
   end;
 
@@ -57,12 +59,15 @@ type
     FAmend: TCheckBox;
     FCommit: TButton;
     FRollback: TToolButton;
+    FHistoryButton: TToolButton;
+    FHistory: TList<string>;
     FTyped: string;
     FBusy: Boolean;
     FAmendMessage: TMessageSource;
     procedure AmendToggled(AOn: Boolean);
     procedure UpdateCommitButton();
     procedure RequestCommit();
+    function MessageAction(const AMessage: string): TProc;
     function GetMessageHeight(): Float32;
     procedure SetMessageHeight(AValue: Float32);
   public
@@ -97,6 +102,14 @@ type
     procedure SetAmend(AOn: Boolean);
     { Whether Commit can be pressed: a message, and files or Amend. }
     function CanCommit(): Boolean;
+    { Commit Message History: AMessages, the latest first, are offered;
+      nil turns it off (no button, no menu). }
+    procedure SetMessageHistory(AMessages: TList<string>);
+    { The menu of the messages kept, by subject, under the history button;
+      the one chosen becomes the message.  nil when off, or when none are
+      kept (a note says so). }
+    function ShowMessageHistory(): TMenuPopup;
+    property HistoryButton: TToolButton read FHistoryButton;
     property AmendMessage: TMessageSource read FAmendMessage write FAmendMessage;
     property List: TCheckList read FList;
     property MessageEdit: TCommitMessage read FMessage;
@@ -104,6 +117,10 @@ type
     { The message box's height, set by its divider (kept in the session). }
     property MessageHeight: Float32 read GetMessageHeight write SetMessageHeight;
   end;
+
+const
+  { Commit Message History keeps this many, as IntelliJ IDEA does. }
+  MaxCommitMessages = 20;
 
 { How a file shows in the list: its name, and its directory (with the
   path it was renamed from). }
@@ -135,6 +152,18 @@ begin
   Result := Copy(APath, LastSlash(APath) + 1, Length(APath));
 end;
 
+{ A message's first line. }
+function Subject(const AMessage: string): string;
+var
+  I: Int;
+begin
+  I := Pos(#10, AMessage);
+  if I < 0 then
+    Result := Trim(AMessage)
+  else
+    Result := Trim(Copy(AMessage, 0, I));
+end;
+
 function ChangeDetail(const APath, AOriginal: string): string;
 var
   I: Int;
@@ -154,18 +183,13 @@ end;
 
 function CommitChanges(ARepo: TGitRepository; const AMessage: string; APaths: TList<string>;
   AAmend: Boolean): TCommitResult;
-var
-  I: Int;
 begin
   Result := TCommitResult.Create();
   Result.Error := '';
   Result.Count := APaths.Count;
   Result.Amend := AAmend;
-  I := Pos(#10, AMessage);
-  if I < 0 then
-    Result.Subject := Trim(AMessage)
-  else
-    Result.Subject := Trim(Copy(AMessage, 0, I));
+  Result.Subject := Subject(AMessage);
+  Result.Message := AMessage;
   try
     ARepo.Commit(AMessage, APaths, AAmend);
   except
@@ -251,6 +275,16 @@ begin
     begin
       if (Self <> nil) and (Self.CheckedPaths().Count > 0) then
         Self.RollbackRequested.Emit();
+    end);
+  FHistoryButton := TToolButton.Create(Bar, 'Commit Message History');
+  FHistoryButton.Icon := Icon('history');
+  FHistoryButton.IconOnly := True;
+  FHistoryButton.Tooltip := 'Commit Message History';
+  FHistoryButton.Visible := False;
+  FHistoryButton.Clicked.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.ShowMessageHistory();
     end);
   Diff := TToolButton.Create(Bar, 'Show Diff');
   Diff.Icon := Icon('diff');
@@ -495,6 +529,43 @@ end;
 procedure TCommitPanel.SetMessageHeight(AValue: Float32);
 begin
   FSplit.SecondPaneSize := AValue;
+end;
+
+procedure TCommitPanel.SetMessageHistory(AMessages: TList<string>);
+begin
+  FHistory := AMessages;
+  FHistoryButton.Visible := AMessages <> nil;
+end;
+
+function TCommitPanel.ShowMessageHistory(): TMenuPopup;
+var
+  M: TMenu;
+  I: Int;
+begin
+  Result := nil;
+  if FHistory = nil then
+    Exit;
+  if FHistory.Count = 0 then
+  begin
+    ShowNote('No commit messages yet');
+    Exit;
+  end;
+  M := TMenu.Create('Commit Message History');
+  for I := 0 to FHistory.Count - 1 do
+    M.Add(Subject(FHistory[I]), MessageAction(FHistory[I]));
+  Result := ShowDropDownMenu(FHistoryButton, M);
+end;
+
+function TCommitPanel.MessageAction(const AMessage: string): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.SetMessage(AMessage);
+        Self.FMessage.SetFocus();
+      end;
+    end;
 end;
 
 function TCommitPanel.CanCommit(): Boolean;

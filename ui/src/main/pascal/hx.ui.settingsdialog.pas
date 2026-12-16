@@ -10,7 +10,8 @@
   Apply and OK.  Pages so far: Appearance (the system's theme, or light, dark or high contrast),
   System Settings (how another project is opened), Keymap (the keymap,
   and with the window's actions its editor, hx.ui.keymapeditor), Editor
-  (the inlay hints) and Build Tools (the PasBuild to run).  It edits
+  (the inlay hints), Build Tools (the PasBuild to run) and Version
+  Control (whether commit messages are remembered).  It edits
   a copy and hands it to OnApply, and the keymaps' changes to
   OnKeymapChanges. }
 
@@ -61,6 +62,7 @@ type
     FOnKeymapChanges: TKeymapChangesProc;
     FParameterHints: TCheckBox;
     FPasBuild: TEdit;
+    FCommitHistory: TCheckBox;
     procedure Finished_(AResult: TDialogResult);
   public
     { With AActions, the Keymap page edits the keymaps' shortcuts, starting
@@ -94,6 +96,7 @@ type
     property ParameterHints: TCheckBox read FParameterHints;
     { The PasBuild to run; empty to look for one. }
     property PasBuild: TEdit read FPasBuild;
+    property CommitMessageHistory: TCheckBox read FCommitHistory;
     { nil without the window's actions. }
     property KeymapEditor: TKeymapEditor read FEditor;
     property OnApply: TSettingsApplyProc read FOnApply write FOnApply;
@@ -283,6 +286,22 @@ begin
   FTitles.Add('Build Tools');
   FPages.Add(Page);
 
+  { Version Control }
+  Page := TVBox.Create(Right);
+  Page.Spacing := 8;
+  Heading(Page, 'Commit');
+  FCommitHistory := TCheckBox.Create(Page, 'Remember commit messages');
+  FCommitHistory.Layout.HAlign := alStart;
+  FCommitHistory.Checked := FSettings.CommitMessageHistory;
+  L := TLabel.Create(Page, 'Each project keeps its last 20 messages for Commit Message History in the ' +
+    'Commit tool window.  Off: none are kept, and those kept are forgotten.');
+  L.TextStyle := tsCaption;
+  L.WrapWidth := 440;
+  L.WordWrap := True;
+  L.Layout.HAlign := alStart;
+  FTitles.Add('Version Control');
+  FPages.Add(Page);
+
   AddButton('Cancel', drCancel);
   AddButton('Apply', drApply);
   AddButton('OK', drOK, True);
@@ -355,6 +374,7 @@ begin
   FSettings.PasBuild := Trim(FPasBuild.Text);
   FSettings.AccentColour := FAccent;
   FSettings.ParameterHints := FParameterHints.Checked;
+  FSettings.CommitMessageHistory := FCommitHistory.Checked;
   if FNew.Checked then
     FSettings.OpenProject := opNewWindow
   else if FAsk.Checked then

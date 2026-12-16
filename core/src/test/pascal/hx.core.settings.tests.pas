@@ -27,6 +27,7 @@ type
     procedure TestAccentColour;
     procedure TestParameterHints;
     procedure TestPasBuild;
+    procedure TestCommitMessageHistory;
   end;
 
 implementation
@@ -229,6 +230,22 @@ begin
   C := TIdeSettings.Create();
   C.Assign(S);
   AssertEquals('copied', '/opt/pasbuild/bin/pasbuild', C.PasBuild);
+end;
+
+procedure TSettingsTests.TestCommitMessageHistory;
+var
+  F: TMemoryFileSystem;
+  S, C: TIdeSettings;
+begin
+  F := TMemoryFileSystem.Create();
+  S := LoadSettings(F, '/c/settings.json');
+  AssertTrue('on by default', S.CommitMessageHistory);
+  S.CommitMessageHistory := False;
+  SaveSettings(F, '/c/settings.json', S);
+  AssertFalse('saved', LoadSettings(F, '/c/settings.json').CommitMessageHistory);
+  C := TIdeSettings.Create();
+  C.Assign(S);
+  AssertFalse('copied', C.CommitMessageHistory);
 end;
 
 initialization

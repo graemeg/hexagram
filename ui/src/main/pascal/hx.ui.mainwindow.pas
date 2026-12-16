@@ -201,6 +201,9 @@ type
     FCommitPage: TVBox;
     FCommit: TCommitPanel;
     FCommitting: Boolean;
+    { Commit Message History: the messages committed, the latest first,
+      kept in the session while the setting is on. }
+    FCommitMessages: TList<string>;
     FLogHead: string;
     FLogLoading: Boolean;
     FLogWanted: string;
@@ -233,6 +236,9 @@ type
     procedure ShowCommit();
     procedure DoCommit();
     procedure CommitDone(AResult: TCommitResult);
+    { The Commit tool window offers the messages kept, or (the setting
+      off) none, forgetting them; True when some were forgotten. }
+    function ApplyCommitHistory(): Boolean;
     procedure AskRollback();
     procedure DoRollback(APaths: TList<string>);
     { HEAD's text of repository-relative ARelPath (its original's, when
@@ -5546,6 +5552,8 @@ begin
         Self.FBuildTool := Self.FNewBuildTool(Self.FSettings);
       Self.ApplyAppearance();
       Self.UpdateParameterHints();
+      if Self.ApplyCommitHistory() then
+        Self.StoreSession();
       { Always: its changes may have been edited. }
       if AKeymapId <> '' then
         Self.UseKeymap(AKeymapId);
@@ -5620,6 +5628,7 @@ begin
   UseKeymap(FKeymapId);
   ApplyAppearance();
   UpdateParameterHints();
+  ApplyCommitHistory();
   FSettings.AddRecentProject(ProjectFileName());
   SaveIdeSettings();
 end;
@@ -6185,6 +6194,14 @@ begin
   FActions.Add('vcs.commit', 'Commit…', procedure [Weak Self] ()
     begin
       if Self <> nil then Self.ShowCommit();
+    end);
+  FActions.Add('vcs.showMessageHistory', 'Commit Message History…', procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.ShowCommit();
+        Self.FCommit.ShowMessageHistory();
+      end;
     end);
   FActions.Add('toolwindow.git', 'Git Tool Window', procedure [Weak Self] ()
     begin
@@ -6822,6 +6839,7 @@ begin
   FCatchItem.Checked := True;
   M := ABar.AddMenu('&Git');
   MenuAction(M, 'vcs.commit');
+  MenuAction(M, 'vcs.showMessageHistory');
   M.AddSeparator();
   MenuAction(M, 'vcs.annotate');
   MenuAction(M, 'vcs.showDiff');
@@ -6982,6 +7000,8 @@ begin
   S.BottomPage := BottomToolWindow();
   S.BottomHeight := FWork.SecondPaneSize;
   S.CommitMessageHeight := FCommit.MessageHeight;
+  if (FCommitMessages <> nil) and FSettings.CommitMessageHistory then
+    S.CommitMessages.AddRange(FCommitMessages);
   { The frame: as it is when normal, else as it was. }
   State := Self.PlatformWindow.State();
   if State = wsNormal then
@@ -7065,6 +7085,8 @@ begin
     FWork.SecondPaneSize := S.BottomHeight;
   if S.CommitMessageHeight > 0 then
     FCommit.MessageHeight := S.CommitMessageHeight;
+  FCommitMessages := S.CommitMessages;
+  ApplyCommitHistory();
   if (S.BottomPage >= 0) and (S.BottomPage < FBottom.TabCount()) then
     ShowBottom(S.BottomPage);
   for I := 0 to S.Files.Count - 1 do
@@ -7760,8 +7782,29 @@ begin
   begin
     FCommit.Committed();
     FStatus.SetField(0, CommittedText(AResult));
+    if FSettings.CommitMessageHistory then
+    begin
+      RememberMessage(FCommitMessages, AResult.Message, MaxCommitMessages);
+      FCommit.SetMessageHistory(FCommitMessages);
+      StoreSession();
+    end;
   end;
   RefreshVcs();
+end;
+
+function THexagramWindow.ApplyCommitHistory(): Boolean;
+begin
+  Result := False;
+  if FCommitMessages = nil then
+    FCommitMessages := TList<string>.Create();
+  if FSettings.CommitMessageHistory then
+    FCommit.SetMessageHistory(FCommitMessages)
+  else
+  begin
+    FCommit.SetMessageHistory(nil);
+    Result := FCommitMessages.Count > 0;
+    FCommitMessages.Clear();
+  end;
 end;
 
 { Rollback… asks first, as IntelliJ IDEA does: the changes are lost. }

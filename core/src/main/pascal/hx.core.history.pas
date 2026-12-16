@@ -73,8 +73,31 @@ type
   end;
 
 function Location(const APath: string; ALine, ACol: Int): TLocation;
+{ Commit Message History: AMessage (less trailing white space) to the front
+  of AMessages, the latest first, once each; a blank one is not kept;
+  at most ACapacity. }
+procedure RememberMessage(AMessages: TList<string>; const AMessage: string; ACapacity: Int);
 
 implementation
+
+uses
+  SysUtils, StrUtils;
+
+procedure RememberMessage(AMessages: TList<string>; const AMessage: string; ACapacity: Int);
+var
+  M: string;
+  I: Int;
+begin
+  M := TrimRight(AMessage);
+  if Trim(M) = '' then
+    Exit;
+  I := AMessages.IndexOf(M);
+  if I >= 0 then
+    AMessages.Delete(I);
+  AMessages.Insert(0, M);
+  while AMessages.Count > ACapacity do
+    AMessages.Delete(AMessages.Count - 1);
+end;
 
 function Location(const APath: string; ALine, ACol: Int): TLocation;
 begin
