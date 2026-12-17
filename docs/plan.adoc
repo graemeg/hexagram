@@ -1212,6 +1212,27 @@ prefix, the parity checks (`token-check`, `parse-check`,
 `resolve-check`) run in Blaise, and Hexagram consumes it as an installed
 artefact.
 
+What is done is in `docs/progress.adoc`.  Still to do, in no fixed order:
+
+* Override Methods and Implement Methods dialog, as IntelliJ IDEA's.
+  Override Methods now picks one method, or All methods, from the
+  chooser; Implement Methods adds every missing method with no list.
+  Both are to open one dialog instead:
+** the methods grouped under the ancestor class or interface that
+   declares them, each with a tick box and its signature;
+** Space or the box ticks a method; Ctrl+click (Cmd+click on macOS) and
+   Shift+click select several, and Space then ticks them all;
+** typing filters the list; Select All and Select None buttons;
+** Override Methods starts with nothing ticked, Implement Methods with
+   every method ticked;
+** OK adds the ticked methods as one undo step (`OverrideMethods` and
+   `ImplementMethods` in `hx.lang.generate` already take a list).
++
+The Commit tool window's file list (`hx.ui.commit`) already draws tick
+boxes in a list.  If a grouped list with tick boxes belongs in
+BlaiseUI rather than Hexagram, it is added there first and recorded in
+`docs/upstream-gaps.adoc`.
+
 === Phase 6: Git
 
 Scope: branch widget, status colours, gutter change markers with diff and
