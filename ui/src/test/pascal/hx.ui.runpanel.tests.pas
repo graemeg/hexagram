@@ -35,6 +35,7 @@ type
     procedure TestInput;
     procedure TestStop;
     procedure TestRerun;
+    procedure TestRunAgainWhileRunning;
   end;
 
 implementation
@@ -188,6 +189,32 @@ begin
   WaitUntilDone();
   AssertEquals(2, FLauncher.Launched.Count);
   AssertEquals('the console starts afresh', 'hello' + #10, FPanel.ConsoleText());
+end;
+
+{ Run pressed while the program runs stops it and starts another: the
+  first job's thread still running must not be released (as GitHub
+  issue 5 found for Debug). }
+procedure TRunPanelTests.TestRunAgainWhileRunning;
+var
+  D: TTestDriver;
+  First: TFakeProcess;
+  Tries: Int;
+begin
+  D := Driver();
+  First := TFakeProcess.Create([], 0, True);
+  First.ExitDelayMs := 200;
+  FLauncher.Next := First;
+  FPanel.Run(Config());
+  Tries := 0;
+  while not FPanel.Started() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  FPanel.Run(Config());
+  WaitUntilDone();
+  AssertEquals(2, FLauncher.Launched.Count);
+  AssertEquals('Process finished with exit code 0', FPanel.Status());
 end;
 
 initialization

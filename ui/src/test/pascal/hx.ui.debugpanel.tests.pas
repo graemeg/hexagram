@@ -40,6 +40,7 @@ type
     procedure TestEvaluate;
     procedure TestResumeToTheEnd;
     procedure TestStop;
+    procedure TestDebugAgainWhileDebugging;
     procedure TestFailedBuild;
     procedure TestAdapterMissing;
     procedure TestWatches;
@@ -222,6 +223,30 @@ begin
   FPanel.Stop();
   WaitUntilDone();
   AssertTrue(FAdapter.Requests.IndexOf('disconnect') >= 0);
+  AssertTrue(FPanel.Session().State = dbsEnded);
+end;
+
+{ Debug pressed while a session is paused ends that session and starts
+  another: the first job's thread still running must not be released
+  (GitHub issue 5: a segfault). }
+procedure TDebugPanelTests.TestDebugAgainWhileDebugging;
+var
+  D: TTestDriver;
+  First: TFakeAdapter;
+begin
+  D := Driver();
+  First := FAdapter;
+  First.ExitDelayMs := 200;
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  FAdapter := TFakeAdapter.Create();
+  FLauncher.NextAdapter := FAdapter;
+  FPanel.Debug(Config());
+  WaitFor(dbsPaused);
+  AssertTrue('the first session was disconnected', First.Requests.IndexOf('disconnect') >= 0);
+  AssertEquals(2, FLauncher.Launched.Count);
+  FPanel.Stop();
+  WaitUntilDone();
   AssertTrue(FPanel.Session().State = dbsEnded);
 end;
 

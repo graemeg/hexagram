@@ -92,6 +92,10 @@ type
     FConsole: TCodeEditor;
     FEvalInput: TEdit;
     FJob: TDebugJob;
+    { Jobs a new Debug replaced, kept until they finish: releasing a job
+      whose thread still runs destroys it under the thread, which then
+      posts its Finished with the freed job (GitHub issue 5). }
+    FRetiredJobs: TList<TDebugJob>;
     FProcess: IRunningProcess;
     FSession: TDebugSession;
     FLast: TRunConfig;
@@ -339,6 +343,7 @@ begin
   FAdapter := AAdapter;
   FBreakpoints := ABreakpoints;
   FWatchExprs := TList<string>.Create();
+  FRetiredJobs := TList<TDebugJob>.Create();
   FConsoleFilter := TConsoleFilter.Create();
   FCatchExceptions := True;
   BuildFailed := TSignal<TProcessResult>.Create();
@@ -466,6 +471,8 @@ begin
   if Window() = nil then
     Exit;
   Stop();
+  if FJob <> nil then
+    FRetiredJobs.Add(FJob);
   FLast := AConfig;
   FSession := nil;
   FProcess := nil;
@@ -570,6 +577,8 @@ var
   Shown: string;
 begin
   AJob.WaitFor();
+  if FRetiredJobs.IndexOf(AJob) >= 0 then
+    FRetiredJobs.Delete(FRetiredJobs.IndexOf(AJob));
   if AJob <> FJob then
     Exit;
   FJob := nil;

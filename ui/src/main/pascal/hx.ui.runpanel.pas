@@ -76,6 +76,10 @@ type
     FConsole: TCodeEditor;
     FInput: TEdit;
     FJob: TRunJob;
+    { Jobs a new Run replaced, kept until they finish: releasing a job
+      whose thread still runs destroys it under the thread, which then
+      posts its Finished with the freed job (GitHub issue 5). }
+    FRetiredJobs: TList<TRunJob>;
     FProcess: IRunningProcess;
     FLast: TRunConfig;
     FErrorLines: TList<Int>;
@@ -259,6 +263,7 @@ begin
   FLauncher := ALauncher;
   FProjectFile := AProjectFile;
   FErrorLines := TList<Int>.Create();
+  FRetiredJobs := TList<TRunJob>.Create();
   BuildFailed := TSignal<TProcessResult>.Create();
   Padding := TInsets.Uniform(4);
   Spacing := 4;
@@ -300,6 +305,8 @@ begin
   if Window() = nil then
     Exit;
   Stop();
+  if FJob <> nil then
+    FRetiredJobs.Add(FJob);
   FLast := AConfig;
   FProcess := nil;
   FConsole.Text := '';
@@ -383,6 +390,8 @@ end;
 procedure TRunPanel.JobFinished(AJob: TRunJob; const AStatus: string);
 begin
   AJob.WaitFor();
+  if FRetiredJobs.IndexOf(AJob) >= 0 then
+    FRetiredJobs.Delete(FRetiredJobs.IndexOf(AJob));
   if AJob <> FJob then
     Exit;
   FJob := nil;

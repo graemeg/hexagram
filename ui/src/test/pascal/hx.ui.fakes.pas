@@ -42,6 +42,8 @@ type
     FExitCode: Int;
   public
     Written: string;
+    { WaitForExit takes this long, as a program does to end. }
+    ExitDelayMs: Int;
     constructor Create(const AChunks: array of string; AExitCode: Int; AInteractive: Boolean);
     function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
     function Write(const AData: string): Boolean;
@@ -82,6 +84,8 @@ type
       and stops there as pdr-dap does: in the runtime's raise hook, a frame
       with no source, above the routine that raised. }
     RaiseAt: Int;
+    { WaitForExit takes this long, as pdr-dap does to end the program. }
+    ExitDelayMs: Int;
     constructor Create();
     function Read(ATimeoutMs: Int32; out AOutput, AError: string): Boolean;
     function Write(const AData: string): Boolean;
@@ -332,6 +336,8 @@ end;
 
 function TFakeProcess.WaitForExit(): Int;
 begin
+  if ExitDelayMs > 0 then
+    Sleep(ExitDelayMs);
   if FStopped then
     Result := 143
   else
@@ -572,6 +578,8 @@ end;
 
 function TFakeAdapter.WaitForExit(): Int;
 begin
+  if ExitDelayMs > 0 then
+    Sleep(ExitDelayMs);
   Result := 0;
 end;
 

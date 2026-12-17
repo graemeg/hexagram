@@ -84,6 +84,10 @@ type
     FModel: TStringListModel;
     FDetail: TCodeEditor;
     FJob: TTestJob;
+    { Jobs a new run replaced, kept until they finish: releasing a job
+      whose thread still runs destroys it under the thread, which then
+      posts its Finished with the freed job (GitHub issue 5). }
+    FRetiredJobs: TList<TTestJob>;
     FModules: TList<TModule>;
     FCurrentModule: string;
     procedure Start(ATargets: TList<TTestTarget>);
@@ -299,6 +303,7 @@ begin
   FLauncher := ALauncher;
   FProjectFile := AProjectFile;
   FModules := TList<TModule>.Create();
+  FRetiredJobs := TList<TTestJob>.Create();
   BuildFailed := TSignal<TProcessResult>.Create();
   TestActivated := TSignal<TRunnerOutcome>.Create();
   Padding := TInsets.Uniform(4);
@@ -366,6 +371,8 @@ begin
   if Window() = nil then
     Exit;
   Stop();
+  if FJob <> nil then
+    FRetiredJobs.Add(FJob);
   FResults.Outcomes.Clear();
   FModel.Clear();
   FDetail.Text := '';
@@ -506,6 +513,8 @@ end;
 procedure TTestPanel.JobFinished(AJob: TTestJob; const AStatus: string);
 begin
   AJob.WaitFor();
+  if FRetiredJobs.IndexOf(AJob) >= 0 then
+    FRetiredJobs.Delete(FRetiredJobs.IndexOf(AJob));
   if AJob <> FJob then
     Exit;
   FJob := nil;

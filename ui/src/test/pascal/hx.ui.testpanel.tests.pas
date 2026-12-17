@@ -29,6 +29,7 @@ type
     procedure WaitUntilDone();
   published
     procedure TestRunsEachModule;
+    procedure TestRunAgainWhileRunning;
     procedure TestOutcomesAndSummary;
     procedure TestSelectingShowsTheMessage;
     procedure TestRerunFailed;
@@ -94,6 +95,33 @@ begin
   AssertEquals('test-compile -m core;', FTool.Goals);
   AssertEquals('/w/core/target/TestRunner', FLauncher.Launched[0].Executable);
   AssertEquals('/w/core/target', FLauncher.Launched[0].WorkingDirectory);
+  AssertEquals(1, FPanel.OutcomeCount());
+end;
+
+{ Tests started while others run stop those and start afresh: the first
+  job's thread still running must not be released (as GitHub issue 5
+  found for Debug). }
+procedure TTestPanelTests.TestRunAgainWhileRunning;
+var
+  D: TTestDriver;
+  First: TFakeProcess;
+  Tries: Int;
+begin
+  D := Driver();
+  First := TFakeProcess.Create([], 0, True);
+  First.ExitDelayMs := 200;
+  FLauncher.Next := First;
+  FPanel.RunTests(Modules());
+  Tries := 0;
+  while (FLauncher.Launched.Count = 0) and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  FLauncher.Next := TFakeProcess.Create([Ok1, Summary], 0, False);
+  FPanel.RunTests(Modules());
+  WaitUntilDone();
+  AssertEquals(2, FLauncher.Launched.Count);
   AssertEquals(1, FPanel.OutcomeCount());
 end;
 
