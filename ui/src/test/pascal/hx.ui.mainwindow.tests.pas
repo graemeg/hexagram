@@ -183,6 +183,9 @@ type
     procedure TestChangePopupRollsBack;
     procedure TestNextChangeAndRollbackLines;
     procedure TestAnnotateWithGitBlame;
+    { Alt+Shift+B annotates and types nothing, although macOS sends the key
+      press's text (a dotless i on the British PC layout). }
+    procedure TestAnnotateKeyTypesNothing;
     procedure TestBlamePopupOpensTheCommitInTheLog;
     procedure TestAnnotateAFileGitCannotBlame;
     procedure TestGitToolWindow;
@@ -3761,6 +3764,27 @@ begin
   FWin.GitLog.List.SelectRow(1);
   E.AnnotationClicked.Emit(3);
   AssertEquals(GitShaA, FWin.GitLog.Selected().Hash);
+end;
+
+procedure TMainWindowTests.TestAnnotateKeyTypesNothing;
+var
+  D: TTestDriver;
+  E: TCodeEditor;
+  Before: string;
+begin
+  D := Driver();
+  FWin.Editors.Open('/w/app/src/main/pascal/App.pas');
+  FWin.StartVcs(GitRunner(), 'git');
+  WaitForVcs();
+  E := FWin.Editors.Active().Editor;
+  E.SetCaret(0, 0);
+  Before := E.Text;
+  D.PressCharTyping('b', [mdAlt, mdShift], 'ı');
+  WaitForVcs();
+  AssertTrue('annotated', E.AnnotationsShown());
+  AssertEquals('nothing typed', Before, E.Text);
+  D.TypeText('x');
+  AssertEquals('the editor has the keys', 'x' + Before, E.Text);
 end;
 
 procedure TMainWindowTests.TestAnnotateAFileGitCannotBlame;
