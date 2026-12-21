@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing, bui.core.colour, bui.widgets.codeedit,
-  hx.vcs.status, hx.vcs.changes, hx.ui.vcs;
+  hx.vcs.status, hx.vcs.changes, hx.ui.vcs, Classes, bui.platform, bui.platform.headless;
 
 type
   TVcsViewTests = class(TTestCase)
@@ -19,6 +19,12 @@ type
     procedure TestStateColours;
     procedure TestChangeMarks;
     procedure TestBranchText;
+    { A git job whose platform the owner lets go of while git runs still
+      posts its result there (a test's window replaced by the next's). }
+    procedure TestJobOutlivesThePlatformOwner;
+    { A git job let go of while git runs is joined, not freed under its
+      own Execute. }
+    procedure TestJobReleasedWhileRunning;
   end;
 
 implementation
@@ -75,6 +81,59 @@ begin
   AssertEquals('a detached HEAD shows its commit', '5d23372a', BranchText(S));
   S := ParseStatus('# branch.oid (initial)' + #0 + '# branch.head main' + #0);
   AssertEquals('main', BranchText(S));
+end;
+
+procedure TVcsViewTests.TestJobOutlivesThePlatformOwner;
+var
+  P: THeadlessPlatform;
+  J: TGitJob;
+  Got: Boolean;
+begin
+  Got := False;
+  P := THeadlessPlatform.Create(1);
+  J := TGitJob.Create(
+    function (): TObject
+    begin
+      Sleep(100);
+      Result := nil;
+    end, P,
+    procedure (AJob: TThread; AResult: TObject)
+    begin
+      Got := True;
+    end);
+  P := nil;
+  J.WaitFor();
+  AssertFalse('not run off the UI thread', Got);
+end;
+
+procedure TVcsViewTests.TestJobReleasedWhileRunning;
+var
+  P: THeadlessPlatform;
+  J: TGitJob;
+  Got: Boolean;
+  Tries: Int;
+begin
+  Got := False;
+  P := THeadlessPlatform.Create(1);
+  J := TGitJob.Create(
+    function (): TObject
+    begin
+      Sleep(100);
+      Result := nil;
+    end, P,
+    procedure (AJob: TThread; AResult: TObject)
+    begin
+      Got := True;
+    end);
+  J := nil;
+  Tries := 0;
+  while not Got and (Tries < 400) do
+  begin
+    Sleep(5);
+    P.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  AssertTrue('the result delivered', Got);
 end;
 
 initialization

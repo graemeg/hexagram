@@ -155,6 +155,11 @@ begin
   FPlatform := APlatform;
   FDone := ADone;
   inherited Create(False);
+  { Execute hands Self to the closures it posts (the UI thread's callbacks
+    name the job): the thread holds a reference of its own until Execute
+    returns, so an owner letting go meanwhile cannot destroy the job under
+    it (classes.pas, TThread). }
+  FreeOnTerminate := True;
 end;
 
 procedure TGitJob.Execute;
