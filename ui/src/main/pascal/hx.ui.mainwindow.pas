@@ -736,16 +736,18 @@ var
   X: TCodeIndex;
   Done: TIndexDone;
 begin
+  { Weak: a check holding the job would keep it running after the window
+    let it go; a job being destroyed reads as nil, and stops. }
   X := BuildIndex(FPaths, FFs, FProjectDir, FCacheDir,
-    function (): Boolean
+    function [Weak Self] (): Boolean
     begin
-      Result := Self.Terminated;
+      Result := (Self = nil) or Self.Terminated;
     end);
   { Stopped (the window is closing): a partial index is not installed. }
   if Terminated then
     Exit;
   Done := FDone;
-  FPlatform.InvokeLater(procedure () begin Done(X); end);
+  FPlatform.InvokeLater(procedure [Weak Self] () begin Done(X); end);
 end;
 
 function IsPascalSource(const APath: string): Boolean;

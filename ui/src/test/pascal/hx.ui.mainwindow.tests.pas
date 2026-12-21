@@ -19,7 +19,7 @@ uses
   hx.core.memfs, hx.core.process, hx.project.model, hx.project.buildtool, hx.ui.mainwindow, hx.ui.chooser,
   hx.ui.commit, hx.ui.editors, hx.ui.findbar, hx.ui.findpanel, hx.ui.fakes, hx.core.localhistory, hx.ui.historydialog, hx.ui.keymapeditor, hx.core.keys,
   hx.core.debugsession, bui.widgets.dialogs, bui.widgets.menus, hx.ui.runconfigdialog,
-  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, hx.ui.push, hx.ui.branches, bui.core.pixels, bui.core.bytes, bui.graphics.png;
+  hx.core.settings, hx.core.keymap, hx.project.session, hx.ui.settingsdialog, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.graphics.golden, bui.graphics.hvif, hx.ui.icons, hx.ui.icondata, hx.project.newfile, hx.ui.newelement, hx.ui.projecttree, bui.widgets.views, bui.core.colour, hx.vcs.status, hx.ui.vcs, hx.vcs.log, hx.ui.blame, hx.ui.gitlog, hx.ui.diffviewer, hx.ui.push, hx.ui.branches, bui.core.pixels, bui.core.bytes, bui.graphics.png, hx.index.code;
 
 type
   TMainWindowTests = class(TTestCase)
@@ -102,6 +102,9 @@ type
     procedure TestGoToDeclarationOutsideTheUses;
     procedure TestGoToDeclarationOutsideTheUsesChooses;
     procedure TestStopBackgroundWork;
+    { An index job its owner lets go of while it runs stops, and installs
+      no index: its cancel check does not keep it alive. }
+    procedure TestIndexJobReleasedWhileRunningStops;
     procedure TestIndexFollowsTheDisk;
     procedure TestGoToImplementation;
     procedure TestRecentLocations;
@@ -1789,6 +1792,42 @@ begin
   D.RunFrames(2);
   AssertTrue('no partial index', FWin.CodeIndex = nil);
   FWin.StopBackgroundWork();
+end;
+
+procedure TMainWindowTests.TestIndexJobReleasedWhileRunningStops;
+var
+  Fs: TMemoryFileSystem;
+  Paths: TList<string>;
+  P: THeadlessPlatform;
+  J: TIndexJob;
+  Done: Boolean;
+  I: Int;
+begin
+  Fs := TMemoryFileSystem.Create();
+  Paths := TList<string>.Create();
+  for I := 0 to 4999 do
+  begin
+    Paths.Add('/w/gen' + IntToStr(I) + '.pas');
+    Fs.AddFile(Paths[I], 'unit gen' + IntToStr(I) + ';' + #10 + 'interface' + #10 + 'type' + #10 +
+      '  TGen' + IntToStr(I) + ' = class' + #10 + '    procedure Go(A: Int);' + #10 + '  end;' + #10 +
+      'implementation' + #10 + 'procedure TGen' + IntToStr(I) + '.Go(A: Int); begin end;' + #10 + 'end.');
+  end;
+  P := THeadlessPlatform.Create(1);
+  Done := False;
+  J := TIndexJob.Create(Paths, Fs, '/w', '', P,
+    procedure (AIndex: TCodeIndex)
+    begin
+      Done := True;
+    end);
+  { inside Execute, where its cancel check is made }
+  Sleep(20);
+  J := nil;
+  for I := 1 to 400 do
+  begin
+    Sleep(5);
+    P.ProcessPending();
+  end;
+  AssertFalse('no index delivered', Done);
 end;
 
 { Files created, changed and deleted outside the IDE reach the index
