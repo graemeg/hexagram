@@ -6,7 +6,7 @@
   See LICENSE file in the project root for full license terms.
 }
 { Where the editor's gutter offers to run something, as IntelliJ IDEA's
-  run icons: a program's header, a test class (a class of TTestCase, or of
+  run icons: a program's header (and the test classes it declares), a test class (a class of TTestCase, or of
   a test class declared in the same file) and each of its tests (the
   published procedures without parameters, which blaise.testing runs). }
 
@@ -160,7 +160,6 @@ begin
     Name := H.TokenOf(skIdent);
     if Name <> nil then
       Result.Add(Marker(rmProgram, UnitNameOf(ARoot), Name.Start()));
-    Exit;
   end;
   Walk(Root, TList<string>.Create(), Result);
 end;

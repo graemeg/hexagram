@@ -20,6 +20,7 @@ type
     procedure TestTestCase;
     procedure TestTestCaseThroughABaseInTheFile;
     procedure TestNotATestCase;
+    procedure TestTestCaseInAProgram;
   end;
 
 implementation
@@ -124,6 +125,27 @@ const
     'end.';
 begin
   AssertEquals('', Describe(Src));
+end;
+
+{ A test program (the TestRunner pasbuild init writes) declares its test
+  classes in the program itself: they have markers as well as the program. }
+procedure TRunMarkerTests.TestTestCaseInAProgram;
+const
+  Src =
+    'program TestRunner;' + #10 +
+    'uses blaise.testing;' + #10 +
+    'type' + #10 +
+    '  TSampleTest = class(TTestCase)' + #10 +
+    '  published' + #10 +
+    '    procedure TestExample;' + #10 +
+    '  end;' + #10 +
+    'procedure TSampleTest.TestExample; begin end;' + #10 +
+    'begin' + #10 +
+    '  RegisterTest(TSampleTest);' + #10 +
+    'end.';
+begin
+  AssertEquals('program TestRunner@TestRunner;class TSampleTest@TSampleTest;test TSampleTest.TestExample@TestExample;',
+    Describe(Src));
 end;
 
 initialization
