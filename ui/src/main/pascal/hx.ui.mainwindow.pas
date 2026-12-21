@@ -1037,6 +1037,10 @@ begin
     begin
       if Self <> nil then Self.ShowBuildFailure(AResult);
     end);
+  FTests.RunAllRequested.Connect(procedure [Weak Self] (AUnused: Boolean)
+    begin
+      if Self <> nil then Self.RunAllTests();
+    end);
   FTests.TestActivated.Connect(procedure [Weak Self] (AOutcome: TRunnerOutcome)
     begin
       if Self <> nil then Self.OpenTest(AOutcome);

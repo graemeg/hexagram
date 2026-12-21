@@ -102,11 +102,16 @@ type
     BuildFailed: TSignal<TProcessResult>;
     { A test was activated: the main window opens it. }
     TestActivated: TSignal<TRunnerOutcome>;
+    { Rerun Tests with nothing run yet: the main window runs every
+      module's tests. }
+    RunAllRequested: TSignal<Boolean>;
     constructor Create(AParent: TWidget; ATool: IBuildTool; ALauncher: IProcessLauncher;
       const AProjectFile: string);
     procedure RunTests(AModules: TList<TModule>);
     { AModule's tests that AFilter names (a class, or Class.Test). }
     procedure RunMatching(AModule: TModule; const AFilter: string);
+    { Run the last modules' tests again; all tests when none has run. }
+    procedure Rerun();
     procedure RerunFailed();
     procedure Stop();
     function Running(): Boolean;
@@ -306,6 +311,7 @@ begin
   FRetiredJobs := TList<TTestJob>.Create();
   BuildFailed := TSignal<TProcessResult>.Create();
   TestActivated := TSignal<TRunnerOutcome>.Create();
+  RunAllRequested := TSignal<Boolean>.Create();
   Padding := TInsets.Uniform(4);
   Spacing := 4;
 
@@ -316,7 +322,7 @@ begin
   B.IconOnly := True;
   B.Clicked.Connect(procedure [Weak Self] ()
     begin
-      if Self <> nil then Self.RunTests(Self.FModules);
+      if Self <> nil then Self.Rerun();
     end);
   B := TToolButton.Create(Bar, 'Rerun Failed Tests');
   B.Icon := Icon('run');
@@ -432,6 +438,14 @@ begin
   Start(Targets);
 end;
 
+procedure TTestPanel.Rerun();
+begin
+  if FModules.Count = 0 then
+    RunAllRequested.Emit(True)
+  else
+    RunTests(FModules);
+end;
+
 procedure TTestPanel.RerunFailed();
 var
   Targets: TList<TTestTarget>;
@@ -459,7 +473,10 @@ begin
     L.Add(O.Suite + '.' + O.Test);
   end;
   if Names.Count = 0 then
+  begin
+    FStatus.Text := 'No failed tests to rerun';
     Exit;
+  end;
   Targets := TList<TTestTarget>.Create();
   for I := 0 to Names.Count - 1 do
   begin

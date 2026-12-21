@@ -174,6 +174,9 @@ type
     procedure TestExceptionStopShowsTheRaise;
     procedure TestSaveChecksTheFile;
     procedure TestRunAllTestsAndOpenOne;
+    { Rerun Tests before any run (the tool window just opened) runs every
+      module's tests; Rerun Failed with none failed says so. }
+    procedure TestRerunTestsBeforeAnyRun;
     { Git: the branch in the toolbar, status colours in the tree and the
       tabs, changed lines in the gutter (docs/plan.adoc, "Git"). }
     procedure TestGitStatus;
@@ -3482,6 +3485,30 @@ begin
   FWin.TestPanel.Results.Activated.Emit(0);
   AssertEquals('/w/app/src/test/pascal/app.tests.pas', FWin.Editors.Active().Path);
   AssertEquals('the test method', 2, FWin.Editors.Active().Editor.Caret.Line);
+end;
+
+procedure TMainWindowTests.TestRerunTestsBeforeAnyRun;
+var
+  D: TTestDriver;
+  Tries: Int;
+begin
+  D := Driver();
+  FTool.ExitCode := 0;
+  FWin.TestPanel.RerunFailed();
+  AssertEquals('No failed tests to rerun', FWin.TestPanel.Status());
+  AssertFalse('nothing started', FWin.TestPanel.Running());
+  FLauncher.Next := TFakeProcess.Create([
+    '{"suite":"TAppTests","test":"TestOne","outcome":"pass"}' + #10], 0, False);
+  FWin.TestPanel.Rerun();
+  Tries := 0;
+  while FWin.TestPanel.Running() and (Tries < 200000) do
+  begin
+    FPlatform.ProcessPending();
+    Tries := Tries + 1;
+  end;
+  FPlatform.ProcessPending();
+  AssertEquals('test-compile -m app;', FTool.Goals);
+  AssertEquals(1, FWin.TestPanel.OutcomeCount());
 end;
 
 const
