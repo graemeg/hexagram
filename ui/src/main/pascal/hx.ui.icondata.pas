@@ -103,6 +103,7 @@ const
   I_grid_dark: array of Byte = {$EMBED '../resources/icons/grid_dark.hvif'};
   I_grid: array of Byte = {$EMBED '../resources/icons/grid.hvif'};
   I_heart: array of Byte = {$EMBED '../resources/icons/heart.hvif'};
+  I_hexagram: array of Byte = {$EMBED '../resources/icons/hexagram.hvif'};
   I_hide_dark: array of Byte = {$EMBED '../resources/icons/hide_dark.hvif'};
   I_hide: array of Byte = {$EMBED '../resources/icons/hide.hvif'};
   I_history_dark: array of Byte = {$EMBED '../resources/icons/history_dark.hvif'};
@@ -252,6 +253,7 @@ begin
   if AName = 'global' then begin if ADark then Exit(Bytes(I_global_dark)) else Exit(Bytes(I_global)); end;
   if AName = 'grid' then begin if ADark then Exit(Bytes(I_grid_dark)) else Exit(Bytes(I_grid)); end;
   if AName = 'heart' then Exit(Bytes(I_heart));
+  if AName = 'hexagram' then Exit(Bytes(I_hexagram));
   if AName = 'hide' then begin if ADark then Exit(Bytes(I_hide_dark)) else Exit(Bytes(I_hide)); end;
   if AName = 'history' then begin if ADark then Exit(Bytes(I_history_dark)) else Exit(Bytes(I_history)); end;
   if AName = 'html' then begin if ADark then Exit(Bytes(I_html_dark)) else Exit(Bytes(I_html)); end;
@@ -312,7 +314,7 @@ end;
 
 function IconNames(): string;
 begin
-  Result := 'actualZoom add archive asciidoc bookmarks build c chessboard chevronDown chevronRight class close collapseAll colorPicker commit config constant copy debug diff down enum evaluateExpression excludeRoot expandAll field filter find fitContent folder function global grid heart hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume revert run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable vcs watch xml xsd zoomIn zoomOut ';
+  Result := 'actualZoom add archive asciidoc bookmarks build c chessboard chevronDown chevronRight class close collapseAll colorPicker commit config constant copy debug diff down enum evaluateExpression excludeRoot expandAll field filter find fitContent folder function global grid heart hexagram hide history html image intentionBulb interface json library libraryFolder locate locked markdown method module moreVertical notifications package parameter pascal patch pause problems project properties property record refresh remove rerun resume revert run runToCursor search settings shell sourceRoot stepInto stepOut stepOver stop structure terminal testRoot text todo type unknown up variable vcs watch xml xsd zoomIn zoomOut ';
 end;
 
 end.

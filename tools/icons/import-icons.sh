@@ -56,6 +56,11 @@ done
 cp tools/icons/pascal.svg "$SRC/pascal.svg"
 cp tools/icons/heart.svg "$SRC/heart.svg"
 for I in global global_dark watch watch_dark grid grid_dark colorPicker colorPicker_dark; do cp "tools/icons/$I.svg" "$SRC/$I.svg"; done
+# The application's icon, from the macOS bundle's: without the margin macOS
+# wants around the tile, and without the shadow, which HVIF cannot hold.
+sed -e 's/viewBox="0 0 1024 1024" width="1024" height="1024"/viewBox="100 100 824 824" width="824" height="824"/' \
+    -e '/<filter/,/<\/filter>/d' -e 's/ filter="[^"]*"//' \
+    app/src/main/macos/icon/hexagram-macos.svg > "$SRC/hexagram.svg"
 "$SVG2HVIF" -o "$OUT" "$SRC"/*.svg
 
 {

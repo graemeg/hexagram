@@ -24,11 +24,12 @@ function NewAboutDialog(const AVersion: string; AHost: TWindow): TAboutDialog;
 implementation
 
 uses
-  bui.widgets.basic;
+  bui.widgets.basic, hx.ui.icons;
 
 function HexagramAboutInfo(const AVersion: string): TAboutInfo;
 begin
   Result := AboutInfo('Hexagram', AVersion);
+  Result.Icon := Icon('hexagram');
   Result.Description := 'An IDE in Blaise: inspired by the fpGUI IDE, and many others.';
   Result.Copyright := 'Copyright (c) 2026 Graeme Geldenhuys';
   Result.Licence := 'Licensed under the Apache-2.0 WITH Swift-exception.';

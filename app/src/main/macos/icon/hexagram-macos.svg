@@ -2,7 +2,8 @@
   <!-- Hexagram's macOS icon: a hexagram (six lines, solid or broken; this is
        hexagram 63, After Completion) in the IDE's accent blue on a dark tile.
        The tile is macOS's 824px rounded square centred on the 1024px canvas.
-       Run generate-icns.sh after changing this file. -->
+       Run generate-icns.sh after changing this file, and
+       tools/icons/import-icons.sh for the About box's copy. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#3C3F44"/>

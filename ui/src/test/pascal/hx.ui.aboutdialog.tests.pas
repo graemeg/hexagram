@@ -10,7 +10,8 @@ unit hx.ui.aboutdialog.tests;
 interface
 
 uses
-  blaise.testing, bui.core.version, bui.toolkit.layouts, bui.widgets.about, bui.widgets.basic, hx.ui.aboutdialog;
+  blaise.testing, bui.core.version, bui.toolkit.layouts, bui.widgets.about, bui.widgets.basic,
+  hx.ui.icons, hx.ui.aboutdialog;
 
 type
   TAboutDialogTests = class(TTestCase)
@@ -21,6 +22,8 @@ type
     { The credit's heart is text, in the theme's text colour (a drawn heart
       stayed black on the dark theme). }
     procedure TestCreditHeartIsText;
+    { Hexagram's own icon, the one its macOS bundle has }
+    procedure TestShowsTheIcon;
   end;
 
 implementation
@@ -46,6 +49,15 @@ begin
   AssertEquals('one label', 1, D.Extra().ChildCount());
   AssertTrue('a label', D.Extra().Child(0) is TLabel);
   AssertEquals('Built with ♥ for the Pascal community by Graeme.', TLabel(D.Extra().Child(0)).Text);
+end;
+
+procedure TAboutDialogTests.TestShowsTheIcon;
+var
+  D: TAboutDialog;
+begin
+  D := NewAboutDialog('1.2.3', nil);
+  AssertTrue('an icon', D.Info.Icon <> nil);
+  AssertTrue('Hexagram''s', D.Info.Icon = Icon('hexagram'));
 end;
 
 initialization
