@@ -136,7 +136,7 @@ var
   Indent: string;
 begin
   Result := TList<string>.Create();
-  for I := 0 to FTree.RowCount() - 1 do
+  for I := 0 to FTree.Count() - 1 do
   begin
     It := FTree.ItemAt(I);
     Indent := '';

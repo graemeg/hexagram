@@ -42,6 +42,8 @@ type
   TChooserList = class(TListView)
   public
     Items: TChooserItems;
+    { The height ARows rows take, for a popup that sizes itself to them. }
+    function RowsHeight(ARows: Int): Float32;
   protected
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
   end;
@@ -56,7 +58,6 @@ type
     FProvider: TChooserProvider;
     FChosen: TChooserChosen;
     procedure Refresh();
-    procedure Choose(ARow: Int);
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure ArrangeContent(const ABounds: TRectF); override;
@@ -66,6 +67,8 @@ type
       AChosen: TChooserChosen);
     { Show near the top of AWindow with AText as the initial pattern. }
     procedure ShowIn(AWindow: TWindow; const AText: string = '');
+    { Choose result ARow, as Enter on it does. }
+    procedure Choose(ARow: Int);
     function ItemCount(): Int;
     function Item(AIndex: Int): TChooserItem;
     property Edit: TEdit read FEdit;
@@ -122,6 +125,11 @@ begin
 end;
 
 { TChooserList }
+
+function TChooserList.RowsHeight(ARows: Int): Float32;
+begin
+  Result := ARows * RowHeight();
+end;
 
 procedure TChooserList.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
 var

@@ -31,6 +31,7 @@ type
     procedure TestEscapeCloses;
     procedure TestIconsResolve;
     procedure TestIconsFollowTheTheme;
+    procedure TestListRowsHeight;
   end;
 
 implementation
@@ -168,6 +169,15 @@ begin
   finally
     UseDarkIcons(False);
   end;
+end;
+
+procedure TChooserTests.TestListRowsHeight;
+var
+  L: TChooserList;
+begin
+  L := TChooserList.Create(nil);
+  AssertTrue('a row has a height', L.RowsHeight(1) > 0);
+  AssertTrue('in proportion to the rows', L.RowsHeight(3) = 3 * L.RowsHeight(1));
 end;
 
 initialization

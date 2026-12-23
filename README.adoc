@@ -146,8 +146,10 @@ and builds and installs into PasBuild's local repository
 OpenSSL 3 for the download: most Linux and FreeBSD systems have it; on
 macOS install it with Homebrew or MacPorts.
 
-Between releases, `master` builds against BlaiseUI's `master`
-(`0.2.0-SNAPSHOT`): run `pasbuild install` in a BlaiseUI checkout first.
+Hexagram builds against the released BlaiseUI `0.2.0`.  When `master`
+needs unreleased BlaiseUI changes, its `project.xml` files name a
+`-SNAPSHOT` version instead: run `pasbuild install` in a BlaiseUI checkout
+first.
 
 == Running
 

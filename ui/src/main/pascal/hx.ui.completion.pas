@@ -159,7 +159,7 @@ begin
     Rows := VisibleRows;
   if Rows < 1 then
     Rows := 1;
-  Result := SizeF(PopupWidth, Rows * FList.RowHeight() + 4);
+  Result := SizeF(PopupWidth, FList.RowsHeight(Rows) + 4);
 end;
 
 procedure TCompletionPopup.ArrangeContent(const ABounds: TRectF);
