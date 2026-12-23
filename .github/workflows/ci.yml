@@ -32,8 +32,8 @@ env:
   # actions:read on graemeg/blaise when the default one cannot).
   GH_TOKEN: ${{ secrets.BLAISE_ARTIFACTS_TOKEN || github.token }}
   BLAISE_RUN: ${{ inputs.blaise_run }}
-  PASBUILD_VERSION: 1.11.1
-  BLAISEUI_REF: master
+  PASBUILD_VERSION: 1.12.0
+  BLAISEUI_REF: v0.2.0
   OPDEBUGGER_REF: master
 
 jobs:

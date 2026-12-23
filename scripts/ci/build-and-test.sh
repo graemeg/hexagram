@@ -6,7 +6,7 @@
 # Builds and checks Hexagram on the machine it runs on, with the toolchain
 # fetch-toolchain.sh downloaded:
 #
-#   1. installs BlaiseUI (the SNAPSHOT Hexagram depends on);
+#   1. installs BlaiseUI (the version Hexagram depends on);
 #   2. builds pdr-dap from opdebugger;
 #   3. pasbuild test: every module's tests, the spikes (threads and
 #      reference counting) and the golden images among them;

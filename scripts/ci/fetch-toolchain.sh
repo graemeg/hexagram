@@ -13,7 +13,7 @@
 #                same commit.  BlaiseUI's and Hexagram's master follow
 #                Blaise master, so a released compiler is not enough.
 #   pasbuild     the PasBuild release binary.
-#   blaiseui/    BlaiseUI at BLAISEUI_REF (Hexagram depends on its SNAPSHOT).
+#   blaiseui/    BlaiseUI at BLAISEUI_REF (the version Hexagram depends on).
 #   opdebugger/  opdebugger at OPDEBUGGER_REF, for pdr-dap (built on the
 #                target by build-and-test.sh).
 #   env.sh       the variables build-and-test.sh reads, for sourcing.
@@ -28,8 +28,8 @@ set -euo pipefail
 
 TARGET=${1:?target}
 DEST=${2:?directory}
-PASBUILD_VERSION=${PASBUILD_VERSION:-1.11.1}
-BLAISEUI_REF=${BLAISEUI_REF:-master}
+PASBUILD_VERSION=${PASBUILD_VERSION:-1.12.0}
+BLAISEUI_REF=${BLAISEUI_REF:-v0.2.0}
 OPDEBUGGER_REF=${OPDEBUGGER_REF:-master}
 BLAISEUI_URL=${BLAISEUI_URL:-https://github.com/graemeg/BlaiseUI}
 OPDEBUGGER_URL=${OPDEBUGGER_URL:-https://github.com/graemeg/opdebugger}
